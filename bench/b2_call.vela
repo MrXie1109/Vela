@@ -1,0 +1,15 @@
+# b2 call: 每轮一次用户函数调用。测帧压弹 + 实参 extend + 返回值。
+# 元素数 = 2*N (N 次 add1 + N 次 twice 的嵌套)
+import std.time
+
+N = 500000
+
+add1(x: Int) -> Int = x + 1
+
+twice(x: Int) -> Int = add1(add1(x))
+
+main() =
+  t0 = *time.now_ms()
+  s = for i in [1..N], acc from 0 => acc + twice(i)
+  t1 = *time.now_ms()
+  print("b2_call ms=" + str(t1 - t0) + " chk=" + str(s))

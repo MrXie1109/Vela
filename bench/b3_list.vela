@@ -1,0 +1,16 @@
+# b3 list: map 形态 + when 过滤 + from 累积, 都在同一个百万级列表上。
+# 末尾用一个强制 fold 把 pending 全部收干净, 否则程序内计时器看不见并行部分。
+import std.time
+
+N = 1000000
+
+NEG(x: Int) -> Int = 0 - x
+
+main() =
+  xs = for i in [1..N] => i
+  t0 = *time.now_ms()
+  ys = for x in xs => NEG(x)
+  zs = for x in xs when x % 2 == 0 => x
+  t = for x in ys, acc from 0 => acc + (x % 7)
+  t1 = *time.now_ms()
+  print("b3_list ms=" + str(t1 - t0) + " chk=" + str(t + length(zs)))

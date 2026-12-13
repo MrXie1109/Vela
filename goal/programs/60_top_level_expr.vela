@@ -1,0 +1,11 @@
+# 60 top_level_expr
+# 顶层裸表达式: 按书写顺序求值, 值丢掉, 只为副作用。没有 main 也能跑。
+
+print("one")
+
+x = 2
+print(Str(x))
+
+if x > 1 then print("big") else print("small")
+
+print("two")

@@ -1,0 +1,25 @@
+# 66 map_index
+# Map 是持久化哈希 trie: set 和 get 都是 O(log32 n), 造新表只复制路径。
+# 迭代顺序是**哈希顺序**, 不是插入顺序 —— 所以下面的断言只看长度和取值。
+
+import std.map
+
+main() =
+  m = for i in [0..500], acc = {} => map.set(acc, Str(i), i)
+  print(Str(length(m)))
+  print(Str(map.get(m, "499", -1)))
+  print(Str(map.get(m, "nope", -1)))
+
+  # 替换不改变长度
+  m2 = map.set(m, "5", 999)
+  print(Str(length(m2)))
+  print(Str(map.get(m2, "5", -1)))
+
+  # 小表走线性, 结果一样
+  s = map.set(map.set({}, "a", 1), "b", 2)
+  print(Str(map.get(s, "a", 0)))
+  print(Str(map.get(s, "b", 0)))
+
+  # Int 键
+  n = for i in [0..100], acc = {} => map.set(acc, i, i * 2)
+  print(Str(map.get(n, 99, -1)))

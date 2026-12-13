@@ -1,0 +1,2 @@
+import std.list
+[1, 2, 3] |> list.map(fn(x) = x * 2)

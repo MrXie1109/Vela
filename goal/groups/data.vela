@@ -1,0 +1,185 @@
+# data: for 的形态、record 与 tuple 的值语义、zip、捕获、模块加载
+#
+# 六块放在一起, 因为它们测的都是"数据怎么摆、怎么取"这一件事:
+#   - for 的三种形态(映射、过滤、累积), 管道只是嵌套调用的糖
+#   - record 是值, with 产出新的, 原 record 一个字节都不变
+#   - Tuple 支持 t[i](i 是 Int, 越界是诊断), 照 List 的下标语义; 有下标本身
+#     就是"能遍历", length + 下标就够写 fold, 所以 Tuple 有 JSON 形式(定长数组)
+#   - 多个 in 子句是并行迭代(zip): 每个源配一个模式, 长度取最短; 要笛卡尔积
+#     就嵌套 for, 那样每一层是什么关系一眼能看出来
+#   - 每轮循环的绑定是独立的, 闭包捕获的是当轮的值, 不是最后一轮的值
+#   - 模块真的从另一个文件加载, 导出的名字挂在命名空间下
+#
+# 分片只对单源启用: 多源的每一轮要同时从几个源取下标准, 切片边界会变得难以
+# 对齐, 收益远小于复杂度。
+#
+# 规范: 6.6.1、6.6.4、6.6.5、6.6.6、7.3、7.6、8.7、9.5、11.1、11.2、11.5、11.8、12.3
+
+import std.list (map, filter, zip)
+import std.json
+import "../programs/util" as u
+
+# ================ 02 collections: for 的三种形态 ================
+
+# 点名导入: 列出来的名字裸写
+double(x: Int) -> Int =
+  x * 2
+
+case_collections() =
+  xs = [1, 2, 3, 4, 5]
+
+  ys = for x in xs => double(x)
+  zs = for x in ys if x > 4 => x
+  total = for x in zs, acc = 0 => acc + x
+
+  squares = xs |> map(fn(x) = x * x)
+  evens = xs |> filter(fn(x) = x % 2 == 0)
+
+  assert(ys == [2, 4, 6, 8, 10], "map")
+  assert(zs == [6, 8, 10], "filter")
+  assert(total == 24, "fold")
+  assert(squares == [1, 4, 9, 16, 25], "pipe")
+  assert(length(evens) == 2, "length")
+  assert(length(zip(xs, ys)) == 5, "zip")
+  print("  data-02")
+
+# ================ 03 records: 值语义 ================
+
+type Point = ( x: Float, y: Float )
+
+dist2(a: Point, b: Point) -> Float =
+  dx = a.x - b.x
+  dy = a.y - b.y
+  dx * dx + dy * dy
+
+move(p: Point, dx: Float, dy: Float) -> Point =
+  ( p with x: p.x + dx, y: p.y + dy )
+
+case_records() =
+  origin = ( x: 0.0, y: 0.0 )
+  p = move(origin, 3.0, 4.0)
+  assert(origin.x == 0.0, "origin x untouched")
+  assert(origin.y == 0.0, "origin y untouched")
+  assert(p.x == 3.0, "moved x")
+  assert(p.y == 4.0, "moved y")
+  assert(dist2(origin, p) == 25.0, "dist")
+  print("  data-03")
+
+# ================ 37 tuple: 下标与 JSON ================
+
+case_tuple() =
+  t = (1, "a", true)
+  assert(length(t) == 3, "length of tuple")
+  assert(t[0] == 1, "t[0]")
+  assert(t[1] == "a", "t[1]")
+  assert(t[2] == true, "t[2]")
+  assert(t[length(t) - 1] == true, "last by length")
+
+  # 按下标遍历: 和值内部表示无关, 只用 length + 下标
+  pair = (2, 3)
+  total = for i in [0..length(pair) - 1], acc = 0 => acc + pair[i]
+  assert(total == 5, "fold over a tuple: " + Str(total))
+  picked = for i in [0..length(t) - 1] => t[i]
+  assert(length(picked) == 3, "map over a tuple")
+  assert(picked[1] == "a", "mapped element")
+
+  # 嵌套元组: 下标套下标
+  nested = ((1, 2), (3, 4))
+  assert(nested[1][0] == 3, "nested index")
+  assert(length(nested[0]) == 2, "nested length")
+
+  # ---- JSON: Tuple 当定长 array ----
+  assert(json.stringify((1, "a")) == "[1,\"a\"]", "tuple to json")
+  assert(json.stringify((1, (2, 3))) == "[1,[2,3]]", "nested tuple to json")
+  assert(json.stringify(("x", [1, 2])) == "[\"x\",[1,2]]", "tuple holding list")
+  assert(json.stringify(length(t)) == "3", "sanity")
+
+  # Tuple 拼进容器: 每个 tuple 是一个 array
+  rows = [(1, "a"), (2, "b")]
+  assert(json.stringify(rows) == "[[1,\"a\"],[2,\"b\"]]", "list of tuples")
+
+  # Record 装 tuple 字段
+  rec = ( pair: (7, 8), name: "r" )
+  assert(json.stringify(rec) == "{\"pair\":[7,8],\"name\":\"r\"}", "record with tuple")
+
+  print("  data-37")
+
+# ================ 44 zip: for 的多个 in 子句 ================
+
+case_zip() =
+  # 两个等长源
+  a = for x in [1, 2, 3], y in [10, 20, 30] => x + y
+  assert(Str(a) == "[11, 22, 33]", "two sources")
+
+  # 长度不等: 取最短
+  b = for x in [1, 2, 3], y in [10, 20] => x + y
+  assert(Str(b) == "[11, 22]", "zip stops at the shorter one")
+
+  # 三个源
+  c = for x in [1, 2], y in [10, 20], z in [100, 200] => x + y + z
+  assert(Str(c) == "[111, 222]", "three sources")
+
+  # 和累积子句混用
+  d = for x in [1, 2, 3], y in [10, 20, 30], acc = 0 => acc + x * y
+  assert(d == 140, "zip with accumulator")
+
+  # 模式解构每个源都适用
+  e = for (k, v) in [("a", 1), ("b", 2)], (m, n) in [("x", 10)] => k + m
+  assert(Str(e) == "[\"ax\"]", "patterns on each source")
+
+  print("  data-44")
+
+# ================ 45 capture: 每轮绑定是独立的 ================
+
+# 每轮循环新建绑定, 闭包捕获的是当轮的值:
+#   fs[0](10) 用第 0 轮的 x (=1) -> 11
+#   fs[2](10) 用第 2 轮的 x (=3) -> 13
+# 三个闭包各自看到自己那一轮的值, 不是同一个最后一轮的值。这里要是算错,
+# 不报错也不崩, 只是答案偏了, 所以必须钉住。同理, 累加器 acc 被闭包捕获
+# 时也是每轮一份。
+case_capture() =
+  # 循环变量被闭包捕获
+  fs = for x in [1, 2, 3] => fn(y) = x + y
+  assert(length(fs) == 3, "three closures")
+  assert(fs[0](10) == 11, "first closure sees x = 1")
+  assert(fs[1](10) == 12, "second closure sees x = 2")
+  assert(fs[2](10) == 13, "third closure sees x = 3")
+
+  # 用累加器把闭包收集起来: 每轮 append 一个捕获当轮 x 的闭包
+  gs = for x in [1, 2, 3], acc = [] => append(acc, [fn() = x])
+  assert(length(gs) == 3, "three closures via acc")
+  assert(gs[0]() == 1, "captured x = 1")
+  assert(gs[1]() == 2, "captured x = 2")
+  assert(gs[2]() == 3, "captured x = 3")
+
+  # 同一轮里创建的两个闭包共享那一轮的环境 (这是对的, 不是 bug)
+  pair = for x in [1, 2] => (fn() = x, fn() = x * 10)
+  assert(pair[0][0]() == 1, "same-round closures share the env")
+  assert(pair[0][1]() == 10, "same-round closures share the env")
+
+  print("  data-45")
+
+# ================ 10 modules: 真实加载另一个文件 ================
+
+case_modules() =
+  assert(u.double(3) == 6, "double")
+  assert(u.named("x") == "name:x", "named")
+  print("  data-10")
+
+main() =
+  *case_collections()
+  *case_records()
+  *case_tuple()
+  *case_zip()
+  *case_capture()
+  *case_modules()
+  print("data ok")
+
+# --- 期望输出 ---
+#   data-02
+#   data-03
+#   data-37
+#   data-44
+#   data-45
+#   data-10
+# data ok

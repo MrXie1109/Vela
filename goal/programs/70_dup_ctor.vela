@@ -1,0 +1,11 @@
+type A = Dup(Int)
+type B = Dup(Str)
+
+g(a: A) -> A = a
+h(b: B) -> B = b
+
+main() =
+  print(Str(g(Dup(1))))
+  print(Str(h(Dup("x"))))
+  match g(Dup(7))
+    Dup(n) => print(Str(n + 1))

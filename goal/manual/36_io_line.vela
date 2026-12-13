@@ -1,0 +1,28 @@
+# 36 io_line: 手工验证用例（要 stdin，自动跑会卡住，所以不放在 goal/programs/）
+#
+#   printf 'alpha\nbeta\n' | build/vela.exe goal/manual/36_io_line.vela
+#
+# 期望 stdout 三行: "1 alpha"、"2 beta"、"eof after 2 lines"。
+# 交互式跑也行: 敲几行, Ctrl-D (Windows 上是 Ctrl-Z 再回车) 结束。
+#
+# 写法上故意把「读」和「判断」分开, 而不是写成
+#   match io.read_line()  ...  print(...) ... 递归
+# 后者在字节码引擎上会踩到一个已存在的崩溃 (基线二进制同样崩, 与 io 无关),
+# 树遍历引擎没事。这不是本用例要测的东西, 绕开它。
+
+import std.io
+
+line_of(r) =
+  match r
+    Ok(line) -> line
+    Err(e) -> ""
+
+echo_lines(n) =
+  got = io.read_line()
+  if got == Err("eof") then print("eof after " + str(n - 1) + " lines")
+  else
+    line = line_of(got)
+    print(str(n) + " " + line)
+    echo_lines(n + 1)
+
+main() = echo_lines(1)

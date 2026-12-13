@@ -1,0 +1,4 @@
+# expect-error
+a = 1
+x = a
+  |> f

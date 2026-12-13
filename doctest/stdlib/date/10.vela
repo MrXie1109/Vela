@@ -1,0 +1,3 @@
+import std.date
+
+print(Str(date.days_in_month(2024, 2)))

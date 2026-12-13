@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.repeat("x", 3)))

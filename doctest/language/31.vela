@@ -1,0 +1,3 @@
+import std.list
+import std.string (trim)
+trim("  hi  ")

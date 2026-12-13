@@ -1,0 +1,25 @@
+# 不设 navis 上限: 十万个 navis 不会崩
+#
+# navis 只是一个结构体 (一台 VM 的值栈 + 帧栈) 加一次队列交接, 比线程轻两个
+# 数量级。用户的话: 就算炸出海量 navis 也是无比轻量的, 无需限制。
+#
+# 这里每一轮 for 的体里有一个 `v = ...` 绑定。一轮的体很小, 但一旦当前切片
+# 的 5ms 预算用光, 之后的绑定就会把没跑完的部分挂成 navis —— 于是十万轮下来
+# 就是十万个 navis (看 --explain 的 navis: 行)。
+#
+# 内存会涨, 那是预期的: 十万个 navis 各带自己的值栈/帧栈, 峰值几百 MB。
+
+import std.time
+
+seg(n) =
+  s = for i in [1..n], acc = 0 => (acc + i) % 1000003
+  s
+
+main() =
+  t0 = *time.now_ms()
+  total = for i in [1..100000], acc = 0 =>
+    v = seg(260)
+    acc + v
+  t1 = *time.now_ms()
+  assert(total > 0, "sum")
+  print("100000 for-bodies in " + Str(t1 - t0) + " ms")

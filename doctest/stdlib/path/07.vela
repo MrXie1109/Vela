@@ -1,0 +1,3 @@
+import std.path
+
+print(Str(path.normalize("a/./b/../c")))

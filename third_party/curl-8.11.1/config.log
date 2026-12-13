@@ -1,0 +1,22 @@
+conftest.c: In function 'main':
+conftest.c:8:7: error: implicit declaration of function 'gethostbyname' [-Wimplicit-function-declaration]
+    8 |       gethostbyname();
+      |       ^~~~~~~~~~~~~
+configure:23013: $? = 1
+configure: failed program was:
+| /* end confdefs.h.  */
+| 
+| 
+| 
+| int main(void)
+| {
+| 
+|       gethostbyname();
+| 
+|  ;
+|  return 0;
+| }
+| 
+configure:23022: result: no
+configure:23037: checking for gethostbyname in -lws2_32
+configure:23060: gcc -o conftest.exe -Werror-implicit-function-declaration -O2 -Wno-system-headers   conftest.c -lws2_32  >&5

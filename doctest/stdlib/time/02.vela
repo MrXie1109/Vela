@@ -1,0 +1,3 @@
+import std.time
+
+print(Str(time.format(0, "YYYY-MM-DD")))

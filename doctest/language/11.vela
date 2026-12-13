@@ -1,0 +1,6 @@
+import std.time
+tick(n: Int) -> Int =
+  *time.sleep_ms(20)
+  n
+*tick(1)
+*tick(2)

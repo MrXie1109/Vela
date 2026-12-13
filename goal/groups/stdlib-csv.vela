@@ -1,0 +1,196 @@
+# stdlib-csv: csv 的三个导出, 按 RFC 4180 的每一条来
+#
+# 这一组钉的是"引号什么时候出现"和"换行算数据还是算行尾"这两件事, 因为表格
+# 读写出错几乎都出在这里:
+#   - 普通行: 逗号分隔, 一个字段一格
+#   - 引号: 字段含逗号 / 引号 / 换行时必须包, 包了以后 "" 是一个引号
+#   - 换行: 引号里面是数据, 引号外面是行尾; CRLF 和 LF 都要吃
+#   - 空字段: "a,,c" 中间那个是空串, "a," 后面还跟着一个空字段
+#   - 往返: stringify 出去再 parse 回来, 表要一模一样
+#
+# 取值统一走 ok_of / err_of, 理由和 stdlib-json 那边一样。
+
+import std.csv
+import std.string (contains)
+
+ok_of(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+err_of(r) =
+  match r
+    Ok(v) => "no error: " + Str(v)
+    Err(e) => e
+
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+rows_of(text) = ok_of(csv.parse(text))
+
+# ================ 基本解析 ================
+
+case_basic() =
+  # 最普通的一张表
+  assert(rows_of("a,b\n1,2") == [["a", "b"], ["1", "2"]], "two rows")
+
+  # 行尾 CRLF 和 LF 一起吃
+  assert(rows_of("a,b\r\n1,2\r\n") == [["a", "b"], ["1", "2"]], "crlf")
+  assert(rows_of("a,b\n1,2\n") == [["a", "b"], ["1", "2"]], "lf")
+
+  # 末尾换行不额外造一行
+  assert(rows_of("a\n") == [["a"]], "trailing newline")
+  assert(rows_of("a\r\n") == [["a"]], "trailing crlf")
+  assert(length(rows_of("a,b\nc,d\n")) == 2, "no phantom row")
+
+  # 空输入是零行 —— 空文件和解出一个空记录不是一回事
+  assert(rows_of("") == [], "empty input is zero rows")
+
+  # 一行里只有一个字段
+  assert(rows_of("abc") == [["abc"]], "single field, no delimiter")
+
+  # 空行是一个只有空字段的行
+  assert(rows_of("a\n\nb") == [["a"], [""], ["b"]], "blank line in the middle")
+
+  print("  basic")
+
+# ================ 引号 ================
+
+# 引号只在"字段里有危险字符"时登场, 危险字符是分隔符、引号、换行。
+case_quoted() =
+  # 字段里有逗号
+  assert(rows_of("\"a,b\",c") == [["a,b", "c"]], "comma inside quotes")
+  assert(rows_of("x,\"1,2,3\",y") == [["x", "1,2,3", "y"]], "many commas inside")
+
+  # 字段里有引号: "" 是一个引号
+  assert(rows_of("\"he said \"\"hi\"\"\"") == [["he said \"hi\""]], "doubled quote")
+  assert(rows_of("\"\"\"\"") == [["\""]], "one quote is four")
+
+  # 字段里有换行
+  assert(rows_of("\"a\nb\",c") == [["a\nb", "c"]], "newline inside quotes")
+  assert(rows_of("\"a\r\nb\"") == [["a\r\nb"]], "crlf inside quotes stays verbatim")
+
+  # 空字段也能被引号包着
+  assert(rows_of("\"\",x") == [["", "x"]], "quoted empty field")
+
+  # 引号里允许空白和普通字符, 原样保留
+  assert(rows_of("\"  padded  \"") == [["  padded  "]], "spaces kept")
+
+  # 未加引号的字段里出现引号: 当普通字符 (现实里的表这么写)
+  assert(rows_of("a\"b") == [["a\"b"]], "bare quote in plain field")
+
+  print("  quoted")
+
+# ================ 空字段 ================
+
+case_empty() =
+  assert(rows_of("a,,c") == [["a", "", "c"]], "empty in the middle")
+  assert(rows_of(",a") == [["", "a"]], "empty at the start")
+  assert(rows_of("a,") == [["a", ""]], "empty at the end")
+  assert(rows_of(",") == [["", ""]], "just a delimiter")
+  assert(rows_of(",,") == [["", "", ""]], "two delimiters")
+  assert(rows_of("\n") == [[""]], "just a newline")
+
+  # 三个字段全是空串, 长度不能丢
+  assert(length(rows_of(",,")[0]) == 3, "three empty cells")
+
+  print("  empty")
+
+# ================ 换分隔符 ================
+
+case_delim() =
+  assert(ok_of(csv.parse_with("a;b", ";")) == [["a", "b"]], "semicolon")
+  assert(ok_of(csv.parse_with("a\tb\tc", "\t")) == [["a", "b", "c"]], "tab")
+  assert(ok_of(csv.parse_with("1|2", "|")) == [["1", "2"]], "pipe")
+
+  # 换了分隔符, 逗号退回普通字符
+  assert(ok_of(csv.parse_with("a,b;c", ";")) == [["a,b", "c"]], "comma is data now")
+
+  # 引号规则跟着分隔符走
+  assert(ok_of(csv.parse_with("\"a;b\";c", ";")) == [["a;b", "c"]], "quoted delim")
+
+  # 分隔符必须是单个字符
+  assert(is_err(csv.parse_with("a,b", ";;")), "two-character delimiter")
+  assert(is_err(csv.parse_with("a,b", "")), "empty delimiter")
+
+  print("  delim")
+
+# ================ 坏输入 ================
+
+case_bad() =
+  # 引号没闭合
+  assert(is_err(csv.parse("\"abc")), "unterminated quote")
+  assert(is_err(csv.parse("a,\"b\nc")), "unterminated quote with newline")
+
+  # 收尾引号后面跟着别的字符
+  assert(is_err(csv.parse("\"a\"x,b")), "junk after closing quote")
+
+  # 偏移按字节算: "中" 三字节, 加一个逗号, 引号在字节 4
+  off = err_of(csv.parse("中,\"abc"))
+  assert(contains(off, "at offset 4"), "byte offset in message: " + off)
+
+  print("  bad")
+
+# ================ 生成 ================
+
+case_stringify() =
+  # 不需要引号的时候一个都不加
+  assert(csv.stringify([["a", "b"], ["1", "2"]]) == "a,b\n1,2\n", "plain")
+  assert(csv.stringify([["abc"]]) == "abc\n", "single cell")
+
+  # 需要时才包: 逗号、引号、换行
+  assert(csv.stringify([["a,b"]]) == "\"a,b\"\n", "comma quoted")
+  assert(csv.stringify([["a\"b"]]) == "\"a\"\"b\"\n", "quote doubled")
+  assert(csv.stringify([["a\nb"]]) == "\"a\nb\"\n", "newline quoted")
+  assert(csv.stringify([["a\rb"]]) == "\"a\rb\"\n", "carriage return quoted")
+
+  # 空字段不包; 空表输出空串
+  assert(csv.stringify([["", "x"]]) == ",x\n", "empty cell needs no quote")
+  assert(csv.stringify([]) == "", "no rows, no text")
+  assert(csv.stringify([[]]) == "\n", "one empty row")
+
+  print("  stringify")
+
+# ================ 往返 ================
+
+case_roundtrip() =
+  # 各种麻烦字段放在一起
+  rows = [["a,b", "q\"q", "x\ny"], ["", "z", "  pad  "], ["1", "2", "3"]]
+  text = csv.stringify(rows)
+  assert(ok_of(csv.parse(text)) == rows, "rows -> text -> rows")
+
+  # 已经规范的表, 打出去再读回来还是同一张表
+  assert(ok_of(csv.parse(csv.stringify(rows))) == rows, "stable under a second pass")
+
+  # 从文本出发的往返: 标准写法的表进, 同一份文本出
+  src = "a,b\n\"1,5\",2\n"
+  assert(csv.stringify(ok_of(csv.parse(src))) == src, "text -> rows -> text")
+
+  # CRLF 的表读进来, 打出去是 LF —— 数据一样, 行尾统一
+  crlf = "a,b\r\n1,2\r\n"
+  assert(csv.stringify(ok_of(csv.parse(crlf))) == "a,b\n1,2\n", "crlf in, lf out")
+  assert(ok_of(csv.parse(crlf)) == ok_of(csv.parse("a,b\n1,2\n")), "same cells")
+
+  print("  roundtrip")
+
+main() =
+  *case_basic()
+  *case_quoted()
+  *case_empty()
+  *case_delim()
+  *case_bad()
+  *case_stringify()
+  *case_roundtrip()
+  print("stdlib-csv ok")
+
+# --- 期望输出 ---
+#   basic
+#   quoted
+#   empty
+#   delim
+#   bad
+#   stringify
+#   roundtrip
+# stdlib-csv ok

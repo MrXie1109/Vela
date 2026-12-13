@@ -1,0 +1,23 @@
+# 65 cross_module_result
+# 标准库各自声明了 Result, 签名里的 Ok(Str) 现在是 Result(Str) 而不是 Any。
+# 调用方 match 解出来的绑定也跟着有了类型。
+
+import std.string
+import std.fs
+
+type Result(T) = Ok(T) | Err(Str)
+
+main() =
+  # 成功: n 是 Int, 能直接算术
+  match string.parse_int("42")
+    Ok(n) => print(n + 1)
+    Err(e) => print(e)
+
+  match string.parse_int("x")
+    Ok(n) => print(n + 1)
+    Err(e) => print("bad: " + e)
+
+  # 文件不存在: e 是 Str
+  match fs.read_file("no-such-file.txt")
+    Ok(s) => print(s)
+    Err(e) => print("err " + e)

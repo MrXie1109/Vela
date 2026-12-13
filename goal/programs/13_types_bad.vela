@@ -1,0 +1,8 @@
+# 13 types bad: 把 Str 喂给要 Int 的参数, 应该在跑起来之前就被拒
+# 规范: 7.5.4、15.2
+
+add(a: Int, b: Int) -> Int =
+  a + b
+
+main() =
+  print(Str(add("x", 2)))

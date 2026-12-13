@@ -1,0 +1,32 @@
+# io: 标准输入输出。本体是 C++(碰标准流句柄)。
+# print 在全局, 不在这个模块里 —— 它太常用了, 每次都要 import 就太吵。
+#
+# 读的两个 (read_line / read_all) 在 EOF 上都给 Err("eof"): 调用方只需要认
+# 一种终止信号, 不用为"空流"单独写一支。
+#
+# 写的三个分工不同:
+#   write     不换行, 也不刷 —— "写到哪儿"是它的事
+#   write_err 走 stderr, 而且立刻刷 (报错晚到就没有意义了)
+#   flush     把有序通道灌干之后刷 stdout —— "什么时候落地"是它的事
+
+type Result(T) = Ok(T) | Err(Str)
+
+export read_line, read_all, prompt, write, write_err, flush
+
+read_line() -> Ok(Str) | Err(Str) = extern "vela:libvela_ext.so" "vela_io_read_line"
+
+read_all() -> Ok(Str) | Err(Str) = extern "vela:libvela_ext.so" "vela_io_read_all"
+
+write(s: Str) -> Nil = extern "vela:libvela_ext.so" "vela_io_write"
+
+write_err(s: Str) -> Nil = extern "vela:libvela_ext.so" "vela_io_write_err"
+
+flush() -> Nil = extern "vela:libvela_ext.so" "vela_io_flush"
+
+# 提示符先落地, 再等输入。print 走有序通道 (提交即返回), 而 read_line 读之前
+# 会 io_drain, 所以这个先后是确定的 —— 用户不会看到光标先于提示语。
+# 用 print 而不是 write: 后者不刷缓冲, 提示符可能一直压在缓冲区里,
+# 等用户输入的时候屏幕上什么都没有。
+prompt(msg: Str) -> Ok(Str) | Err(Str) =
+  print(msg)
+  read_line()

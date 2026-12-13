@@ -1,0 +1,2 @@
+import std.string
+string.split("a,b,c", ",")

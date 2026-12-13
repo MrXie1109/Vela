@@ -1,0 +1,3 @@
+import std.path
+
+print(Str(path.split_parts("a/b/c")))

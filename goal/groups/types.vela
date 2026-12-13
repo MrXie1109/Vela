@@ -1,0 +1,388 @@
+# types: 类型标注、条件位置只收 Bool、浮点的 IEEE 边界、泛型、类型语法、
+# Int 与 Float 的互相比较
+#
+# 六件事放在一起, 因为它们都在问同一个问题: 一个值属于哪个类型, 两个值能不能
+# 拿来比、能不能放到那个位置上。
+#   - 标注对得上, 程序就该跑起来: record 类型、`with` 更新、字段访问
+#   - 条件位置只接受 Bool —— if 的条件、&& 与 || 的操作数、match 守卫、
+#     for 的 if 过滤, 四处走同一条判定, 没有隐式真值
+#   - 浮点除零走 IEEE 754: 1.0/0.0 是 inf, 0.0/0.0 是 nan, 都不是错误;
+#     整型表示不了 inf, 所以 1/0 才是错误
+#   - 泛型 ADT 的类型参数只给检查器看, 运行时不实例化: Ok(1) 和 Ok("s")
+#     是同一个构造器
+#   - 类型语法的每种形态都要能解析、能检查、能跑: 基础类型、Nil、联合、
+#     容器、ADT、函数类型、返回联合
+#   - Int 是 Float 的子类型, 所以 0.0 == 0 和 1 == 1.0 成立; 相等比较落在
+#     数值上, 嵌套在列表、元组、record 里也一样
+# 规范: 7.1 - 7.9、8.2.4、8.2.5、8.4.1、8.4.2
+
+# ---------------- 12: 标注对得上就该跑起来 ----------------
+
+# 规范 7.5、7.9: 字段类型写对了, 记录就按那个类型流转。`with` 产出一个新
+# 记录, 原记录一个字段都不动。
+import std.map
+
+type Point = ( x: Float, y: Float )
+
+scale(p: Point, k: Float) -> Point =
+  ( p with x: p.x * k, y: p.y * k )
+
+norm2(p: Point) -> Float =
+  p.x * p.x + p.y * p.y
+
+case_types() =
+  p = ( x: 3.0, y: 4.0 )
+  q = scale(p, 2.0)
+  assert(norm2(q) == 100.0, "norm")
+
+  # with 产出新值, 原来的 p 还是 3-4-5 那一组
+  assert(norm2(q) == 100.0, "scaled")
+  assert(norm2(p) == 25.0, "original untouched")
+  assert(q.x == 6.0 && q.y == 8.0, "fields")
+
+  print("  types-12")
+
+# ---------------- 22: 条件位置只接受 Bool ----------------
+
+# 隐式真值(0 假、非空真)是 bug 温床: `if x` 里 x 是 Int 时, 用户以为在判断
+# "有值", 实际在判断"非零"。所以 if / && / || / 守卫 / for-if 只收 Bool,
+# Int 进来是 error[runtime]: expected Bool, got Int。
+#
+# 一个文件里第一条错误就中止, 所以那条负例不写进这里; 下面把四处位置都拿
+# 真 Bool 走一遍, 判定是不是同一条, 看断言。
+is_small(n: Int) -> Bool = n < 3
+is_even(n: Int) -> Bool = n % 2 == 0
+
+case_bool() =
+  # if 的条件是 Bool 表达式, 不是"非零"
+  a = if 1 < 2 then "lt" else "ge"
+  assert(a == "lt", "if takes a Bool expression")
+
+  # && / || 两边的操作数各自是 Bool
+  assert((true && false) == false, "and")
+  assert((false || true) == true, "or")
+  assert((1 < 2 && 3 > 2) == true, "comparison feeds and")
+
+  # 一元 ! 只对 Bool 定义
+  assert(!true == false, "not")
+
+  # 同一套判定进 match 的守卫
+  g = match 5
+    n if is_even(n) => "even"
+    _ => "odd"
+  assert(g == "odd", "guard must be Bool")
+
+  # 也进 for 的 if 过滤
+  kept = for n in [1, 2, 3, 4] if is_small(n) => n
+  assert(kept == [1, 2], "for-if filter takes Bool")
+
+  # 函数返回的 Bool 直接当条件用
+  assert(is_small(1), "bool result used as a condition")
+
+  print("  bool-22")
+
+# ---------------- 23: 浮点除零走 IEEE, 整型除零才是错误 ----------------
+
+# 1.0/0.0 有定义(inf), 0.0/0.0 有定义(nan)。把它们当错误处理等于否认
+# IEEE 754。整型没有 inf 可以表示, 所以 1/0 必须报错。
+# 规范 8.2.4、8.2.5
+case_float() =
+  inf = 1.0 / 0.0
+  nan = 0.0 / 0.0
+  assert(inf > 1e308, "positive infinity")
+  assert(nan != nan, "NaN is not equal to itself")
+  assert(7 / 2 == 3, "integer division truncates toward zero")
+  assert(7.0 / 2 == 3.5, "float division")
+
+  print("  float-23")
+
+# ---------------- 43: 类型参数与增量绑定 ----------------
+
+# `type Result(T) = Ok(T) | Err(Str)` 里的 T 只给检查器看 —— Vela 是动态
+# 类型语言, 运行时不实例化, Ok(1) 和 Ok("s") 是同一个构造器。
+# 但标注里写的 `Result(Int)` 是真会检查的: 构造器的实参类型反推出类型实参,
+# Ok("s") 是 Result(Str), 交给收 Result(Int) 的函数就是类型错误
+# (见 programs/56_generic_arg_bad)。
+#
+# 顺带钉住增量绑定: += -= *= /= %= ^= 都是 `名字 = 名字 OP 值` 的糖。
+# 规范 7.8
+type Result(T) = Ok(T) | Err(Str)
+type Pair(A, B) = Pair(A, B)
+type Box(T) = ( v: T )
+
+# 模块内的定义按书写顺序生效, 被调用的函数要写在前面(规范 11.9)。
+add_chars(r: Result(Int)) -> Int =
+  match r
+    Ok(n) => n
+    Err(_) => 0
+
+case_generic() =
+  # 泛型 ADT: 两个不同类型参数走同一个构造器
+  a = Ok(1)
+  b = Ok("s")
+  assert(Str(a) == "Ok(1)", "generic int")
+  assert(Str(b) == "Ok(\"s\")", "generic str")
+
+  # 返回位置标注泛型
+  total = add_chars(Ok(7))
+  assert(total == 7, "generic in return position")
+
+  # 多参数
+  p = Pair(1, "x")
+  assert(Str(p) == "Pair(1, \"x\")", "two type params")
+
+  # 类型值就是那个转换函数: type(0) 给出的 Int 和写在源码里的 Int 是同一个
+  # 东西, 一样可以调用。两者的名字也一致。
+  assert(type(0)(3.7) == 3, "type value is callable")
+  assert(Str(type(0)) == "Int", "type name")
+  assert(type("a")("xyz") == "xyz", "str type value")
+  assert(type(2.0)(1) == 1.0, "float type value")
+
+  # 标注里的变体名就是它的 Adt: Opt(Int) 和 Some(Int) 是一回事
+  assert(Str(pick(Some(3), 0)) == "3", "variant as type name")
+  assert(Str(pick(None, 9)) == "9", "nullary variant")
+
+  # 泛型 record 的字段类型也带着参数
+  bx = (v: 7)
+  assert(bx.v == 7, "generic record field")
+
+  # 泛型在嵌套容器里同样保留结构
+  r = Ok([1, 2])
+  rn = match r
+    Ok(xs) => length(xs)
+    Err(_) => 0
+  assert(rn == 2, "generic over a list")
+
+  # if 两支 join 之后仍然知道是 Result(Int), Ok 分支里的值仍是 Int
+  q = if true then Ok(1) else Err("no")
+  qn = match q
+    Ok(v) => v + 1
+    Err(_) => 0
+  assert(qn == 2, "join keeps the type argument")
+
+  # 增量绑定全族
+  n = 10
+  n += 5
+  assert(n == 15, "plus assign")
+  n -= 3
+  assert(n == 12, "minus assign")
+  n *= 2
+  assert(n == 24, "times assign")
+  n /= 4
+  assert(n == 6, "div assign")
+  n %= 4
+  assert(n == 2, "mod assign")
+  # ^ 现在是异或(幂改成了 **), 所以 ^= 也是异或赋值
+  m = 3
+  m ^= 2
+  assert(m == 1, "xor assign")
+  m = m ** 2
+  assert(m == 1, "pow is **")
+
+  print("  generic-43")
+
+# ---------------- 44: 类型参数 ----------------
+#
+# 'T 是标注里的类型参数。单引号让它永远不会被读成某个类型名, 所以一个叫 T 的
+# 类型声明不会改变这段代码的意思。类型参数只能从实参推出来, 推不出来就报错,
+# 没有返回值退化成 Any 那条路。
+
+unwrap_t(r: Result('T)) -> 'T =
+  match r
+    Ok(v) => v
+    Err(_) => 0
+
+ident(x: 'T) -> 'T = x
+
+head_of(xs: List('T)) -> 'T = xs[0]
+
+both(a: 'T, b: 'U) -> ('T, 'U) = (a, b)
+
+# 收 Int 的函数: 用它验证 'T 代入之后的结果真的参与了比较。
+want_int(n: Int) -> Int = n
+
+case_type_params() =
+  # 实参把 'T 定下来, 返回类型跟着走
+  assert(want_int(ident(7)) == 7, "T bound from an Int argument")
+  assert(unwrap_t(Ok("s")) == "s", "T bound through Result")
+  assert(head_of(["a"]) == "a", "T bound through List")
+  assert(want_int(head_of([1, 2])) == 1, "T flows into the caller")
+
+  # 两个变量各绑各的
+  p = both(1, "x")
+  assert(Str(p) == "(1, \"x\")", "two independent parameters")
+
+  # 类型参数可以一层层往下传
+  assert(ident(ident(ident(5))) == 5, "T through nested calls")
+
+  # 变量出现在标注里也不影响运行时: 值是值, 类型只是类型
+  assert(unwrap_t(Ok(3)) == 3, "value untouched")
+
+  print("  type-params-44")
+
+# ---------------- 52: 类型标注的各种形态 ----------------
+
+# ---- 基础 ----
+base_int(x: Int) -> Int = x
+base_str(s: Str) -> Str = s
+base_bool(b: Bool) -> Bool = b
+base_float(f: Float) -> Float = f
+
+# ---- Nil 单独作类型 ----
+takes_nil(n: Nil) -> Str = "got nil"
+
+# ---- 联合: Nil 在前 / 在后 / 多个 ----
+u1(x: Nil | Int) -> Str = "n-or-i"
+u2(x: Int | Nil) -> Str = "i-or-n"
+u3(x: Int | Str | Nil) -> Str = "three"
+u4(x: Str | Nil) -> Str = "s-or-n"
+
+# ---- 容器 ----
+list_of_int(xs: List(Int)) -> Int = length(xs)
+list_of_list(xss: List(List(Int))) -> Int = length(xss)
+map_ty(m: Map(Str, Int)) -> Int = length(for e in m => e)
+tuple_ty(t: (Int, Str)) -> Int = t[0]
+record_ty(r: ( px: Int, py: Int )) -> Int = r.px
+
+# ---- 联合里放容器 ----
+list_or_nil(xs: List(Int) | Nil) -> Int =
+  match xs
+    Nil => 0
+    ys => length(ys)
+
+# ---- ADT 与泛型 ----
+type Opt(T) = Some(T) | None
+type Tree = Leaf | Node(Tree, Int, Tree)
+
+pick(o: Opt(Int), d: Int) -> Int =
+  match o
+    Some(v) => v
+    None => d
+
+tree_sum(t: Tree) -> Int =
+  match t
+    Leaf => 0
+    Node(l, v, r) => tree_sum(l) + v + tree_sum(r)
+
+# ---- 函数类型 ----
+apply(f: (Int) -> Int, x: Int) -> Int = f(x)
+
+# ---- 返回联合 ----
+may_fail(n: Int) -> Int | Str =
+  if n > 0 then n else "non-positive"
+
+case_types_syntax() =
+  *print(Str(base_int(1)))
+  *print(base_str("s"))
+  *print(Str(base_bool(true)))
+  *print(Str(base_float(1.5)))
+  *print(takes_nil(Nil))
+  *print(u1(Nil))
+  *print(u2(1))
+  *print(u3("s"))
+  *print(u4(Nil))
+  *print(Str(list_of_int([1, 2, 3])))
+  *print(Str(list_of_list([[1], [2, 3]])))
+  *print(Str(map_ty({"a": 1})))
+  *print(Str(tuple_ty((7, "x"))))
+  *print(Str(record_ty(( px: 5, py: 6 ))))
+  *print(Str(list_or_nil([1, 2])))
+  *print(Str(list_or_nil(Nil)))
+  *print(Str(pick(Some(9), 0)))
+  *print(Str(pick(None, 4)))
+  *print(Str(tree_sum(Node(Leaf, 1, Node(Leaf, 2, Leaf)))))
+  *print(Str(apply(fn(x) = x * 3, 5)))
+  *print(Str(may_fail(1)))
+  *print(may_fail(-1))
+  # type() 对 ADT 给构造子的名字, 不是笼统的 "Adt"
+  r = Ok(1)
+  assert(type(r) == Ok, "adt type is ctor name")
+  assert(type(Err("e")) == Err, "other ctor")
+  assert(type(r) != type(Err("e")), "different ctors differ")
+
+  # 导入不覆盖已有名字: 两个模块都导出 contains 时, 整包导入不该互相顶掉;
+  # 点名导入则是"我就要这个", 允许覆盖。
+  print("  types-syntax-52")
+
+# ---------------- 56: Int 和 Float 互相比较 ----------------
+
+# 规范 7.2 说 Int 是 Float 的子类型, 那它们就得能互相比较, 而且判定落在
+# 数值上: 先看两边是不是数, 是就比数值, 不比类型标签。
+#   - 相等: 0.0 == 0 和 0 == 0.0 都是 true, 两个方向都通
+#   - 顺序: < > <= >= 和相等走同一条数值判定
+#   - 嵌套: 列表、元组、record 里的元素也按数值比
+case_num_eq() =
+  # ---- 相等: 混合数值 ----
+  assert(0.0 == 0, "0.0 == 0")
+  assert(0 == 0.0, "0 == 0.0")
+  assert(1 == 1.0, "1 == 1.0")
+  assert(1.5 != 1, "1.5 != 1")
+  assert(2.0 == 2, "2.0 == 2")
+
+  # ---- 相等: 同类型照旧 ----
+  assert(1 == 1, "int eq")
+  assert(1.0 == 1.0, "float eq")
+  assert(1 != 2, "int ne")
+
+  # ---- 顺序比较 ----
+  assert(1 < 1.5, "1 < 1.5")
+  assert(1.5 < 2, "1.5 < 2")
+  assert(2 > 1.5, "2 > 1.5")
+  assert(0 <= 0.0, "0 <= 0.0")
+  assert(0 >= 0.0, "0 >= 0.0")
+  assert(!(0 < 0.0), "not 0 < 0.0")
+  assert(!(0 > 0.0), "not 0 > 0.0")
+
+  # ---- 嵌套结构里也要按数值比 ----
+  assert([1] == [1.0], "[1] == [1.0]")
+  assert((1, 2) == (1.0, 2.0), "tuple")
+  assert(( x: 1 ) == ( x: 1.0 ), "record")
+
+  # ---- 不该相等的仍然不等 ----
+  assert(1 != "1", "int vs str")
+  assert(Nil != 0, "nil vs int")
+  assert([1] != [1, 2], "length")
+
+  print("  num-eq-56")
+
+main() =
+  *case_types()
+  *case_bool()
+  *case_float()
+  *case_generic()
+  *case_type_params()
+  *case_types_syntax()
+  *case_num_eq()
+  print("types ok")
+
+# --- 期望输出 ---
+#   types-12
+#   bool-22
+#   float-23
+#   generic-43
+#   type-params-44
+# 1
+# s
+# true
+# 1.5
+# got nil
+# n-or-i
+# i-or-n
+# three
+# s-or-n
+# 3
+# 2
+# 1
+# 7
+# 5
+# 2
+# 0
+# 9
+# 4
+# 3
+# 15
+# 1
+# non-positive
+#   types-syntax-52
+#   num-eq-56
+# types ok

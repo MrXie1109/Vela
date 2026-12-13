@@ -1,0 +1,331 @@
+# 16 标准库
+
+## 16.1 总则
+
+16.1.1 标准库分**两层**，界线只有一条：**需要从宿主取得能力的才做成内建。**
+
+a) **内建层**（由实现用宿主语言提供）：文件、网络、时钟、标准流、
+   Unicode 码点编解码、数值表示转换、以及值的内部表示（`str`、`length`、
+   `map.*`、`record.entries`、`type_of`）。
+b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式表达的——映射、
+   过滤、折叠、去空白、替换、拼接、JSON 解析与生成——都在这一层。
+
+16.1.2 源码层**必须**用 Vela 写，**不得**为了性能或其他理由改用内建。
+凡是它想要的表达力，语言自己就得有；写不出来是语言的缺陷，不是标准库的
+取舍。
+
+16.1.3 两层对使用者是**透明的**：`import std.list (map)` 之后 `map(xs, f)`
+能用，`list.map(xs, f)` 也能用，不需要知道它在哪一层。
+
+16.1.4 实现**可以**为某些函数同时提供两层版本；源码层**必须**优先生效。
+
+> 这条不是形式主义。一个「遍历要用 C++ 写」的语言，它的宣传语（简单易用、
+> 隐式并行）就没有说服力——用户会问「那我为什么不直接用宿主语言」。
+
+16.1.5 内建函数按模块分组。全局函数不需要 `import`；模块函数需要（11.4）。
+
+16.1.6 内建函数的实参在调用前被解析（14.3.1b）。
+
+16.1.7 源码层函数里的诊断**必须**指向它们自己的源文件（例如 `<std:map>:17`），
+**不得**指向调用它的用户文件——否则行号会把用户带到错误的地方。
+
+16.1.8 实参类型不符**必须**是运行时诊断：
+
+```
+RuntimeError: length: argument must be List, Tuple, Map or Str, got Int (0)
+```
+
+16.1.8a 诊断**应当**给出正确的替代写法，而不只是说"你错了"。把 Map 传给
+`length` 现在直接给键数。Record 仍然不收：
+
+```
+RuntimeError: length: argument must be List, Tuple, Map or Str, got Record
+             ((x: 1)); use record.entries(r) then length(...)
+```
+
+16.1.9 内建函数**不得**被重新定义或遮蔽。在模块里定义与内建同名的函数是
+**诊断**，不是静默忽略——否则那段代码永远不会被调用，而且看起来完全正常：
+
+```
+TypeError: definition of `length` is shadowed by a builtin function;
+             it can never be called (builtins take priority, see 16.1.9)
+```
+
+16.1.9a 带点的内建（`map.get`、`list.take`、`string.lower`）**不受**这条限制。
+模块的定义名不可能带点，而标准库正是用 `take = __builtins.list.take` 这种
+写法**认领**它们的——那是显式的，不算遮蔽。
+
+## 16.2 内建表
+
+16.2.1 实现**必须**提供下列函数：内建共 **86** 个，其中 **15** 个是全局名，
+**71** 个是带点的名字，分在 12 个前缀下（11 个模块前缀加 `record`）。
+
+```text
+全局 (15)    length append Str Int Float Bool format type print assert
+             type_of char_code char_from int_of_float float_of_int
+fs (20)      read_file write_file append_file remove_file exists list_dir
+             read_lines write_lines copy rename mkdir mkdir_all remove_dir
+             remove_dir_all walk metadata canonicalize cwd temp_dir mkdtemp
+os (9)       args env set_env exit platform hostname pid cwd chdir
+math (9)     sin cos tan asin acos atan atan2 hypot cbrt
+net (5)      get post head request download
+random (5)   int float bool choice shuffle
+io (5)       read_line read_all write write_err flush
+hash (4)     sha256 md5 crc32 sha256_file
+time (5)     now_ms now_us now_ns monotonic_ms sleep_ms
+list (4)     filter zip sort_by take
+map (2)      get set
+string (2)   lower parse_float
+record (1)   entries
+```
+
+16.2.2 每个内建函数带一个**阻塞类别**，供调度器使用（13.6.1）：
+
+| 类别 | 含义 |
+|---|---|
+| `Fast` | 不等待就返回，常数级的少量工作 |
+| `Linear` | 工作量与输入规模相关，同样不等待 |
+| `Slow` | 可能挂住线程：睡眠、文件、网络 |
+| `Unknown` | 未判定 |
+
+> 这不是代价分析。用户代码快不快只由 12.5.5.1 的运行期探针决定。这个类别
+> 回答的是一个事实问题：这次调用会不会把线程攥住。
+
+## 16.3 全局函数
+
+16.3.1 `length(x)` → `Int`
+
+返回 `List` 或 `Tuple` 的元素数、`Map` 的键数、`Str` 的字符数。其他类型是诊断。
+
+```console
+vela> length([1, 2, 3])
+= 3
+vela> length("你好")
+= 2
+vela> length({"a": 1, "b": 2})
+= 2
+```
+
+类别：`Fast`。这个标签只告诉调度器这次调用不会挂住线程，不是复杂度论断；
+对长 `Str` 求 `length` 照样要数码点。
+
+16.3.2 `append(a, b)`
+
+两个 `List` 时返回拼接结果；两个 `Str` 时返回拼接字符串。类型不一致是诊断。
+
+```console
+vela> append([1], [2])
+= [1, 2]
+vela> append("ab", "cd")
+= "abcd"
+```
+
+类别：`Linear`。
+
+16.3.3 `Str(x)` → `Str`
+
+返回值的文本形式。对 `Str` 返回其本身（不加引号）；对其他类型返回可读表示。
+
+```console
+vela> Str(42)
+= "42"
+vela> Str([1, 2])
+= "[1, 2]"
+vela> Str(true)
+= "true"
+```
+
+类别：`Fast`。
+
+16.3.4 `print(x)`
+
+把一个值的文本形式写到标准输出，后跟一个换行。返回未就绪值（14.4.1）。
+
+输出顺序与提交顺序一致，整行原子（14.4.2、14.4.3）。
+
+类别：`Fast`（提交本身）。
+
+16.3.5 `assert(cond, msg)`
+
+`cond` 为 `true` 时返回 `Nil`；否则中止程序，诊断包含 `msg`。
+
+```console
+vela> assert(1 + 1 == 2, "arithmetic")
+```
+
+类别：`Fast`。
+
+## 16.4 `std.list`
+
+本模块导出 45 个函数，完整清单见 [../stdlib/list.md](../stdlib/list.md)。
+
+16.4.1 `list.map(xs, f)` → `List`
+
+对每个元素应用 `f`，结果按原顺序。`f` **必须**是一元函数。
+
+16.4.2 `list.filter(xs, f)` → `List`
+
+保留 `f` 返回 `true` 的元素，顺序不变。
+
+16.4.3 `list.zip(xs, ys)` → `List(Tuple)`
+
+按位置配对，长度取两者较短者。
+
+```console
+vela> import std.list
+vela> list.zip([1, 2], ["a"])
+= [(1, "a")]
+```
+
+16.4.4 `list.sort_by(xs, f)` → `List`
+
+按 `f(x)` 的升序排序。键**必须**全是数字或全是 `Str`；混合是诊断：
+
+```
+RuntimeError: list.sort_by: sort keys mix numbers and strings
+```
+
+```console
+vela> import std.list
+vela> list.sort_by([3, 1, 2], fn(x) = x)
+= [1, 2, 3]
+```
+
+16.4.5 `list.take(xs, n)` → `List`
+
+取前 `n` 个元素。`n` 为负时按 0 处理；`n` 超过长度时返回全部。
+
+## 16.5 `std.map`
+
+16.5.1 `map.get(m, key, default)`
+
+返回键对应的值；不存在时返回 `default`。三个参数的顺序是 `map`、键、默认值。
+
+16.5.2 `map.set(m, key, value)` → `Map`
+
+返回**新的** `Map`，`m` 不变。键已存在时覆盖。
+
+16.5.4 `map.from_entries(pairs)` → `Map`
+
+从 `(key, value)` 对的 `List` 构造 `Map`。键重复时后出现的覆盖先出现的，
+位置保留第一次出现的地方。空列表给空 `Map`。
+
+```console
+vela> import std.map
+vela> map.from_entries([("a", 1), ("b", 2)])
+= {"a": 1, "b": 2}
+```
+
+需要"两个列表一步构造"时用 `map.from_entries(list.zip(ks, vs))`。
+
+16.5.5 `Map` **有字面量** `{k: v, ...}`，键可以是任意表达式。空 `{}` 是空
+`Map`。
+
+```console
+vela> m = {"a": 1, "b": 2}   # {k: v} is a Map literal
+m = {"a": 1, "b": 2}
+vela> m
+= {"a": 1, "b": 2}
+vela> {}
+= {}
+```
+
+16.5.6 `Record` 用圆括号 `(f: v, ...)`，更新用 `(r with f: v)` 或
+`r.f = v`。`Record` 的字段名是编译期已知的标识符，`Map` 的键是运行期的值
+—— 这是两者语法的分界。
+
+类别：`map.set` 是 `Linear`（它复制 trie 的一条路径）。
+
+> 实现注记：`Map` 是**持久化哈希 trie**（HAMT）。`map.set` 只复制 trie 的
+> 一条路径而不是整张表，所以旧 `Map` 依然有效，并与新表共享结构。查找按
+> 键的哈希走，是 O(1)，不是扫描。
+>
+> 由此，`Map` 的遍历顺序（也就是 `Str(m)` 和 `map.keys(m)` 的输出）是 trie
+> 的顺序，**不是**插入顺序。同一组键下它稳定，但不带任何含义：程序
+> **不得**依赖它。
+
+## 16.6 `std.string`
+
+本模块导出 40 个函数，见 [../stdlib/string.md](../stdlib/string.md)。
+
+16.6.1 `string.split(s, sep)` → `List(Str)`
+
+按分隔符切分。`sep` **必须**非空。
+
+```console
+vela> import std.string
+vela> string.split("a,b,c", ",")
+= ["a", "b", "c"]
+```
+
+16.6.2 `string.lower(s)` → `Str`
+
+只把 ASCII 字母转成小写。
+
+16.6.3 `string.parse_int(s)` → `Ok(Int) | Err(Str)`
+
+解析十进制整数。失败时返回 `Err`，内容是失败原因：
+
+- 只有符号位：`sign without digits: -`
+- 含非数字字符：`non-digit characters: 12x`
+- 超出 `Int` 范围：`out of Int range: 99999999999999999999`
+
+## 16.7 `std.fs`
+
+本模块导出 20 个函数，见 [../stdlib/fs.md](../stdlib/fs.md)。
+
+16.7.1 `fs.read_file(path)` → `Ok(Str) | Err(Str)`
+
+读取整个文件。失败时返回 `Err`，**不**中止（14.5.4）。返回未就绪值
+（14.2.1）。
+
+类别：`Slow`。
+
+16.7.2 `fs.write_file(path, content)` → `Ok(Nil) | Err(Str)`
+
+覆盖写入整个文件。返回未就绪值。
+
+16.7.3 `fs.remove_file(path)` → `Ok(Nil) | Err(Str)`
+
+删除文件。
+
+16.7.4 三个操作之间的顺序**只**由前缀 `*` 表达（14.5.2）。
+
+## 16.8 `std.time`
+
+本模块导出 8 个函数，见 [../stdlib/time.md](../stdlib/time.md)。
+
+16.8.1 `time.now_ms()` → `Int`
+
+返回当前时间的毫秒数。具体起点由实现决定；**必须**单调不减（2.4）。
+
+16.8.2 `time.sleep_ms(n)`
+
+休眠 `n` 毫秒。返回 `Nil`。
+
+类别：`Slow`。
+
+16.8.3 `sleep_ms` 的实际精度由宿主决定，**可以**大于 `n`。
+
+## 16.9 内建函数的可观察性质
+
+16.9.1 内建函数**不得**修改任何已存在的值（8.2.1）。
+
+16.9.2 除 16.3.4、16.7 的写操作外，内建函数没有可观察副作用。
+
+16.9.3 内建函数的返回值**可以**是未就绪值（14.2.1）。调用方**不得**依赖
+「返回时已经完成」。
+
+## 16.x Result 与跨模块类型
+
+16.x.1 会失败的标准库函数返回 `Ok(T) | Err(Str)`。每一份用了这两个构造子的
+标准库文件都自己声明 `type Result(T) = Ok(T) | Err(Str)`，所以它的签名里写的
+就是 `Result(T)`，不是 `Any`。
+
+16.x.2 导入模块时，检查器用**那个文件自己的**类型声明去解析它的标注 ——
+不这么做的话，`fs.read_file` 的 `Ok(Str)` 会因为当前文件没声明 `Ok` 而退化成
+`Any`，模块签名里的 `Result` 就白写了。
+
+16.x.3 模块的类型声明**不**并进当前文件。用户的 `Err` 可能是他自己 ADT 的
+构造子，并进来会让 `Err(Empty)` 撞上标准库的 `Err(Str)` —— 误报比漏检糟。
+调用方 `match` 解出来的绑定仍然是 `Any`；名字对得上，值类型的精确化不做。

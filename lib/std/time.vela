@@ -1,0 +1,40 @@
+# time: 时钟。本体是 C++(碰系统时钟)。
+#
+# 两个钟, 别混:
+#   - now_ms / now_us / now_ns / unix_ms 读 system_clock: 报的是"现在几点"
+#     (wall clock)。这个值会被 NTP 校时、用户改钟、时区调整动到, 可以往回跳。
+#     适合打时间戳、记日志。
+#   - monotonic_ms 读 steady_clock: 量的是"过了多久"。起点是任意的, 绝对值
+#     没有意义, 但保证不倒退。所以 t1 - t0 这种差值只用它算 —— 用 now_ms
+#     算耗时, 校时那一刻可能得到负数。
+#
+# 日期换算 (from_unix_ms / format) 不在这里: 民用日历那套纯算术属于 std.date。
+# 这边只转发, 两个模块共用同一份实现, 不会算出两样东西。
+
+import std.date
+
+export now_ms, now_us, now_ns, monotonic_ms, sleep_ms, unix_ms, from_unix_ms,
+export format
+
+now_ms() -> Int = extern "vela:libvela_ext.so" "vela_now_ms"
+
+now_us() -> Int = extern "vela:libvela_ext.so" "vela_now_us"
+
+now_ns() -> Int = extern "vela:libvela_ext.so" "vela_now_ns"
+
+monotonic_ms() -> Int = extern "vela:libvela_ext.so" "vela_monotonic_ms"
+
+# sleep 留在内建里: 它是要被调度器看见的阻塞点。外部函数标了 slow 会走 worker
+# 线程, 但"这一支在等"这件事本身要由 VM 记账, 交给库就记不上了。
+sleep_ms: (Int) -> Nil = __builtins.time.sleep_ms
+
+# 同一个钟的第二个名字: 有人习惯说 unix 时间, 有人习惯说 now。
+unix_ms() -> Int = extern "vela:libvela_ext.so" "vela_now_ms"
+
+from_unix_ms(ms: Int) -> Any = date.from_unix_ms(ms)
+
+# 全局内建 format 占着这个名字, 重名的函数定义会被判成死定义 (16.1.9)。
+# 所以实现叫 format_at, 值绑定挂到 format 上 —— 值绑定不受那条限制。
+format_at(ms: Int, f: Str) -> Str = date.format(date.from_unix_ms(ms), f)
+
+format: (Int, Str) -> Str = format_at

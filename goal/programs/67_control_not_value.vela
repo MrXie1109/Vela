@@ -1,0 +1,7 @@
+# 67 control_not_value
+# break / continue 是控制流, 不是值: 当语句、当 if/match 分支都行,
+# 被"用掉"就报错。
+
+main() =
+  r = for x in [1..9] => if x > 3 then break else x
+  print(Str(r))

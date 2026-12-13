@@ -1,0 +1,6 @@
+# 68 break_as_value
+# break 出现在绑定的右值上 —— 那是"取值"的位置, 控制流进不去。
+
+main() =
+  x = break
+  print(Str(x))

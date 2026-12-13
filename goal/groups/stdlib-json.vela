@@ -1,0 +1,292 @@
+# stdlib-json: json 的六个导出, 每个出口都钉一遍
+#
+# 这组只钉 lib/std/json.vela 的**接口**, 解析器内部的细节在 stdlib 组那边。
+# 六个出口各自回答一个问题:
+#   - parse/stringify: 文本和值能不能来回, 七种类型各自落到哪个类型上
+#   - pretty: 缩进量和嵌套深度的关系, indent <= 0 退化成紧凑输出
+#   - is_valid: 只看能不能解析, 不取值
+#   - get_path: 点分路径, 数字段是下标, 任一段落空给默认值
+#   - merge: 深合并, b 的键覆盖 a 的, 非对象直接取 b
+#
+# 取值统一走 ok_of / err_of: Err 时把消息当值交出去, 断言会立刻指出是哪条
+# 出的问题, 比悄悄用一个 Nil 好定位。
+
+import std.json
+import std.string (contains)
+
+ok_of(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+err_of(r) =
+  match r
+    Ok(v) => "no error: " + json.stringify(v)
+    Err(e) => e
+
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+# 解析一次再紧凑打回去 —— 往返的最小单位
+j(text) = ok_of(json.parse(text))
+roundtrip(text) = json.stringify(j(text))
+
+# ================ 往返 ================
+
+case_roundtrip() =
+  # 一棵把所有容器都放进去的树
+  doc = "{\"a\":[1,2.5,true,null,\"x\"],\"b\":{\"c\":[]},\"d\":{}}"
+  assert(roundtrip(doc) == doc, "nested doc: " + roundtrip(doc))
+
+  # 空容器、空串
+  assert(roundtrip("[]") == "[]", "empty array")
+  assert(roundtrip("{}") == "{}", "empty object")
+  assert(roundtrip("\"\"") == "\"\"", "empty string")
+  assert(roundtrip("[[]]") == "[[]]", "array of empty array")
+  assert(roundtrip("[[],{}]") == "[[],{}]", "empty containers side by side")
+
+  # 输入带空白, 出来的是紧凑形式: 空白是语法, 不是数据
+  assert(roundtrip(" [ 1 , 2 ] ") == "[1,2]", "whitespace in, compact out")
+  assert(roundtrip("\t{\"a\" : 1}\n") == "{\"a\":1}", "tabs and newline")
+
+  print("  roundtrip")
+
+# ================ 七种类型映射 ================
+
+# JSON 只有七种形状: null / true / false / 数字 / 字符串 / 数组 / 对象。
+# 落到 Vela 上是 Nil / Bool / Int|Float / Str / List / Map。
+#
+# Nil 这里用值比较: TypeVal 和值不是一回事, type(Nil) == Nil 是 false。
+case_types() =
+  assert(j("null") == Nil, "null -> Nil")
+  assert(j("true") == true, "true -> Bool true")
+  assert(j("false") == false, "false -> Bool false")
+  assert(j("[true,false]") == [true, false], "booleans in a list")
+
+  # 整数和浮点的分界: 没有 '.' 也没有 e/E 才是 Int
+  assert(type(j("7")) == Int, "7 -> Int")
+  assert(type(j("-7")) == Int, "-7 -> Int")
+  assert(type(j("0")) == Int, "0 -> Int")
+  assert(type(j("1.0")) == Float, "1.0 -> Float")
+  assert(type(j("1e3")) == Float, "1e3 -> Float")
+  assert(j("1e3") == 1000.0, "1e3 value")
+
+  # 字符串: 空串也是 Str
+  assert(type(j("\"s\"")) == Str, "string -> Str")
+  assert(type(j("\"\"")) == Str, "empty string is still Str")
+
+  # 容器
+  assert(type(j("[1]")) == List, "array -> List")
+  assert(type(j("{}")) == Map, "object -> Map")
+  assert(type(j("{\"a\":1}")) == Map, "non-empty object -> Map")
+
+  # 反过来: 类型 -> 文本
+  assert(json.stringify(Nil) == "null", "Nil prints null")
+  assert(json.stringify(true) == "true", "Bool prints true")
+  assert(json.stringify(false) == "false", "Bool prints false")
+  assert(json.stringify(7) == "7", "Int prints 7")
+  assert(json.stringify("s") == "\"s\"", "Str prints quoted")
+
+  print("  types")
+
+# ================ 嵌套 ================
+
+case_nesting() =
+  doc = "{\"users\":[{\"name\":\"a\",\"tags\":[\"x\",\"y\"]},{\"name\":\"b\",\"tags\":[]}]}"
+  v = j(doc)
+
+  assert(length(json.get_path(v, "users", Nil)) == 2, "two users")
+  assert(json.get_path(v, "users.0.name", "") == "a", "first user name")
+  assert(json.get_path(v, "users.1.name", "") == "b", "second user name")
+  assert(json.get_path(v, "users.0.tags.1", "") == "y", "second tag")
+  assert(json.get_path(v, "users.1.tags", 0) == [], "empty tags is a List")
+
+  # 三层容器套下来, 打回去还是同一份文本
+  assert(roundtrip(doc) == doc, "nested round trip")
+
+  # 深一点: 数组里的对象里的数组
+  deep = j("[[{\"k\":[1,[2,[3]]]}]]")
+  assert(json.get_path(deep, "0.0.k.1.1.0", Nil) == 3, "three levels deep")
+  assert(json.stringify(deep) == "[[{\"k\":[1,[2,[3]]]}]]", "deep prints back")
+
+  print("  nesting")
+
+# ================ 转义 ================
+
+# 两个方向分开看:
+#   * 解析: \n \t \" \\ \/ \uXXXX 都要认, 代理对要合成一个码点
+#   * 生成: '"' '\\' 和 0x00..0x1F 必须转义, 其它字节原样过
+case_escape() =
+  # ---- 解析侧 ----
+  assert(j("\"a\\nb\"") == "a\nb", "\\n")
+  assert(j("\"a\\tb\"") == "a\tb", "\\t")
+  assert(j("\"a\\\"b\"") == "a\"b", "\\\"")
+  assert(j("\"a\\\\b\"") == "a\\b", "\\\\")
+  assert(j("\"a\\/b\"") == "a/b", "\\/ is just /")
+  assert(j("\"\\u4e2d\\u6587\"") == "中文", "\\u escape")
+  assert(length(j("\"\\u4e2d\\u6587\"")) == 2, "two code points")
+  assert(length(j("\"\\uD83D\\uDE00\"")) == 1, "surrogate pair is one code point")
+
+  # ---- 生成侧 ----
+  assert(json.stringify("a\nb\tc") == "\"a\\nb\\tc\"", "control chars escape")
+  assert(json.stringify("a\"b") == "\"a\\\"b\"", "quote escapes")
+  assert(json.stringify("a\\b") == "\"a\\\\b\"", "backslash escapes")
+
+  # 非 ASCII 原样出去 —— 只有控制字符那一段必须转义
+  assert(json.stringify("中文😀") == "\"中文😀\"", "utf-8 passes through")
+
+  # 键名里的引号同样要转义
+  assert(json.stringify(j("{\"a\\\"b\":1}")) == "{\"a\\\"b\":1}", "quoted key")
+
+  print("  escape")
+
+# ================ 非法输入: 是 Err, 不是崩 ================
+
+case_bad() =
+  # 每一种都能指出最少的一处问题
+  assert(is_err(json.parse("{")), "truncated object")
+  assert(is_err(json.parse("[1,]")), "trailing comma in array")
+  assert(is_err(json.parse("{\"a\":}")), "missing value")
+  assert(is_err(json.parse("tru")), "truncated literal")
+  assert(is_err(json.parse("01")), "leading zero")
+  assert(is_err(json.parse("\"abc")), "unterminated string")
+  assert(is_err(json.parse("1 2")), "trailing garbage")
+  assert(is_err(json.parse("'a'")), "single quotes are not JSON")
+  assert(is_err(json.parse("")), "empty input")
+
+  # 合法的那些 is_valid 要说是 true
+  assert(json.is_valid("null"), "null is valid")
+  assert(json.is_valid("{\"a\":[1.5,-2,true]}"), "nested is valid")
+  assert(json.is_valid(" 0 "), "whitespace around a value is fine")
+
+  # 错误消息带字节偏移: "中" 三字节, 后面一个空格一个 x, x 在字节 6
+  off = err_of(json.parse("\"中\" x"))
+  assert(contains(off, "at offset 6"), "byte offset in message: " + off)
+
+  # 嵌套深度上限 512, 超了是 Err 不是栈溢出
+  deep_bad = for i in [0..600], acc = "" => acc + "["
+  assert(is_err(json.parse(deep_bad)), "nesting limit")
+
+  print("  bad")
+
+# ================ get_path 的边界 ================
+
+# 路径是点分的, 数字段当数组下标。任何一段落空都给默认值 —— 这是这个函数
+# 存在的理由: 取一条可能不存在的路径不该让程序停下来。
+case_path() =
+  m = j("{\"a\":[{\"b\":7},{\"b\":8}],\"c\":null,\"d\":{\"e\":[1,2]}}")
+
+  # 走到头
+  assert(json.get_path(m, "a.0.b", Nil) == 7, "first element")
+  assert(json.get_path(m, "a.1.b", Nil) == 8, "second element")
+  assert(json.get_path(m, "d.e.1", Nil) == 2, "inside nested list")
+
+  # 缺键、越界、数字段落在非列表上 —— 都是默认值, 不报错
+  assert(json.get_path(m, "zzz", "dflt") == "dflt", "missing key")
+  assert(json.get_path(m, "a.5.b", "dflt") == "dflt", "index out of range")
+  assert(json.get_path(m, "a.x", "dflt") == "dflt", "non-numeric segment")
+  assert(json.get_path(m, "a.-1", "dflt") == "dflt", "negative index")
+  assert(json.get_path(m, "d.e.99", "dflt") == "dflt", "index past end")
+  assert(json.get_path(m, "a.0.b.c", "dflt") == "dflt", "through a scalar")
+  assert(json.get_path(m, "d.e.99999999999999999999", "dflt") == "dflt", "huge index")
+
+  # 存在的 null 算"找到", 给的是 Nil 而不是默认值
+  assert(json.get_path(m, "c", "dflt") == Nil, "present null beats default")
+  assert(json.get_path(m, "c", 0) == Nil, "present null, Int default")
+
+  # 空路径是原值本身 (没有段要走)
+  assert(json.get_path(m, "", "dflt") == m, "empty path is the value")
+
+  # 默认值可以是任何类型
+  assert(json.get_path(m, "zzz", 0) == 0, "Int default")
+  assert(json.get_path(m, "zzz", []) == [], "List default")
+  assert(json.get_path(m, "zzz", {}) == {}, "Map default")
+
+  print("  path")
+
+# ================ pretty ================
+
+case_pretty() =
+  doc = j("{\"a\":[1,2],\"b\":{},\"c\":\"x\"}")
+
+  want2 = "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {},\n  \"c\": \"x\"\n}"
+  assert(json.pretty(doc, 2) == want2, "indent 2:\n" + json.pretty(doc, 2))
+
+  # 空容器不摊开 —— "[]" 换成 "[\n]" 只是噪音
+  assert(json.pretty([], 2) == "[]", "empty array stays one line")
+  assert(json.pretty({}, 2) == "{}", "empty object stays one line")
+
+  # indent <= 0 退化成紧凑输出
+  assert(json.pretty(doc, 0) == json.stringify(doc), "indent 0 is compact")
+  assert(json.pretty(doc, -3) == json.stringify(doc), "negative indent is compact")
+
+  # 缩进宽度就是空格数
+  assert(json.pretty([1], 4) == "[\n    1\n]", "indent 4")
+  assert(json.pretty([1], 1) == "[\n 1\n]", "indent 1")
+
+  # 标量没有容器可摊, 两种模式输出一样
+  assert(json.pretty(1, 2) == "1", "scalar Int")
+  assert(json.pretty("x", 2) == "\"x\"", "scalar Str")
+  assert(json.pretty(Nil, 2) == "null", "scalar Nil")
+
+  # 缩进过的文本还能解析回来, 值不变
+  pretty_text = json.pretty(doc, 4)
+  assert(j(pretty_text) == doc, "pretty text parses back")
+  assert(json.pretty(j(pretty_text), 4) == pretty_text, "pretty is idempotent")
+
+  print("  pretty")
+
+# ================ merge ================
+
+case_merge() =
+  a = j("{\"x\":1,\"n\":{\"p\":1,\"q\":2}}")
+  b = j("{\"x\":2,\"n\":{\"q\":3},\"y\":9}")
+  merged = json.merge(a, b)
+
+  # 同名键 b 说话; 嵌套对象递归合并, 不是整个换掉
+  assert(json.stringify(merged) == "{\"n\":{\"p\":1,\"q\":3},\"x\":2,\"y\":9}", "deep merge")
+  assert(json.get_path(merged, "n.p", Nil) == 1, "a keeps its own key")
+  assert(json.get_path(merged, "n.q", Nil) == 3, "b wins on conflict")
+
+  # 原值不动
+  assert(json.stringify(a) == "{\"n\":{\"p\":1,\"q\":2},\"x\":1}", "a untouched")
+  assert(json.stringify(b) == "{\"n\":{\"q\":3},\"x\":2,\"y\":9}", "b untouched")
+
+  # 非对象直接取 b: 一边是标量、两边都是标量、列表也不做逐元素合并
+  assert(json.merge(a, 5) == 5, "object + scalar")
+  assert(json.merge(1, 2) == 2, "scalar + scalar")
+  assert(json.merge([1, 2], [3]) == [3], "lists are replaced, not merged")
+  assert(json.stringify(json.merge({}, a)) == json.stringify(a), "empty is identity")
+  assert(json.stringify(json.merge(a, {})) == json.stringify(a), "empty b keeps a")
+
+  # 值本身是 null 的键, 覆盖也得生效
+  assert(json.get_path(json.merge(a, j("{\"x\":null}")), "x", "dflt") == Nil, "null wins")
+  # 类型变了就是覆盖: 对象换成标量
+  changed = json.merge(a, j("{\"n\":7}"))
+  assert(json.get_path(changed, "n", Nil) == 7, "type change is an overwrite")
+
+  print("  merge")
+
+main() =
+  *case_roundtrip()
+  *case_types()
+  *case_nesting()
+  *case_escape()
+  *case_bad()
+  *case_path()
+  *case_pretty()
+  *case_merge()
+  print("stdlib-json ok")
+
+# --- 期望输出 ---
+#   roundtrip
+#   types
+#   nesting
+#   escape
+#   bad
+#   path
+#   pretty
+#   merge
+# stdlib-json ok

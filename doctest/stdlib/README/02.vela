@@ -1,0 +1,2 @@
+print(Str(append([1, 2], [3])))
+print(Str(append("ab", "cd")))

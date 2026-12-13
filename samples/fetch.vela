@@ -1,0 +1,35 @@
+# 抓一个页面, 用正则抠出所有链接和标题。
+#
+# 考的是: 网络 + 正则 + 字符串处理的组合。这是"脚本语言"最常被拿来干的事。
+
+import std.net
+import std.regex
+import std.list (sort_by)
+import std.string
+
+main() =
+  url = "http://example.com"
+
+  body = match net.get(url)
+    Ok(s) => s
+    Err(m) => assert(false, "fetch failed: " + m)
+
+  print("bytes " + Str(string.bytes(body)))
+
+  title = match regex.find("<title>([^<]*)</title>", body)
+    Ok(t) => t
+    Err(_) => ""
+
+  # 抠出 title 的正文: find 给的是整个匹配, 要分组得用 captures
+  t2 = match regex.captures("<title>([^<]*)</title>", body)
+    Ok(c) => if length(c) > 1 then c[1] else ""
+    Err(_) => ""
+
+  print("title " + t2)
+
+  links = match regex.find_all("href=\"([^\"]+)\"", body)
+    Ok(xs) => xs
+    Err(_) => []
+
+  print("hrefs " + Str(length(links)))
+  for l in links => print("  " + l)

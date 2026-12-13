@@ -1,0 +1,425 @@
+# stdlib: 一个真实工具程序, 加上标准库里最容易被写错的那几个函数
+#
+# 十个用例放在一起, 因为它们回答的是同一个问题: 库交回来的值到底怎么算。
+#   - 07 词频: 读文件 -> 切词 -> 累加到 Map -> 排序截断, 一条完整的真实链路,
+#     两种导入形式在这里都要能用
+#   - 26/27/28 字符串下标: 取到的是一个单字符 Str, 下标单位是码点, 下标必须
+#     是 Int 且落在 [0, length)。越界和 Float 下标是运行时诊断, 会中止进程,
+#     所以本组钉的是合法侧 —— 否定侧的原始用例仍是各自的 .fail 文件
+#   - 31 缓存条目记的是**递归**依赖: 主程序 -> a -> b
+#   - 32 json: parse/stringify 往返, 紧凑输出、七种类型映射、转义、大小整数
+#     的分界、重复键、嵌套深度
+#   - 34 math: floor/ceil/round/sqrt/pow 的边界; round 的 .5 一律远离零
+#   - 38 parse_int: 一律按负数累加, 溢出在乘之前判, 上界最后一位正 7 负 8
+#   - 53 剩下没人调过的库函数: reverse/drop/concat/find/index_of/has/trim 家族
+#
+# import 统一收在顶部, 模块整包导入 + 前缀调用: get/set/contains/lower 这些
+# 名字在两个模块里都有, 点名导入会互相盖掉。
+#
+# 规范: 8.5.3、8.5.4、9.3.3、12.8.2、16.2 - 16.6
+
+import std.io
+import std.net
+import std.fs
+import std.string
+import std.list
+import std.map
+import std.math
+import std.json
+import "../programs/cache_deps_a" as a
+
+# ================ 07 tool: 词频统计 ================
+
+# * 只等不解包(9.3.3), 所以 Ok 里的值要靠 match 取出来。
+# 这里的取舍: Err 时把错误消息本身当值交出去, 后面的断言会立刻指出问题,
+# 比悄悄用一个空串好定位。
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+type WordCount = ( word: Str, count: Int )
+
+count_words(text: Str) -> Map(Str, Int) =
+  words = text |> string.split(" ")
+  words = for w in words if length(w) > 0 => string.lower(w)
+  for w in words, acc = {} =>
+    map.set(acc, w, map.get(acc, w, 0) + 1)
+
+top(counts: Map(Str, Int), n: Int) -> List(WordCount) =
+  rows = for (k, v) in (counts) => ( word: k, count: v )
+  rows = list.sort_by(rows, fn(r) = 0 - r.count)
+  list.take(rows, n)
+
+case_tool() =
+  # 路径相对工作目录, 从仓库根跑
+  text = unwrap(*fs.read_file("goal/sample.txt"))
+  counts = count_words(text)
+  best = top(counts, 2)
+  assert(map.get(counts, "the", 0) == 3, "count the")
+  assert(map.get(counts, "cat", 0) == 2, "count cat")
+  assert(length(best) == 2, "top 2")
+  assert(best[0].word == "the", "first is the")
+  assert(best[1].word == "cat", "second is cat")
+  for r in best => print(r.word + " " + Str(r.count))
+  print("  std-07")
+
+# ================ 26 字符串下标的界 ================
+
+# 合法下标恰好是 0 <= i < length(s) 这 length(s) 个; 越界是运行时诊断
+#   error[runtime]: string index out of range
+# 诊断会中止进程, 所以这里钉的是界本身: 两端取得到, 合法下标个数就是 length,
+# 每个下标交出一个字符。
+case_string_index() =
+  s = "ab"
+  assert(length(s) == 2, "length")
+  assert(s[0] == "a", "lower bound is 0")
+  assert(s[length(s) - 1] == "b", "last legal index is length - 1")
+
+  # 把合法区间逐个走一遍: 不越界, 且拼回来还是原串
+  picked = for i in [0..length(s) - 1] => s[i]
+  assert(length(picked) == length(s), "one index per code point")
+  assert(string.join(picked, "") == s, "walk rebuilds the string")
+
+  # 界和下标同一个单位(码点): "中" 占 3 字节, 但 length 是 2, 合法下标只有 0、1
+  zh = "中文"
+  assert(length(zh) == 2, "two code points, not six bytes")
+  assert(zh[1] == "文", "index 1 is the second code point")
+  print("  std-26")
+
+# ================ 27 下标交出的单字符 Str ================
+
+case_string_char() =
+  s = "vela"
+  assert(s[0] == "v", "first")
+  assert(s[3] == "a", "last")
+
+  # 交出来的是 Str, 不是码点整数: 能拼、能比、能再问 length
+  assert(length(s[0]) == 1, "a single-character Str")
+  assert(Str(s[0]) == "v", "prints like a string")
+  assert(char_code(s[0]) == 118, "v is U+0076")
+  assert(s[1] + s[2] == "el", "index results concatenate")
+  print(s[1] + s[2])
+  print("  std-27")
+
+# ================ 28 下标必须是 Int ================
+
+# Float 下标不会被悄悄截断, 是运行时诊断
+#   error[runtime]: string index must be Int, got Float
+# 这里钉的是"能当下标的都是 Int": length 和 char_code 都交 Int, 算出来的结果
+# 可以直接索引。
+case_string_index_type() =
+  s = "ab"
+  n = length(s)
+  assert(type(n) == Int, "length gives Int")
+  assert(type(char_code("a")) == Int, "char_code gives Int")
+  assert(s[char_code("a") - 97] == "a", "an Int expression indexes")
+  assert(s[char_code("b") - 97] == "b", "an Int expression indexes 2")
+  assert(s[n - 1] == "b", "length arithmetic indexes")
+
+  # 1 是 Int, 1.5 是 Float —— 后者过不了下标那道检查
+  assert(type(1) == Int, "1 is Int")
+  assert(type(1.5) == Float, "1.5 is Float")
+  print("  std-28")
+
+# ================ 31 缓存条目记的是递归依赖 ================
+
+# 主程序 -> cache_deps_a -> cache_deps_b: 只 import a, 但条目里要同时记着 a 和
+# b 两个文件, 否则改了 b 之后拿到的还是旧字节码。这里能钉的是链路本身通了;
+# 命不命中由 --explain 的 deps: 行看。
+case_cache_deps() =
+  assert(a.doubled(21) == 42, "a -> b chain resolves")
+  assert(a.doubled(0) == 0, "zero")
+  print(Str(a.doubled(21)))
+  print("  std-31")
+
+# ================ 32 json: parse / stringify 的往返 ================
+
+ok_of(r) =
+  match r
+    Ok(v) => v
+    Err(m) => assert(false, "unexpected Err: " + m)
+
+err_of(r) =
+  match r
+    Ok(v) => assert(false, "expected Err, got " + Str(v))
+    Err(m) => m
+
+# parse -> stringify -> 再 parse, 三边都必须一样
+roundtrip(text) =
+  v = ok_of(json.parse(text))
+  got = json.stringify(v)
+  again = ok_of(json.parse(got))
+  assert(again == v, "re-parse differs: " + got)
+  got
+
+opens(n) = for i in [0..n - 1], acc = "" => acc + "["
+closes(n) = for i in [0..n - 1], acc = "" => acc + "]"
+
+case_json() =
+  # ---- 紧凑输出, 一个多余空白都没有 ----
+  doc = "{\"a\":1,\"b\":[2,3],\"c\":{\"d\":null},\"e\":true,\"f\":\"s\"}"
+  assert(roundtrip(doc) == doc, "compact: " + roundtrip(doc))
+  assert(roundtrip("  [ 1 , 2 , 3 ]  ") == "[1,2,3]", "array compact")
+  assert(roundtrip("{}") == "{}", "empty object")
+  assert(roundtrip("[]") == "[]", "empty array")
+  assert(roundtrip("[[],[[]]]") == "[[],[[]]]", "nested arrays")
+  assert(roundtrip("{\"a\":{\"b\":{\"c\":[1,2]}}}") == "{\"a\":{\"b\":{\"c\":[1,2]}}}", "deep")
+
+  # ---- 类型映射 ----
+  assert(ok_of(json.parse("1")) == 1, "int value")
+  assert(ok_of(json.parse("1")) / 2 == 0, "int stays Int: integer division truncates")
+  assert(json.stringify(ok_of(json.parse("1"))) == "1", "int prints bare")
+  assert(ok_of(json.parse("1.0")) / 2 == 0.5, "1.0 is Float")
+  assert(json.stringify(ok_of(json.parse("1.0"))) == "1.0", "float keeps .0")
+  assert(json.stringify(ok_of(json.parse("1e3"))) == "1000.0", "1e3 is Float")
+  assert(json.stringify(ok_of(json.parse("-12.5e-3"))) == "-0.0125", "exponent scales")
+  assert(json.stringify(ok_of(json.parse("1.5"))) == "1.5", "shortest float")
+  assert(ok_of(json.parse("true")) == true, "true")
+  assert(ok_of(json.parse("false")) == false, "false")
+  assert(ok_of(json.parse("null")) == Nil, "null")
+  assert(json.stringify(ok_of(json.parse("null"))) == "null", "nil prints null")
+  assert(ok_of(json.parse("\"s\"")) == "s", "string")
+  assert(json.stringify(ok_of(json.parse("\"s\""))) == "\"s\"", "string quoted")
+
+  # ---- 大整数: 装不进 Int64 就退 Float, 不报错也不截断 ----
+  big = ok_of(json.parse("18446744073709551616"))
+  assert(big > 1.8e19, "big int became Float")
+  assert(json.stringify(big) == "18446744073709551616.0", "big int prints: " + json.stringify(big))
+
+  # ---- 负零: 整数形态的 -0 是 Int 0, 浮点形态要保住符号 ----
+  assert(json.stringify(ok_of(json.parse("-0"))) == "0", "-0 integer is 0")
+  nz = ok_of(json.parse("-0.0"))
+  assert(1.0 / nz < 0.0, "negative zero keeps its sign")
+  assert(json.stringify(nz) == "-0.0", "negative zero prints -0.0")
+
+  # ---- 转义 ----
+  esc = "\"a\\\"b\\\\c\\/d\\be\\ff\\ng\\rh\\ti\""
+  esc_want = "\"a\\\"b\\\\c/d\\be\\ff\\ng\\rh\\ti\""
+  assert(roundtrip(esc) == esc_want, "escapes: " + roundtrip(esc))
+
+  # ---- 中文与 emoji: \uXXXX 合成码点, 包括代理对 ----
+  zh = ok_of(json.parse("\"\\u4e2d\\u6587\""))
+  assert(zh == "中文", "utf-8 from \\u escapes")
+  assert(length(zh) == 2, "two code points")
+  emo = ok_of(json.parse("\"\\uD83D\\uDE00\""))
+  assert(emo == "😀", "surrogate pair")
+  assert(length(emo) == 1, "one code point")
+  assert(ok_of(json.parse("\"\\u0000\"")) == char_from(0), "nul escape")
+
+  # ---- UTF-8 透传: 非 ASCII 不转义, 原字节进出 ----
+  raw = "中文 😀"
+  assert(json.stringify(raw) == "\"中文 😀\"", "raw bytes pass through: " + json.stringify(raw))
+  assert(json.stringify(ok_of(json.parse("\"\\u4e2d\""))) == "\"中\"", "escaped in, raw out")
+  doc_zh = "{\"名\":\"中文😀\"}"
+  assert(roundtrip(doc_zh) == doc_zh, "raw utf-8 round trip: " + roundtrip(doc_zh))
+
+  # ---- 位置按字节算: "中" 占 3 字节, 所以 x 在偏移 6 ----
+  off = err_of(json.parse("\"中\" x"))
+  assert(string.contains(off, "at offset 6"), "byte offset: " + off)
+
+  # ---- 重复键: 后面的值覆盖前面的, 位置留在第一次出现的地方 ----
+  assert(json.stringify(ok_of(json.parse("{\"a\":1,\"a\":2}"))) == "{\"a\":2}", "dup key")
+
+  # ---- 嵌套深度: 200 层能过, 600 层给 Err ----
+  deep = opens(200) + closes(200)
+  assert(roundtrip(deep) == deep, "200 levels round trip")
+  too_deep = err_of(json.parse(opens(600) + closes(600)))
+  assert(string.contains(too_deep, "nesting too deep"), "depth limit: " + too_deep)
+
+  print("  std-32")
+
+# ================ 34 math: floor/ceil/round/sqrt/pow 的边界 ================
+
+# 这五个函数是用 Vela 自己写的, 所以浮点结果可能有 ulp 级的偏差 —— 一律用容差
+# 比较, 不拿字面量钉死。
+#
+# 舍入方向: round 是「.5 一律远离零」: round(0.5) == 1, round(-0.5) == -1。
+# 不是银行家的「五成双」(那样 round(0.5) == 0, round(2.5) == 2)。
+near(a, b) = math.abs(a - b) < 1e-9
+
+case_math() =
+  # floor: 向负无穷, 负数是往更小的那个走
+  assert(math.floor(3.7) == 3, "floor positive")
+  assert(math.floor(-3.2) == -4, "floor negative goes down")
+  assert(math.floor(-0.5) == -1, "floor(-0.5) is -1")
+  assert(math.floor(0.0) == 0, "floor zero")
+  assert(math.floor(-0.0) == 0, "floor negative zero")
+
+  # ceil: 向正无穷
+  assert(math.ceil(3.2) == 4, "ceil positive")
+  assert(math.ceil(-3.7) == -3, "ceil negative goes up")
+  assert(math.ceil(-0.5) == 0, "ceil(-0.5) is 0")
+  assert(math.ceil(0.0) == 0, "ceil zero")
+
+  # round: .5 远离零
+  assert(math.round(0.5) == 1, "round(0.5) away from zero")
+  assert(math.round(-0.5) == -1, "round(-0.5) away from zero")
+  assert(math.round(2.5) == 3, "round(2.5) away from zero")
+  assert(math.round(-2.5) == -3, "round(-2.5) away from zero")
+  assert(math.round(2.4) == 2, "round down")
+  assert(math.round(-2.4) == -2, "round toward zero")
+  assert(math.round(0.0) == 0, "round zero")
+
+  # sqrt: 牛顿迭代, 20 次, 入参见 4 的幂缩放
+  assert(math.sqrt(0.0) == 0.0, "sqrt(0)")
+  assert(math.sqrt(9.0) == 3.0, "sqrt perfect square")
+  assert(near(math.sqrt(2.0), 1.4142135623730951), "sqrt(2)")
+  assert(near(math.sqrt(0.25), 0.5), "sqrt below one")
+  assert(near(math.sqrt(1e12), 1e6), "sqrt large")
+  assert(math.sqrt(0.0 - 1.0) != math.sqrt(0.0 - 1.0), "sqrt of negative is NaN")
+
+  # pow: a^b = exp(b * ln a), 负底数只在整数指数上有实数值
+  assert(near(math.pow(2.0, 10.0), 1024.0), "pow integer exponent")
+  assert(near(math.pow(9.0, 0.5), 3.0), "pow fractional exponent")
+  assert(math.pow(2.0, 0.0) == 1.0, "pow zero exponent")
+  assert(near(math.pow(2.0, 0.0 - 10.0), 0.0009765625), "pow negative exponent")
+  assert(near(math.pow(-2.0, 2.0), 4.0), "pow negative base, even exponent")
+  assert(near(math.pow(-2.0, 3.0), 0.0 - 8.0), "pow negative base, odd exponent")
+
+  print("  std-34")
+
+# ================ 38 parse_int: 溢出在乘之前判 ================
+
+# 一律按负数累加 (INT64_MIN 比 INT64_MAX 多一格), 所以溢出必须在乘之前判 ——
+# Int 溢出是诊断中止, 不是回绕, "算爆了再看"这条路不存在。上界最后一位分开:
+# 正数 7, 负数 8。
+#
+# 成功给 Ok(Int), 失败给 Err(Str), 消息里带着整串原文。
+show(r) =
+  match r
+    Ok(n) => "Ok(" + Str(n) + ")"
+    Err(m) => "Err(" + m + ")"
+
+case_parse_int() =
+  # ---- 正常形态 ----
+  assert(show(string.parse_int("0")) == "Ok(0)", "zero")
+  assert(show(string.parse_int("42")) == "Ok(42)", "positive")
+  assert(show(string.parse_int("-42")) == "Ok(-42)", "negative")
+  assert(show(string.parse_int("+42")) == "Ok(42)", "explicit plus")
+  assert(show(string.parse_int("007")) == "Ok(7)", "leading zeros")
+  assert(show(string.parse_int("-0")) == "Ok(0)", "negative zero is zero")
+  assert(show(string.parse_int("-007")) == "Ok(-7)", "leading zeros negative")
+
+  # ---- 空串 / 只有符号 ----
+  assert(show(string.parse_int("")) == "Err(empty string)", "empty")
+  assert(show(string.parse_int("+")) == "Err(sign without digits: +)", "plus only")
+  assert(show(string.parse_int("-")) == "Err(sign without digits: -)", "minus only")
+
+  # ---- 非数字: 整串原样回给调用方 ----
+  assert(show(string.parse_int("12a")) == "Err(non-digit characters: 12a)", "trailing junk")
+  assert(show(string.parse_int(" 12")) == "Err(non-digit characters:  12)", "leading space")
+  assert(show(string.parse_int("12 ")) == "Err(non-digit characters: 12 )", "trailing space")
+  assert(show(string.parse_int("+-1")) == "Err(non-digit characters: +-1)", "double sign")
+
+  # ---- Int64 边界 ----
+  assert(show(string.parse_int("9223372036854775807")) == "Ok(9223372036854775807)", "max")
+  assert(show(string.parse_int("-9223372036854775808")) == "Ok(-9223372036854775808)", "min")
+  over = "Err(out of Int range: 9223372036854775808)"
+  under = "Err(out of Int range: -9223372036854775809)"
+  assert(show(string.parse_int("9223372036854775808")) == over, "max + 1")
+  assert(show(string.parse_int("-9223372036854775809")) == under, "min - 1")
+  huge = "Err(out of Int range: 18446744073709551616)"
+  assert(show(string.parse_int("18446744073709551616")) == huge, "way too big")
+  nines = "Err(out of Int range: 99999999999999999999)"
+  assert(show(string.parse_int("99999999999999999999")) == nines, "20 nines")
+
+  # 前导零不改变范围判定: 20 个 0 后面跟 12 仍然是 12
+  assert(show(string.parse_int("000000000000000000000012")) == "Ok(12)", "many zeros")
+  minz = "-00000000000000000000009223372036854775808"
+  assert(show(string.parse_int(minz)) == "Ok(-9223372036854775808)", "min with zeros")
+
+  # ---- 和 json 的配合: 装不下 Int 才退 Float ----
+  match string.parse_int("9223372036854775808")
+    Ok(n) => assert(false, "should not fit: " + Str(n))
+    Err(_) => assert(true, "noop")
+  assert(Str(string.parse_int("123")) == "Ok(123)", "str of Ok")
+  print("  std-38")
+
+# ================ 53 剩下的库函数 ================
+
+# 扫了一遍 lib/std 的公共导出, 这里补掉能离线测的那批。io.read_line /
+# io.write_err / net.post 需要外部环境, 不在这里。
+case_stdlib_more() =
+  # ---- list: reverse / drop / concat / find / index_of ----
+  print(Str(list.reverse([1, 2, 3])))
+  print(Str(list.reverse([])))
+  print(Str(list.drop([1, 2, 3, 4], 2)))
+  print(Str(list.drop([1, 2], 5)))                    # 超过长度给空表
+  print(Str(list.concat([[1, 2], [], [3]])))
+  print(Str(list.find([1, 2, 3], fn(x) = x > 1, 0)))
+  print(Str(list.find([1, 2, 3], fn(x) = x > 9, -1))) # 找不到给默认值
+  print(Str(list.index_of(["a", "b"], "b")))
+  print(Str(list.index_of(["a"], "z")))               # 找不到给 -1
+
+  # ---- map: has ----
+  m = {"k": 1}
+  print(Str(map.has(m, "k")))
+  print(Str(map.has(m, "nope")))
+
+  # ---- string: trim 三兄弟 / upper / parse_float ----
+  print("[" + string.trim("  hi  ") + "]")
+  print("[" + string.trim_start("  hi  ") + "]")
+  print("[" + string.trim_end("  hi  ") + "]")
+  print("[" + string.trim("") + "]")
+  print(string.upper("aBc1"))
+  print(Str(string.parse_float("3.5")))
+
+  # parse_float 的失败分支也是 Ok/Err
+  r = string.parse_float("nope")
+  match r
+    Ok(v) => print("parsed " + Str(v))
+    Err(e) => print("failed: " + e)
+
+  # ---- format: 全局内建, 不需要 import ----
+  print(format("{} + {} = {}", [1, 2, 3]))
+  print(format("no placeholders", []))
+  print("  std-53")
+
+main() =
+  *case_tool()
+  *case_string_index()
+  *case_string_char()
+  *case_string_index_type()
+  *case_cache_deps()
+  *case_json()
+  *case_math()
+  *case_parse_int()
+  *case_stdlib_more()
+  print("stdlib ok")
+
+# --- 期望输出 ---
+# the 3
+# cat 2
+#   std-07
+#   std-26
+# el
+#   std-27
+#   std-28
+# 42
+#   std-31
+#   std-32
+#   std-34
+#   std-38
+# [3, 2, 1]
+# []
+# [3, 4]
+# []
+# [1, 2, 3]
+# 2
+# -1
+# 1
+# -1
+# true
+# false
+# [hi]
+# [hi  ]
+# [  hi]
+# []
+# ABC1
+# Ok(3.5)
+# failed: not a number: "nope"
+# 1 + 2 = 3
+# no placeholders
+#   std-53
+# stdlib ok

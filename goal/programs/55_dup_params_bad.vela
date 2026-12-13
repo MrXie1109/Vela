@@ -1,0 +1,3 @@
+f(x: Int, x: Int) -> Int = x
+
+main() = *print(Str(f(1, 2)))

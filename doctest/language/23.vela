@@ -1,0 +1,7 @@
+describe(n: Int) -> Str =
+  match n
+    0 => "zero"
+    x if x > 10 => "big"
+    _ => "other"
+describe(0)
+describe(11)

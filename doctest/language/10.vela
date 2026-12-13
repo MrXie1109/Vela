@@ -1,0 +1,7 @@
+import std.time
+slow() -> Int =
+  *time.sleep_ms(50)
+  1
+a = slow()
+b = slow()
+a + b

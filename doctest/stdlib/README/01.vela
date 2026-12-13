@@ -1,0 +1,2 @@
+print(Str(length([1, 2, 3])))
+print(Str(length("中文")))

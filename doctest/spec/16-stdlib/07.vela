@@ -1,0 +1,2 @@
+import std.map
+map.from_entries([("a", 1), ("b", 2)])

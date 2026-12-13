@@ -1,0 +1,31 @@
+# Vela 的 Doxygen 配置。生成到 build/doc/api/index.html
+#
+# 只提取我们自己写的注释, 不做源码浏览器那种逐行高亮 —— 这个文档是给
+# "想知道某个函数/结构体是干什么的"的人看的, 不是给读代码的人看的。
+
+PROJECT_NAME           = "Vela"
+PROJECT_BRIEF          = "一门带隐式并行的函数式语言"
+OUTPUT_DIRECTORY       = build/doc/api
+INPUT                  = src
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h *.cpp
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = NO
+HIDE_UNDOC_MEMBERS     = YES
+HIDE_UNDOC_CLASSES     = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_AS_ERROR          = NO
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = .
+SOURCE_BROWSER         = NO
+INLINE_SOURCES         = NO
+
+# 中文注释: 按 UTF-8 读, 输出也别转义
+INPUT_ENCODING         = UTF-8
+OUTPUT_LANGUAGE        = Chinese
+
+# 别把 build/ 里的生成物当输入
+EXCLUDE                = build
+EXCLUDE_PATTERNS       = */build/*

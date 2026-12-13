@@ -1,0 +1,106 @@
+# bigint: 整数溢出改用大整数 (8.2.3)
+#
+# int64 装不下就内部换成大整数继续算。用户看到的类型一直是 Int, 看不见这个
+# 切换; 溢出既不回绕也不报错 —— 回绕会给出静默的错误答案, 报错会让阶乘、
+# 幂、累乘这些场景没法用。
+#
+# 三个边界要守住:
+#   - 结果落回 int64 范围时**要降级**(否则它会永远是大数)
+#   - 比较不能走 double(超过 2^53 之后不精确, 会给出错的答案)
+#   - 超范围的字面量要能直接写(否则上面两条根本测不到)
+
+# ---------------- 溢出升级 ----------------
+
+case_overflow() =
+  maxi = 9223372036854775807
+
+  # 三种运算溢出都转大数, 不回绕也不报错
+  a = maxi + 1
+  assert(Str(a) == "9223372036854775808", "add overflow")
+  b = -maxi - 2
+  assert(Str(b) == "-9223372036854775809", "sub overflow")
+  c = maxi * 2
+  assert(Str(c) == "18446744073709551614", "mul overflow")
+
+  # 类型一直是 Int —— 用户看不见内部换了表示
+  assert(type(a) == Int, "type is Int")
+  assert(type(c) == Int, "type is Int")
+
+  # 大数和普通 Int 混算, 两个方向都要通
+  assert(Str(a + 1) == "9223372036854775809", "big + int")
+  assert(Str(1 + a) == "9223372036854775809", "int + big")
+  assert(Str(a - maxi) == "1", "big - int")
+  assert(Str(a * 2) == "18446744073709551616", "big * int")
+
+  # 比较不走 double: 超过 2^53 之后 double 表示不精确,
+  # 9223372036854775808 和 ...807 会被判成相等
+  assert(a > maxi, "big > maxi")
+  assert(maxi < a, "maxi < big")
+  assert(a != maxi, "big != maxi")
+  assert(a > 0, "big > 0")
+
+  # 结果落回 int64 时降级
+  small = a - maxi
+  assert(Str(small) == "1", "big minus big gives small")
+
+  # 连续累乘, 精度不能丢
+  f = for i in [1..25], acc = 1 => acc * i
+  assert(Str(f) == "15511210043330985984000000", "25! exact")
+
+  print("  overflow")
+
+# ---------------- 除法、取余、大数字面量 ----------------
+
+case_div() =
+  # 超出 int64 的字面量
+  big = 90000000000000000000
+  assert(Str(big) == "90000000000000000000", "big literal")
+  assert(Str(big * big) == "8100000000000000000000000000000000000000", "big literal mul")
+
+  # 大数乘法(30 位 × 9 位, 走竖式)
+  a = 123456789012345678901234567890
+  b = 987654321
+  assert(Str(a * b) == "121932631124828532112482853211126352690", "plain mul")
+
+  # Karatsuba(60 位以上, 三次子乘法代替四次)
+  big_a = 123456789012345678901234567890123456789012345678901234567890
+  big_b = 987654321098765432109876543210987654321098765432109876543210
+  big_p = big_a * big_b
+  assert(Str(big_p / big_b) == Str(big_a), "karatsuba roundtrip")
+  assert(Str(big_p % big_b) == "0", "karatsuba mod")
+
+  # 除法与取余(70 位 ÷ 29 位)
+  m = 1234567890123456789012345678901234567890123456789012345678901234567891
+  n = 98765432109876543210987654321
+  assert(Str(m * n / m) == Str(n), "div roundtrip")
+  assert(Str(m * n % m) == "0", "mod roundtrip")
+  assert(Str(m / n) == "12499999886093750001423828124994702148323", "div exact")
+  assert(Str(m % n) == "80614631708061463172040714208", "mod exact")
+
+  # 符号: 截断除法, 余数跟着被除数 —— 和 int64 的 / % 一致
+  assert(Str(-7 / 2) == "-3", "-7 / 2")
+  assert(Str(-7 % 2) == "-1", "-7 % 2")
+  assert(Str(7 / -2) == "-3", "7 / -2")
+  assert(Str(7 % -2) == "1", "7 % -2")
+
+  pos = 90000000000000000000
+  neg = -pos
+  assert(Str(neg / 3) == "-30000000000000000000", "big negative div")
+  assert(Str(neg % 3) == "0", "big negative mod")   # 各位和是 9, 能整除
+
+  # 一元负号对大数
+  assert(Str(-(-pos)) == Str(pos), "double negate")
+  # -INT64_MIN 在 int64 里溢出, 必须走大数
+  assert(Str(-(-9223372036854775807 - 1)) == "9223372036854775808", "negate min")
+
+  print("  div")
+
+main() =
+  *case_overflow()
+  *case_div()
+  print("bigint ok")
+
+# --- 期望输出 ---
+#   overflow
+#   div
+# bigint ok

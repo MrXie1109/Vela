@@ -1,0 +1,5 @@
+t = (1, "a")
+t[0]
+describe(t: (Int, Str)) -> Str =
+  match t
+    (n, s) => s

@@ -1,0 +1,135 @@
+# csv: RFC 4180 的表格读写, 全用语言自己写。
+#
+# 契约:
+#   parse(s)              -> Ok([[Str]]) | Err(Str)
+#   parse_with(s, delim)  -> Ok([[Str]]) | Err(Str)   换分隔符
+#   stringify(rows)       -> Str
+#
+# RFC 4180 其实就四条, 别的都是这四条的组合:
+#   * 逗号分隔, 行尾 CRLF
+#   * 字段里有逗号、引号、换行时, 整个字段用双引号包起来
+#   * 字段里面的引号写成两个 ""
+#   * 引号字段里的换行是数据, 不是行尾
+#
+# 实现上还是状态机 + 下标递归, 和 json 那条线一个写法: 每个函数返回
+# (ok, 结果, 下一个位置), 失败时结果换成错误消息。判定写在这里, 免得
+# 以后重猜:
+#   * 行尾 '\r\n' 和 '\n' 都吃; 单独的 '\r' 也当行尾 (老 Mac 的表)
+#   * 空串是零行, 不是一行一列 —— 空文件和解出一个空记录是两回事
+#   * 末尾换行不额外造空行; 但 "a," 的逗号后面确实有一个空字段
+#   * 引号没闭合是 Err; 闭合引号后面跟着别的字符也是 Err
+#   * 偏移按字节算, 和 json 那边一个口径 (Vela 的下标是码点, 要自己换成字节)
+#   * 未加引号的字段里出现引号: 当普通字符。严格说 RFC 不允许, 但现实里的
+#     表这么写很常见, 报错只会挡住本来能读的数据
+
+# ---------- 基础小工具 ----------
+
+type Result(T) = Ok(T) | Err(Str)
+
+export parse, stringify, parse_with
+
+cch(s, i) = if i < length(s) then s[i] else ""
+
+cutf8_size(cp) = if cp < 128 then 1 else if cp < 2048 then 2 else if cp < 65536 then 3 else 4
+
+cbyte_acc(s, i, acc) =
+  if i <= 0 then acc else cbyte_acc(s, i - 1, acc + cutf8_size(char_code(s[i - 1])))
+
+coffset(s, i) = " at offset " + Str(cbyte_acc(s, i, 0))
+
+cerr(s, i, msg) = (false, msg + coffset(s, i), i)
+cok(rows, i) = (true, rows, i)
+
+cis_break(c) = c == "\r" || c == "\n"
+
+# ---------- 解析 ----------
+#
+# 三个位置接力: 字段起点 -> (无引号 | 引号) 字段 -> 字段收尾 -> 行收尾。
+# 每段都把已经攒好的 rows / row / field 带在参数里往下传, 不在外面留状态。
+
+# 一个字段读完。i 停在分隔符、行尾或 EOF 上
+cfield_done(s, i, dlm, rows, row, field) =
+  row2 = append(row, [field])
+  if i >= length(s) then cok(append(rows, [row2]), i)
+  else if s[i] == dlm then cfield_start(s, i + 1, dlm, rows, row2)
+  else if cis_break(s[i]) then
+    nxt = if s[i] == "\r" && cch(s, i + 1) == "\n" then i + 2 else i + 1
+    crow_done(s, nxt, dlm, rows, row2)
+  else cerr(s, i, "unexpected character '" + s[i] + "' in field")
+
+# 一行收尾。文件到头就不再补空行 —— 最后那个换行不是新记录的开始
+crow_done(s, i, dlm, rows, row2) =
+  rows2 = append(rows, [row2])
+  if i >= length(s) then cok(rows2, i) else cfield_start(s, i, dlm, rows2, [])
+
+# 字段起点: 见了引号就进引号模式, 否则按无引号字段走
+cfield_start(s, i, dlm, rows, row) =
+  if i >= length(s) then
+    if length(row) == 0 then cok(rows, i)
+    else cok(append(rows, [append(row, [""])]), i)
+  else if s[i] == "\"" then cquoted(s, i + 1, i, dlm, rows, row, "")
+  else cplain(s, i, dlm, rows, row, "")
+
+# 无引号字段: 见到分隔符或行尾就停, 引号当普通字符
+cplain(s, i, dlm, rows, row, acc) =
+  if i >= length(s) then cfield_done(s, i, dlm, rows, row, acc)
+  else if s[i] == dlm || cis_break(s[i]) then cfield_done(s, i, dlm, rows, row, acc)
+  else cplain(s, i + 1, dlm, rows, row, acc + s[i])
+
+# 引号字段: "" 是一个引号, 单个引号是收尾。换行在这里是数据
+cquoted(s, i, start, dlm, rows, row, acc) =
+  if i >= length(s) then cerr(s, start, "unterminated quoted field")
+  else if s[i] == "\"" then
+    if cch(s, i + 1) == "\"" then cquoted(s, i + 2, start, dlm, rows, row, acc + "\"")
+    else cafter_quote(s, i + 1, dlm, rows, row, acc)
+  else cquoted(s, i + 1, start, dlm, rows, row, acc + s[i])
+
+# 收尾的引号后面只允许分隔符、行尾或 EOF
+cafter_quote(s, i, dlm, rows, row, acc) =
+  if i >= length(s) then cfield_done(s, i, dlm, rows, row, acc)
+  else if s[i] == dlm || cis_break(s[i]) then cfield_done(s, i, dlm, rows, row, acc)
+  else cerr(s, i, "unexpected character '" + s[i] + "' after closing quote")
+
+cdocument(s, dlm) = cfield_start(s, 0, dlm, [], [])
+
+parse_with(s: Str, delim: Str) -> Ok(Any) | Err(Str) =
+  if length(delim) != 1 then Err("csv: delimiter must be a single character, got " + delim)
+  else
+    (ok, out, _) = cdocument(s, delim)
+    if ok then Ok(out) else Err(out)
+
+parse(s: Str) -> Ok(Any) | Err(Str) = parse_with(s, ",")
+
+# ---------- 生成 ----------
+#
+# 只在必要时加引号: 字段里有分隔符、引号、回车、换行才包。包了就顺手把里面
+# 的引号翻倍。这样 parse · stringify 在普通表上是恒等的。
+
+chas(f, i, c) =
+  if i >= length(f) then false
+  else if f[i] == c then true
+  else chas(f, i + 1, c)
+
+cneeds_quote(f, dlm) =
+  chas(f, 0, dlm) || chas(f, 0, "\"") || chas(f, 0, "\n") || chas(f, 0, "\r")
+
+cquote_walk(f, i, acc) =
+  if i >= length(f) then acc
+  else if f[i] == "\"" then cquote_walk(f, i + 1, acc + "\"\"")
+  else cquote_walk(f, i + 1, acc + f[i])
+
+cfield_csv(f, dlm) =
+  if cneeds_quote(f, dlm) then "\"" + cquote_walk(f, 0, "") + "\"" else f
+
+cjoin_fields(fs, dlm, i) =
+  if i >= length(fs) then ""
+  else
+    sep = if i == 0 then "" else dlm
+    sep + cfield_csv(fs[i], dlm) + cjoin_fields(fs, dlm, i + 1)
+
+# 每行都以换行结尾 —— 以换行收尾的表在拼接和 diff 里最省事
+cjoin_rows(rows, dlm, i) =
+  if i >= length(rows) then ""
+  else cjoin_fields(rows[i], dlm, 0) + "\n" + cjoin_rows(rows, dlm, i + 1)
+
+stringify(rows: List(List(Str))) -> Str = cjoin_rows(rows, ",", 0)

@@ -1,0 +1,11 @@
+# b1 arith: 串行 for/acc 里做算术。测指令分派 + 每轮模式绑定 + 环境查找。
+# 元素数 = N (N=1000000)
+import std.time
+
+N = 1000000
+
+main() =
+  t0 = *time.now_ms()
+  s = for i in [1..N], acc from 0 => (acc + i * 3 - i / 2) % 1000003
+  t1 = *time.now_ms()
+  print("b1_arith ms=" + str(t1 - t0) + " chk=" + str(s))

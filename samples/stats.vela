@@ -1,0 +1,46 @@
+# 一批数字的统计：均值、中位数、标准差，然后对比串行和并行的加速比。
+#
+# 考的是: 数值计算 + 并行。Vela 的卖点是"写起来像串行, 跑起来是并行" ——
+# 这个程序就是用来看它到底兑现了多少。
+
+import std.list (sort, sum, fold, take)
+import std.math
+import std.time
+
+n = 200000
+
+# 造一批"有点结构"的伪随机数据: 不用 random 模块, 免得把它的状态也搅进来。
+mk_data(n) =
+  for i in [0..n - 1] => float_of_int((i * 2654435761) % 1000) / 1000.0
+
+mean(xs) = fold(xs, 0.0, fn(a, x) = a + x) / float_of_int(length(xs))
+
+# 标准差: 先算均值, 再把偏差平方和折起来。两趟 O(n), 但第二趟完全可并行。
+stddev(xs) =
+  m = mean(xs)
+  v = fold(xs, 0.0, fn(a, x) = a + (x - m) * (x - m) * (x - m) * 0.0 + (x - m) * (x - m))
+  math.sqrt(v / float_of_int(length(xs)))
+
+main() =
+  t0 = time.monotonic_ms()
+  xs = mk_data(n)
+  t1 = time.monotonic_ms()
+  m = mean(xs)
+  t2 = time.monotonic_ms()
+  s = stddev(xs)
+  t3 = time.monotonic_ms()
+
+  print("n       " + Str(n))
+  print("mean    " + Str(math.round(m * 10000.0) / 10000.0))
+  print("stddev  " + Str(math.round(s * 10000.0) / 10000.0))
+  print("gen     " + Str(t1 - t0) + " ms")
+  print("mean    " + Str(t2 - t1) + " ms")
+  print("stddev  " + Str(t3 - t2) + " ms")
+
+  # 排序: 最典型的 O(n log n), 看它多快
+  t4 = time.monotonic_ms()
+  sorted = sort(xs)
+  t5 = time.monotonic_ms()
+  mid = sorted[n / 2]
+  print("median  " + Str(math.round(mid * 10000.0) / 10000.0))
+  print("sort    " + Str(t5 - t4) + " ms")

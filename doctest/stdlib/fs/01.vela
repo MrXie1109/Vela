@@ -1,0 +1,3 @@
+import std.fs
+
+print(Str(fs.exists("no-such-file.txt")))

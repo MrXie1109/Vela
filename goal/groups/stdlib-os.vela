@@ -1,0 +1,96 @@
+# stdlib-os: os 的九个导出 (doc/stdlib.md 的 os 一节)
+#
+# 这一组关心的不是"函数能调通", 是几条容易搞错的边界:
+#   - args() 不含程序名也不含脚本名, 而且永远是 List (没有参数时是 [], 不是 Nil)
+#   - env 分得清"没这个变量"(Err) 和"值是空串"(Ok(""))
+#   - platform 来自编译期宏, 只可能是那三个词之一
+#   - chdir 真的改了进程的工作目录, 失败时不会把目录带跑
+#   - exit 退出之前会把有序 IO 通道灌干: 排在队列里的 print 一行都不能丢
+#
+# 最后一条用整个文件来验 —— exit 放在最末尾, 期望输出里它前面那几行少一行就算失败。
+
+import std.os
+import std.string (starts_with)
+
+peek(r) =
+  match r
+    Ok(v) => v
+    Err(e) => "err:" + e
+
+# ---------------- args ----------------
+
+# run.py 跑的时候没有多余参数, 所以只能验形状。形状错了 (比如给了 Nil 或者
+# 单独一个字符串), 后面所有用法都不成立 —— 这一步值得单独钉住。
+case_args() =
+  a = os.args()
+  assert(type(a) == List, "args is a List")
+  assert(length(a) == 0, "no extra arguments under run.py")
+  # 里面装的必须都是 Str。空表上这条是真空真, 但它同时钉住了"不许塞别的东西"
+  kinds = for x in a => Str(type(x))
+  assert(length(for k in kinds if k != "Str" => k) == 0, "args holds Str only")
+  print("  os-01")
+
+# ---------------- env ----------------
+
+case_env() =
+  name = "VELA_GOAL_OS_ENV"
+  r = os.set_env(name, "hello")
+  match r
+    Ok(_) => assert(peek(os.env(name)) == "hello", "set then get")
+    Err(e) => assert(false, "set_env failed: " + e)
+  # 再写一次是覆盖, 不是追加
+  _ = os.set_env(name, "world")
+  assert(peek(os.env(name)) == "world", "set_env overwrites")
+  miss = os.env("VELA_GOAL_OS_NO_SUCH_VARIABLE_XYZ")
+  match miss
+    Ok(_) => assert(false, "a missing variable must not be Ok")
+    Err(_) => print("  os-02")
+
+# ---------------- 机器 ----------------
+
+case_machine() =
+  p = os.platform()
+  assert(type(p) == Str, "platform is Str")
+  assert(p == "windows" || p == "linux" || p == "macos", "one of the three")
+  h = peek(os.hostname())
+  assert(length(h) > 0, "hostname is not empty")
+  assert(starts_with(h, "err:") == false, "hostname was readable")
+  n = os.pid()
+  assert(type(n) == Int, "pid is Int")
+  assert(n > 0, "pid is positive")
+  print("  os-03")
+
+# ---------------- cwd / chdir ----------------
+
+case_cwd() =
+  here = os.cwd()
+  assert(type(here) == Str, "cwd is Str")
+  assert(length(here) > 0, "cwd is not empty")
+  # 上一层目录一定不是同一个串 (仓库根下面还有目录, 不会退到根上)
+  _ = os.chdir("..")
+  up = os.cwd()
+  assert(up != here, "chdir moved the process")
+  _ = os.chdir(here)
+  assert(os.cwd() == here, "chdir back to the same path")
+  # 不存在的目录要给 Err, 而且失败之后工作目录不动
+  bad = os.chdir("__vela_no_such_dir__")
+  match bad
+    Ok(_) => assert(false, "chdir to a missing dir must fail")
+    Err(_) => assert(os.cwd() == here, "a failed chdir leaves cwd alone")
+  print("  os-04")
+
+main() =
+  *case_args()
+  *case_env()
+  *case_machine()
+  *case_cwd()
+  print("os ok")
+  # 最后一条: exit 之前排队的 print 必须全部落地。少了任何一行, 期望输出就对不上。
+  os.exit(0)
+
+# --- 期望输出 ---
+#   os-01
+#   os-02
+#   os-03
+#   os-04
+# os ok

@@ -1,0 +1,74 @@
+# stdlib-io: io 的六个导出 (doc/stdlib.md 的 io 一节)
+#
+# run.py 不给 stdin, 所以三个读入口 (read_line / read_all / prompt) 拿到的都是
+# EOF。这里只验 Err("eof") 那一支 —— 那是三个入口共同约定的终止信号, 也是
+# 脚本里最常撞到的分支。真有输入的那一支要靠人敲, 不适合放进验收。
+#
+# 写的三个分工不同, 各自的验证方式也不同:
+#   write     不换行也不刷: 三次 write 必须拼成一行, 谁先谁后由提交顺序定
+#   flush     把有序通道灌干再刷 stdout
+#   write_err 走 stderr, run.py 不比 stderr, 所以只验它不打断 stdout 的顺序
+
+import std.io
+
+peek(r) =
+  match r
+    Ok(v) => "ok:" + v
+    Err(e) => "err:" + e
+
+# ---------------- write / flush ----------------
+
+# 三次 write 不换行, 拼出来是 "abc"; flush 之后这一行落地, 再用 print 收尾。
+# 这一段验的是有序通道: 提交顺序就是输出顺序, 而且 flush 之前的写不会漏。
+case_write() =
+  io.write("a")
+  io.write("b")
+  io.write("c")
+  io.flush()
+  print("")
+  print("  io-01")
+
+# ---------------- EOF ----------------
+
+case_eof() =
+  assert(peek(io.read_line()) == "err:eof", "read_line at EOF")
+  assert(peek(io.read_all()) == "err:eof", "read_all at EOF")
+  # 再读一次还是 eof: EOF 是稳定的, 不是"只报一次就变成 Ok("")"
+  again = io.read_line()
+  match again
+    Ok(_) => assert(false, "read_line after EOF must not be Ok")
+    Err(e) => assert(e == "eof", "the reason is still eof")
+  print("  io-02")
+
+# ---------------- prompt ----------------
+
+# prompt = print(msg) + read_line。提示语先用 print 打出来 (print 会补换行),
+# 然后读一行 —— 这里同样是 EOF, 所以两件事都要验: 提示语出现了, 读的结果是 eof。
+case_prompt() =
+  r = io.prompt("name?")
+  assert(peek(r) == "err:eof", "prompt at EOF")
+  print("  io-03")
+
+# ---------------- write_err ----------------
+
+# stderr 这一路不进 stdout 的比较, 所以这里验的是"它不影响 stdout 的顺序":
+# 夹在两次 print 之间调用, 前后两行仍然挨着。
+case_stderr() =
+  io.write_err("stdlib-io: this line belongs to stderr")
+  print("  io-04")
+
+main() =
+  *case_write()
+  *case_eof()
+  *case_prompt()
+  *case_stderr()
+  print("io ok")
+
+# --- 期望输出 ---
+# abc
+#   io-01
+#   io-02
+# name?
+#   io-03
+#   io-04
+# io ok

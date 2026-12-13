@@ -1,0 +1,3 @@
+# expect-error
+add(a: Int, b: Int) -> Int = a + b
+add("x", 1)

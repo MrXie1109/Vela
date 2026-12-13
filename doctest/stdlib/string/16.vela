@@ -1,0 +1,3 @@
+import std.string
+
+print(Str(string.repeat("ab", 2)))

@@ -1,0 +1,36 @@
+# CSV -> JSON：读一个 CSV，第一行当表头，输出等价的 JSON 数组。
+#
+# 考的是: 解析、构造 record、JSON 生成、以及在"没有 class"的前提下怎么表达
+# "一行记录"这个概念。
+
+import std.fs
+import std.os
+import std.csv
+import std.json
+import std.map
+
+# 一行 -> 一个 Map。没有 record 的静态字段名可用, 所以只能建 Map。
+# 写成普通函数而不是 lambda: 多行 lambda 要 `fn(x) =` 加缩进块, 读起来比
+# 具名函数更绕, 而且这里本来就需要它可复用。
+to_obj(header, row) =
+  for i in [0..length(header) - 1], acc = {} =>
+    map.set(acc, header[i], if i < length(row) then row[i] else "")
+
+main() =
+  args = os.args()
+  assert(length(args) >= 1, "usage: vela csv2json.vela <file.csv>")
+  path = args[0]
+
+  text = match fs.read_file(path)
+    Ok(s) => s
+    Err(m) => assert(false, "read failed: " + m)
+
+  rows = match csv.parse(text)
+    Ok(r) => r
+    Err(m) => assert(false, "parse failed: " + m)
+
+  header = rows[0]
+  body = for i in [1..length(rows) - 1] => rows[i]
+
+  objs = for r in body => to_obj(header, r)
+  print(json.pretty(objs, 2))

@@ -1,0 +1,124 @@
+# 59 record_map: Record 用圆括号，Map 用花括号
+#
+# 两者的分界是**字段名是什么**：
+#   - Record 的字段名是编译期已知的标识符  ->  (x: 1, y: 2)
+#   - Map 的键是运行期的值                  ->  {"a": 1, 2: "b"}
+#
+# 所以花括号里一律是表达式对（Map），圆括号里 `名字: 值` 才是 Record。
+
+import std.map
+import std.list (zip)
+
+type Point = ( x: Int, y: Int )
+
+# 迭代协议的示范: 任何类型 + 一个 iter 函数 = 可迭代
+one_arg(x: Int) -> Str = Str(x)
+no_arg() -> Int = 1
+any_arg(x) = x
+
+# 重载: 同名函数按形参类型标注分派(运行时选, 见 pick_overload)
+describe(x: Int) -> Str = "int"
+describe(x: Str) -> Str = "str"
+describe(x: Float) -> Str = "float"
+
+# 迭代协议的示范: 任何类型 + 一个 iter 函数 = 可迭代
+type T1 = T1(Int)
+iter(t: T1) = match t
+  T1(n) => [n]
+
+shift(p: Point, dx: Int) -> Point =
+  # 字段赋值是糖：p.x = v 展开成 p = (p with x: v)
+  p.x = p.x + dx
+  p
+
+main() =
+  # ---- Record ----
+  p = (x: 1, y: 2)
+  assert(p.x == 1, "field access")
+  assert(Str(p) == "(x: 1, y: 2)", "record repr")
+
+  # 更新：两种写法等价
+  q = (p with x: 9)
+  assert(q.x == 9 && q.y == 2, "with")
+  assert(p.x == 1, "with does not mutate")
+
+  # 字段赋值
+  r = (x: 1, y: 2)
+  r.x = 5
+  assert(r.x == 5 && r.y == 2, "field assign")
+  assert(shift((x: 1, y: 2), 3).x == 4, "field assign in function")
+
+  # 单字段的 Record 和单位置元组不冲突：有冒号就是 Record
+  one = (v: 42)
+  assert(one.v == 42, "single field record")
+
+  # ---- Map ----
+  m = {"a": 1, "b": 2}
+  assert(m["a"] == 1, "map literal")
+  assert(map.get(m, "b", 0) == 2, "map.get")
+
+  # 键可以是任意表达式
+  k = "key"
+  m2 = {k: 1, "x" + "y": 2}
+  assert(map.get(m2, "key", 0) == 1, "computed key")
+  assert(map.get(m2, "xy", 0) == 2, "concatenated key")
+
+  # 键可以是数字
+  m3 = {1: "one", 2: "two"}
+  assert(map.get(m3, 1, "") == "one", "int key")
+
+  # 空花括号是空 Map
+  e = {}
+  assert(map.len(e) == 0, "empty map")
+  assert(type(e) == Map, "{} is a Map")
+
+  # 动态构造用 from_entries
+  ks = ["a", "b"]
+  vs = [1, 2]
+  m4 = map.from_entries(zip(ks, vs))
+  assert(map.get(m4, "a", 0) == 1, "from_entries")
+
+  # ---- 多层字段赋值 ----
+  # 展开成嵌套的 with: a.b.c = v  ==>  a = (a with b: (a.b with c: v))
+  nested = (b: (c: 1, d: 2), e: 3)
+  nested.b.c = 99
+  assert(nested.b.c == 99, "nested field assign")
+  assert(nested.b.d == 2, "sibling untouched")
+  assert(nested.e == 3, "outer sibling untouched")
+
+  # 四层
+  deep = (b: (c: (d: 1)))
+  deep.b.c.d = 42
+  assert(deep.b.c.d == 42, "four levels")
+
+  # ---- 函数类型给签名, 不是笼统的 "Fn" ----
+  assert(Str(type(one_arg)) == "fn(Int) -> Str", "fn signature")
+  assert(Str(type(no_arg)) == "fn() -> Int", "fn signature zero args")
+  assert(Str(type(any_arg)) == "fn(Any) -> Any", "fn signature unannotated")
+
+  # ---- 重载 ----
+  assert(describe(1) == "int", "overload int")
+  assert(describe("s") == "str", "overload str")
+  assert(describe(1.5) == "float", "overload float")
+
+  # ---- 迭代协议 ----
+  # for 能遍历什么由 as_iterable 一处决定: List / Tuple / Map / Str。
+  assert((for x in [1, 2] => x * 2) == [2, 4], "list iter")
+  assert((for x in (1, "a") => x) == [1, "a"], "tuple iter, heterogeneous")
+  assert((for c in "abc" => c) == ["a", "b", "c"], "str iter by codepoint")
+  assert((for (k, v) in {"a": 1} => k) == ["a"], "map iter gives pairs")
+  assert(length({"a": 1, "b": 2}) == 2, "length of map is key count")
+
+  # 自定义类型: 写一个 iter(x) -> List 就能被 for 遍历
+  assert((for x in T1(7) => x + 1) == [8], "custom iter")
+
+  # ---- 元组和分组不受影响 ----
+  t = (1, 2)
+  assert(t[0] == 1, "tuple still works")
+  g = (1 + 2)
+  assert(g == 3, "grouping still works")
+
+  print("59 record_map ok")
+
+# --- 期望输出 ---
+# 59 record_map ok

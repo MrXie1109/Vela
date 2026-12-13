@@ -1,0 +1,30 @@
+# 实参并发的并行度基准: 一棵三叉树, 叶子是纯计算
+#
+# 每个 node 是 add3(node(n-1), node(n-1), node(n-1)) —— 三个实参各自一个 fork 点,
+# 所以 fork 的宽度是 3。叶子 burn(k) 是纯算术循环, 不吃 IO。
+#
+# 这是"调度器到底能摊开几个 nauta"的干净测量: 没有共享状态、没有 IO、没有
+# 数据依赖, 只有 fork/join。
+#
+#   VELA_NAUTA=8 ./build/vela.exe goal/navis/bench_fork.vela --explain
+#   VELA_NAUTA=1 ./build/vela.exe goal/navis/bench_fork.vela --explain
+
+import std.time
+
+add3(a, b, c) = a + b + c
+
+# 纯计算叶子: 累加一个可预测的序列, 结果对参数敏感 (防止被约掉)
+burn(n) =
+  s = for i in [1..n], acc = 0 => (acc + i) % 1000003
+  s
+
+node(n) =
+  if n <= 0 then burn(120000)
+  else add3(node(n - 1), node(n - 1), node(n - 1))
+
+main() =
+  t0 = *time.now_ms()
+  v = node(4)
+  t1 = *time.now_ms()
+  assert(v >= 0, "value")
+  print("fork-tree depth 4 (81 leaves) in " + Str(t1 - t0) + " ms")

@@ -1,0 +1,17 @@
+# 61 string_interp
+# 字符串插值: ${表达式} 在编译期展开成拼接, 每个片段走 Str()。
+# \$ 是字面美元符; 片段里能写任何表达式, 包括带引号的字符串。
+
+name = "world"
+age = 42
+
+greet(who: Str) -> Str = "hi ${who}"
+
+main() =
+  print("hello ${name}")
+  print("${age} + ${age} = ${age + age}")
+  print(greet("vela"))
+  print("plain string")
+  print("literal \${not} a hole")
+  print("nested ${ if age > 40 then "old" else "young" }")
+  print("${name}${name}")

@@ -1,0 +1,42 @@
+# 快速排序: 用户给的并行验收标准
+#
+# 并行来自**实参并发求值**: append3(qsort(l), [p], qsort(r)) 的两个递归调用
+# 各自成为一个 navis; 递归深度靠 5ms 天然受限 —— 子问题足够小时 5ms 内就跑完,
+# 不再产生新 navis。
+#
+# 拿同一个二进制跑对照 (差别只有并行度, 没有构建差异):
+#   VELA_NAUTA=8  ./build/vela.exe goal/navis/bench_qsort.vela --explain
+#   VELA_NAUTA=1  ./build/vela.exe goal/navis/bench_qsort.vela --explain
+#
+# 输入用纯算术生成 (i * 大质数 % 大质数), 保证可重复; 不用 append 累加,
+# 那是 O(n^2), 会把 qsort 的时间淹掉。
+
+import std.time
+
+append3(a, b, c) = append(append(a, b), c)
+
+qsort(xs) =
+  n = length(xs)
+  if n <= 1 then xs
+  else
+    p = xs[0]
+    l = for x in xs if x < p => x
+    r = for x in xs if x > p => x
+    append3(qsort(l), [p], qsort(r))
+
+sorted(xs) =
+  ok = for i in [1..length(xs) - 1], acc = true =>
+    if xs[i - 1] > xs[i] then false else acc
+  ok
+
+N = 200000
+
+main() =
+  xs = for i in [1..N] => (i * 2654435761) % 1000003
+  assert(length(xs) == N, "input size")
+  t0 = *time.now_ms()
+  ys = qsort(xs)
+  t1 = *time.now_ms()
+  assert(sorted(ys), "output must be sorted")
+  assert(length(ys) > 19000, "most elements survive (equal pivots collapse)")
+  print("qsort " + Str(length(ys)) + " elements in " + Str(t1 - t0) + " ms")

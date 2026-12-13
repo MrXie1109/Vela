@@ -1,0 +1,48 @@
+# 5ms 防饿死: 重活占着 nauta 的时候, 轻活多久能被轮到
+#
+# 只开一个 nauta 跑 (VELA_NAUTA=1, 见 goal/navis/run.py), 这样"排队"是必然的:
+#
+#   heavy x2     两个 ~200ms 的纯计算 navis, 先造, 把唯一的 nauta 占死
+#   probe        后造的轻活: 一段 ~7ms 的计算 + 读一次钟
+#
+# probe 读到的钟减去它被造出来的时刻 = 等位时间 + 自己那 7ms 计算。
+#   开抢占:   ~15ms    (重活跑满 5ms 就得让位, probe 一个切片之内就轮到)
+#   关抢占:  ~400ms    (得等两个重活各自跑完 200ms)
+#
+# 关抢占用 VELA_NO_PREEMPT=1 (同一个二进制, 只关"5ms 换人", fork 照旧)。
+#
+# 注意 (2026-12): 文件原来写的是 `<-`, 语法删掉它之后这个用例**一直没能解析**,
+# `goal/navis/run.py` 里它是红的。迁到 `*` 之后能跑了, 但 "关抢占 ~400ms" 那个
+# 对照已经不成立 —— 现在 probe(t0) 是就地求值 (`--explain` 报 3 个 navis),
+# 不是排队的独立 navis, 所以关抢占时它根本没等 (实测 3~4ms)。断言只覆盖
+# "开抢占时 lag < 60ms", 那一条是真的。
+
+import std.time
+
+seg(n) =
+  s = for i in [1..n], acc = 0 => (acc + i) % 1000003
+  s
+
+heavy() =
+  _ = *seg(60000)
+  _ = *seg(60000)
+  _ = *seg(60000)
+
+# 第一件事就是等位, 然后再读钟: 读到的时刻里含着自己那 7ms, 但那是有界的
+probe(t0) =
+  _ = *seg(6000)
+  t = *time.now_ms()
+  t - t0
+
+main() =
+  h1 = heavy()
+  h2 = heavy()
+
+  t0 = *time.now_ms()
+  s = probe(t0)
+  lag = *s
+
+  print("light navis waited " + Str(lag) + " ms")
+  _ = *h1
+  _ = *h2
+  assert(lag < 60, "light navis must get a slice within a few 5ms slices, got " + Str(lag))

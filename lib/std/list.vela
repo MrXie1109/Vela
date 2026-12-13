@@ -1,0 +1,249 @@
+# list: 遍历、切分与组合。
+#
+# 这个文件是标准库的样板 —— 想看 Vela 怎么写东西, 从这儿开始。
+# 规则: 能用语言本身表达的一律用语言写, 不放进 C++(内建只剩宿主能力和
+# 表示层原语, 见 16.1)。
+#
+# 模块内的定义按书写顺序生效(11.9), 所以辅助函数写在使用它的函数之前。
+#
+# 两种循环形态的代价差别很大, 这里是有意分开用的:
+#   - `for x in xs => e`(映射形态) 由运行时的迭代器**一次性建表**, O(n)
+#   - `for x in xs, acc = 初值 => step`(累积形态) 每轮要把 acc 整个复制一遍,
+#     拼 List 的时候是 O(n²) —— 十万个元素就能跑上一分钟
+# 所以"按下标取"和"按条件挑"一律写成映射形态; 累积形态只留给真正的折叠
+# (fold / scan / concat 这种, 累积值不是"正在长出来的表")。
+
+
+export map, filter, fold, reverse, take, drop, take_while, drop_while,
+export concat, flatten, flat_map, any, all, find, contains, index_of,
+export position, zip, enumerate, chunks, windows, partition, dedup, unique,
+export intersperse, scan, repeat, slice, insert, remove_at, swap,
+export first, last, init, tail, nth, sum, product, min_by, max_by,
+export frequencies, starts_with, ends_with, sort, sort_by
+
+# frequencies 要造 Map。std.map 不依赖 std.list, 这里只点名取两个原语,
+# 不会成环(点名的名字也只有 get / set, 和下面的函数不撞)。
+import std.map (get, set)
+
+# 往 List 末尾加一个元素。内建 append 是"两个 List 拼起来"
+# (append([1], [2]) -> [1 2]), 不是"加一个", 所以单个元素要包成一层。
+# 只给 scan 用: 别的地方都走映射形态, 不走累积。
+push(xs, x) = append(xs, [x])
+
+# 映射。返回 List, 长度不变。
+# 不放进 C++: for 的映射形态会自动分片, 内建反而少一条并行路径。
+map(xs: List('T), f: ('T) -> 'U) -> List('U) = for x in xs => f(x)
+
+# 过滤。守卫为真的元素留下。
+filter(xs: List('T), f: ('T) -> Bool) -> List('T) = for x in xs if f(x) => x
+
+# 折叠。f 是二元函数, 参数顺序和 `for ... , acc =` 一致: f(累积值, 元素)。
+fold(xs: List('T), init: 'U, f: ('U, 'T) -> 'U) -> 'U = for x in xs, acc = init => f(acc, x)
+
+# 倒序。下标倒着取, 映射形态。
+reverse(xs: List('T)) -> List('T) =
+  n = length(xs)
+  for i in [0..n - 1] => xs[n - 1 - i]
+
+# 前 n 个。n <= 0 给空表, n >= 长度给原表。
+#
+# 用内建: 这是纯索引搬运, C++ 里一趟 memcpy 就完了, 用 Vela 写要建中间表。
+take: (List('T), Int) -> List('T) = extern "vela:libvela_ext.so"
+
+# 丢掉前 n 个。n <= 0 给原表, n >= 长度给空表。
+drop(xs: List('T), n: Int) -> List('T) =
+  if n <= 0 then xs
+  else if n >= length(xs) then []
+  else for i in [n..length(xs) - 1] => xs[i]
+
+# 半开区间 [start, stop)。越界自动裁到边界: start < 0 当 0, stop > 长度当长度。
+# 空区间给空表 —— 裁剪之后 lo >= hi 就什么都不取。
+# 形参叫 start / stop 不叫 from: `from` 是关键字(只还在旧累积子句的报错里出现),
+# 当不了形参名。
+slice(xs: List('T), start: Int, stop: Int) -> List('T) =
+  n = length(xs)
+  lo = if start < 0 then 0 else start
+  hi = if stop > n then n else stop
+  if lo >= hi then [] else for i in [lo..hi - 1] => xs[i]
+
+# 从头开始、f 连续为真的那一段有多长。
+# 折一个 (个数, 是否已经停) 的二元组: 停了之后不再看 f, 但循环照走完 ——
+# 这个语言里没有 break, 早退要靠"剩下的都当空转"。
+prefix_len(xs, f) =
+  st = for x in xs, acc = (0, false) =>
+    if acc[1] then acc
+    else if f(x) then (acc[0] + 1, false)
+    else (acc[0], true)
+  st[0]
+
+# 从头取到 f 第一次为假为止。空表给空表, 全都满足给原表。
+take_while(xs: List('T), f: ('T) -> Bool) -> List('T) = slice(xs, 0, prefix_len(xs, f))
+
+# 丢掉开头满足 f 的那一段。
+drop_while(xs: List('T), f: ('T) -> Bool) -> List('T) = drop(xs, prefix_len(xs, f))
+
+# 展平一层。[[1,2],[3]] -> [1,2,3]。
+# 这里用裸 append 是对的: 每轮拼进去的就是一个 List。
+concat(xss: List(List('T))) -> List('T) = for x in xss, acc = [] => append(acc, x)
+
+# 同 concat。两个名字都给, 因为两种叫法都有人找。
+flatten(xss: List(List('T))) -> List('T) = concat(xss)
+
+# 映射后展平。
+flat_map(xs: List('T), f: ('T) -> List('U)) -> List('U) = concat(map(xs, f))
+
+# 有没有元素满足。空表给 false。
+any(xs: List('T), f: ('T) -> Bool) -> Bool = length(filter(xs, f)) > 0
+
+# 是不是全都满足。空表给 true(空真)。
+all(xs: List('T), f: ('T) -> Bool) -> Bool = length(filter(xs, f)) == length(xs)
+
+# 第一个满足的元素, 没有就给 d。
+find(xs: List('T), f: ('T) -> Bool, d: 'T) -> 'T =
+  got = filter(xs, f)
+  if length(got) == 0 then d else got[0]
+
+# 有没有这个元素。用结构相等, 不是指针相等。
+contains(xs: List('T), x: 'T) -> Bool = length(filter(xs, fn(e) = e == x)) > 0
+
+index_scan(xs, x, i, n) =
+  if i >= n then 0 - 1
+  else if xs[i] == x then i
+  else index_scan(xs, x, i + 1, n)
+
+# 第一次出现的下标, 找不到给 -1。
+index_of(xs: List('T), x: 'T) -> Int = index_scan(xs, x, 0, length(xs))
+
+# 第一个满足 f 的下标, 没有给 -1。和 index_of 分开: 这里比的是谓词。
+position_walk(xs, f, i) =
+  if i >= length(xs) then 0 - 1
+  else if f(xs[i]) then i
+  else position_walk(xs, f, i + 1)
+
+position(xs: List('T), f: ('T) -> Bool) -> Int = position_walk(xs, f, 0)
+
+# 并行配对, 长度取最短。内建实现, 理由同 take。
+zip: (List('T), List('U)) -> List(('T, 'U)) = extern "vela:libvela_ext.so"
+
+# 带下标。下标在前, 元素在后: [(0 "a") (1 "b")]。
+enumerate(xs: List('T)) -> List((Int, 'T)) =
+  n = length(xs)
+  for i in [0..n - 1] => (i, xs[i])
+
+# 每 n 个切一片, 最后一片可能不足。空表给空表。
+# 直接按下标算每一片的起点, 不边切边接表(那会变成 O(n²))。
+# n <= 0 是调用错误: 每 0 个一切会退化成无穷多片, 没有意义。
+chunks(xs: List('T), n: Int) -> List(List('T)) =
+  assert(n > 0, "chunks: chunk size must be positive")
+  m = (length(xs) + n - 1) / n
+  for j in [0..m - 1] => slice(xs, j * n, j * n + n)
+
+# 长度 n 的滑动窗口。起点从 0 到 长度 - n, n > 长度时一个窗口都凑不齐, 给空表。
+windows(xs: List('T), n: Int) -> List(List('T)) =
+  assert(n > 0, "windows: window size must be positive")
+  for i in [0..length(xs) - n] => slice(xs, i, i + n)
+
+# 分成(满足的, 不满足的)。两边都保持原来的相对顺序。
+partition(xs: List('T), f: ('T) -> Bool) -> (List('T), List('T)) =
+  (filter(xs, f), filter(xs, fn(x) = !f(x)))
+
+# 第 i 个元素是不是新一段的开头。第一个永远算 ——
+# 所以这里不能写成 `i == 0 || xs[i] != xs[i - 1]`: `||` 不短路, 下标会越界。
+adj_new(xs, i) = if i == 0 then true else xs[i] != xs[i - 1]
+
+# 去掉相邻重复。[1 1 2 2 1] -> [1 2 1]: 隔开的重复保留。
+dedup(xs: List('T)) -> List('T) = for i in [0..length(xs) - 1] if adj_new(xs, i) => xs[i]
+
+# 去掉所有重复, 保留首次出现。自己是第一次出现就留下 —— O(n²), 但不引入哈希。
+unique(xs: List('T)) -> List('T) = for i in [0..length(xs) - 1] if index_of(xs, xs[i]) == i => xs[i]
+
+# 元素之间插入 sep。奇数位放元素, 偶数位放间隔, 长度 2n - 1。
+# 空表和单元素表原样返回(空表的 [0..-2] 是空区间)。
+intersperse(xs: List('T), sep: 'T) -> List('T) =
+  n = length(xs)
+  for i in [0..2 * n - 2] => if i % 2 == 0 then xs[i / 2] else sep
+
+# 累积的每一步, 含初值。长度是 n + 1。
+# 这个是真正的折叠: 累积值就是"正在长出来的表", 只能边算边接 ——
+# 所以它是 O(n²), 和其他的函数不一样, 长表上别拿它当循环用。
+scan(xs: List('T), init: 'U, f: ('U, 'T) -> 'U) -> List('U) =
+  for x in xs, acc = [init] => push(acc, f(acc[length(acc) - 1], x))
+
+# 重复 n 次。n <= 0 给空表。
+repeat(x: 'T, n: Int) -> List('T) = for i in [0..n - 1] => x
+
+# 把 x 接到前面。没有 prepend 内建, 用 concat 拼一层 —— 和 append 对称。
+prepend(x, xs) = concat([[x], xs])
+
+# 在下标 i 处插入。i <= 0 插在头部, i >= 长度插在尾部, 两头都不越界。
+insert(xs: List('T), i: Int, x: 'T) -> List('T) =
+  n = length(xs)
+  if i <= 0 then prepend(x, xs)
+  else if i >= n then push(xs, x)
+  else concat([slice(xs, 0, i), prepend(x, slice(xs, i, n))])
+
+# 删掉下标 i。越界时原样返回 —— 这里没有"删空气", 也没有负下标回绕。
+remove_at(xs: List('T), i: Int) -> List('T) =
+  n = length(xs)
+  if i < 0 || i >= n then xs
+  else concat([slice(xs, 0, i), slice(xs, i + 1, n)])
+
+# 交换两个位置。任一下标越界就原样返回。
+swap(xs: List('T), i: Int, j: Int) -> List('T) =
+  n = length(xs)
+  if i < 0 || j < 0 || i >= n || j >= n then xs
+  else
+    for k in [0..n - 1] =>
+      if k == i then xs[j] else if k == j then xs[i] else xs[k]
+
+# 第一个。空表给 d。
+first(xs: List('T), d: 'T) -> 'T = if length(xs) == 0 then d else xs[0]
+
+# 最后一个。空表给 d。
+last(xs: List('T), d: 'T) -> 'T = if length(xs) == 0 then d else xs[length(xs) - 1]
+
+# 去掉最后一个。空表给空表。
+init(xs: List('T)) -> List('T) = slice(xs, 0, length(xs) - 1)
+
+# 去掉第一个。空表给空表。
+tail(xs: List('T)) -> List('T) = drop(xs, 1)
+
+# 第 i 个。越界(含负下标)给 d。
+nth(xs: List('T), i: Int, d: 'T) -> 'T = if i < 0 then d else if i >= length(xs) then d else xs[i]
+
+# 求和。空表给 0。
+sum(xs: List(Int)) -> Int = for x in xs, acc = 0 => acc + x
+
+# 求积。空表给 1。
+product(xs: List(Int)) -> Int = for x in xs, acc = 1 => acc * x
+
+# 按 f 最小的元素。空表报错 —— 没有候选就没有答案, 编一个默认值只会掩盖调用点。
+# 相等时保留靠前的那个。
+min_by(xs: List('T), f: ('T) -> Int) -> 'T =
+  assert(length(xs) > 0, "min_by: empty list")
+  for x in xs, acc = xs[0] => if f(x) < f(acc) then x else acc
+
+# 按 f 最大的元素。空表报错, 相等时保留靠前的那个。
+max_by(xs: List('T), f: ('T) -> Int) -> 'T =
+  assert(length(xs) > 0, "max_by: empty list")
+  for x in xs, acc = xs[0] => if f(x) > f(acc) then x else acc
+
+# 每个值出现几次。Map 的插入顺序就是首次出现的顺序。
+frequencies(xs: List('T)) -> Map('T, Int) = for x in xs, acc = {} => set(acc, x, get(acc, x, 0) + 1)
+
+# 是否以 p 开头。p 比 xs 长给 false; p 为空给 true。
+starts_with(xs: List('T), p: List('T)) -> Bool =
+  n = length(p)
+  if n > length(xs) then false else slice(xs, 0, n) == p
+
+# 是否以 p 结尾。
+ends_with(xs: List('T), p: List('T)) -> Bool =
+  n = length(p)
+  if n > length(xs) then false else slice(xs, length(xs) - n, length(xs)) == p
+
+# sort_by 是内建: 排序算法本身用 Vela 写会慢一个量级, 按"效率例外"留在 C++。
+# 这里包一层, 保证 import std.list 之后它还在。
+sort_by: (List('T), ('T) -> Int) -> List('T) = __builtins.list.sort_by
+
+# 自然序。所有元素必须同为数字或同为 Str。
+sort(xs: List('T)) -> List('T) = sort_by(xs, fn(x) = x)

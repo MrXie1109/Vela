@@ -1,0 +1,255 @@
+# syntax: 绑定、模式、块边界、前缀判定 (9.1 / 10.3 / 6.8 / 16.4 / 6.2.3)
+#
+# 六组用例放在一起, 因为它们是同一条主线的不同侧面: 一条语句从哪开始、
+# 到哪结束, 表达式在哪里收口。
+#
+#   - 绑定可以重新指; 值是表达式; if 是表达式; 元组模式在 match 里拆
+#   - or-pattern 让一个分支接住多种形状
+#   - if 的 then 后面可以换行缩进成块, else 同理
+#   - starts_with / ends_with / contains 的偏移语义各自不同
+#   - 中缀运算符必须和左操作数同一行, 否则会把下一条语句吃进表达式
+#   - 块型结构 (if / match / for / while) 后面紧跟各种语句时块要正确收口
+#
+# Shape 有两份互不相同的定义, 按编号拆开: Shape08 (Float 三变体) 和
+# Shape51 (Int 的圆 + 点)。构造子跟着走: Circle08 / Square08 / Tri08 一组,
+# Circle51 / Dot51 一组。
+
+import std.string (starts_with, ends_with, contains, replace)
+
+# ---------------- 绑定、表达式、元组模式 ----------------
+
+# 01: 函数是绑定, 参数带类型标注, 返回类型写在 -> 后面
+add(a: Int, b: Int) -> Int =
+  a + b
+
+# if 是表达式, 可以嵌在另一个 if 的分支里
+sign(n: Int) -> Str =
+  if n < 0 then "neg" else if n == 0 then "zero" else "pos"
+
+# 元组模式按位置拆, 字面量模式 0 直接匹配
+describe(pair: (Int, Str)) -> Str =
+  match pair
+    (0, name) => "none " + name
+    (n, name) => Str(n) + " " + name
+
+# 返回元组, 模式把两个元素换位
+swap(pair: (Int, Str)) -> (Str, Int) =
+  match pair
+    (n, s) => (s, n)
+
+case_basics() =
+  # 同一个名字重新指: 右边的 x 取的是前一个绑定, 结果是 42
+  x = 40
+  x = x + 2
+  ok1 = add(x, 0) == 42
+  ok2 = sign(-3) == "neg"
+  ok3 = sign(0) == "zero"
+  ok4 = describe((0, "a")) == "none a"
+  ok5 = swap((7, "z")) == ("z", 7)
+  assert(ok1 && ok2 && ok3 && ok4 && ok5, "basics")
+  print("  syntax-01")
+
+# ---------------- or-pattern ----------------
+
+# 一个分支里用 | 并列多种形状, 它们绑定的变量集合必须一致
+type Shape08
+  = Circle08(Float)
+  | Square08(Float)
+  | Tri08(Float)
+
+kind(s: Shape08) -> Str =
+  match s
+    Circle08(_) | Square08(_) => "round_or_box"
+    Tri08(_) => "tri"
+
+case_or_pattern() =
+  a = kind(Circle08(1.0))
+  b = kind(Square08(2.0))
+  c = kind(Tri08(3.0))
+  assert(a == "round_or_box", "circle")
+  assert(b == "round_or_box", "square")
+  assert(c == "tri", "tri")
+  print("  syntax-08")
+
+# ---------------- if 块 ----------------
+
+# then 后面换行缩进就是一个块: 块里可以有绑定, 块的最后一个表达式是分支值
+classify(n: Int) -> Str =
+  if n > 0 then
+    doubled = n * 2
+    if doubled > 10 then "big" else "small"
+  else
+    "nonpos"
+
+case_if_block() =
+  assert(classify(-1) == "nonpos", "neg")
+  assert(classify(2) == "small", "small")
+  assert(classify(9) == "big", "big")
+  print("  syntax-09")
+
+# ---------------- 前缀判定的偏移语义 ----------------
+
+# 三个函数吃同一个 (s, p, offset), 但各自传进去的偏移不同:
+# starts_with 传 0, ends_with 传 length(s)-length(p), contains 传扫描起点。
+case_prefix() =
+  # starts_with: 只有偏移 0 算数
+  assert(starts_with("abcdef", "abc"), "prefix at 0")
+  assert(!starts_with("abcdef", "bcd"), "not prefix")
+  assert(starts_with("abc", ""), "empty prefix")
+  assert(!starts_with("ab", "abc"), "prefix longer than string")
+
+  # ends_with: 贴尾对齐
+  assert(ends_with("abcdef", "ef"), "suffix")
+  assert(!ends_with("abcdef", "cd"), "middle is not suffix")
+  assert(ends_with("abc", "bc"), "suffix of 2")
+  assert(ends_with("abc", "abc"), "whole string")
+  assert(ends_with("abc", ""), "empty suffix")
+  assert(!ends_with("ab", "abc"), "suffix longer than string")
+
+  # contains: 任意位置
+  assert(contains("hello world", "world"), "at tail")
+  assert(contains("hello world", "lo wo"), "in middle")
+  assert(!contains("xxyy", "ab"), "absent")
+  assert(contains("abc", ""), "empty needle")
+
+  # replace 建在同一个判定上
+  assert(replace("a-b-c", "-", "+") == "a+b+c", "replace all")
+  assert(replace("abc", "z", "+") == "abc", "replace absent")
+
+  print("  syntax-39")
+
+# ---------------- 中缀运算符的行号 ----------------
+
+# 以表达式收尾的语句 (match / if / 调用) 后面紧跟一条裸 * 语句时,
+# 那个 * 属于新语句, 不是上一行的乘号。绑定名 b、c 在下一行仍然可见。
+case_op_line() =
+  # match 之后紧跟裸 * 语句
+  b = match 0
+    0 => "zero"
+    _ => "other"
+  *print(b)
+
+  # if 之后紧跟裸 * 语句
+  c = if true then "yes" else "no"
+  *print(c)
+
+  # 正常的跨行: 表达式在自己的行上结束, 下一行是新的语句
+  d = 1 + 1
+  *print(Str(d))
+
+  print("  syntax-48")
+
+# ---------------- 块边界 ----------------
+
+# 51: "块在哪结束、下一句在哪开始" 靠 token 的邻接关系推断, 没有分号帮忙。
+# 下面把"块型结构 + 紧接各种语句"的组合走一遍。
+
+type Shape51 = Circle51(Int) | Dot51
+
+area(s: Shape51) -> Int =
+  match s
+    Circle51(r) => r * r
+    Dot51 => 0
+
+# 函数体是块, 块的最后一条是 match
+tail_is_match(n: Int) -> Str =
+  a = n * 2
+  match a
+    0 => "zero"
+    _ => "nonzero"
+
+# 函数体是块, 块的最后一条是缺 else 的 if
+# 返回类型只能是 Int | Nil —— 缺 else 就是多一个 Nil 分支
+tail_is_if_no_else(n: Int) -> Int | Nil =
+  a = n + 1
+  if a > 0 then a
+
+case_blocks() =
+  # 一、if 跨行块之后紧跟查询语句。
+  # 块内那行 acc = 1 是块内的新绑定, 块外仍读 0 —— 这里验的是块正确结束。
+  acc = 0
+  if true then
+    acc = 1
+  *print("after if block (acc 仍是 0): " + Str(acc))
+
+  # 二、if 跨行块之后紧跟一个裸 * 语句
+  if true then
+    *print("inside if")
+  *print("after if, bare star")
+
+  # 三、match 跨行之后紧跟赋值
+  m = match 1
+    1 => "one"
+    _ => "other"
+  *print("after match: " + m)
+
+  # 四、match 跨行之后紧跟裸 * 语句
+  match 2
+    2 => *print("two")
+    _ => *print("not two")
+  *print("after match, bare star")
+
+  # 五、for 跨行之后紧跟语句
+  xs = for i in [1, 2, 3] => i * 2
+  *print("after for: " + Str(length(xs)))
+
+  # 六、while 跨行之后紧跟语句
+  k = 0
+  k = while k < 3, k = 0 => k += 1
+  *print("after while: " + Str(k))
+
+  # 七、嵌套: if 里面是 match
+  r = if true then
+    match 5
+      5 => "five"
+      _ => "other"
+  *print("nested: " + r)
+
+  # 八、嵌套: match 分支体是块
+  y = match 3
+    3 =>
+      p = 10
+      p * 2
+    _ => 0
+  *print("match arm block: " + Str(y))
+
+  # 九、块的最后一条是 if 缺 else
+  *print("tail if: " + Str(tail_is_if_no_else(1)))
+  *print("tail match: " + Str(tail_is_match(0)))
+  *print("adt: " + Str(area(Circle51(3))))
+
+  print("  syntax-51")
+
+main() =
+  *case_basics()
+  *case_or_pattern()
+  *case_if_block()
+  *case_prefix()
+  *case_op_line()
+  *case_blocks()
+  print("syntax ok")
+
+# --- 期望输出 ---
+#   syntax-01
+#   syntax-08
+#   syntax-09
+#   syntax-39
+# zero
+# yes
+# 2
+#   syntax-48
+# after if block (acc 仍是 0): 0
+# inside if
+# after if, bare star
+# after match: one
+# two
+# after match, bare star
+# after for: 3
+# after while: 3
+# nested: five
+# match arm block: 20
+# tail if: 2
+# tail match: zero
+# adt: 9
+#   syntax-51
+# syntax ok

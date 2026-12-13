@@ -1,0 +1,2 @@
+# expect-error
+make() -> 'T = 1

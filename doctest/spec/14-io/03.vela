@@ -1,0 +1,2 @@
+import std.fs
+*fs.read_file("build/no-such-file.txt")   # an Err value, not an abort

@@ -1,0 +1,6 @@
+import std.math
+double(x: Int) -> Int = x * 2
+hypot(a, b) =
+  aa = a * a
+  bb = b * b
+  math.sqrt(Float(aa + bb))

@@ -1,0 +1,3 @@
+import std.fs
+*fs.write_file("build/doctest-a.txt", "hello")
+*fs.read_file("build/doctest-a.txt")

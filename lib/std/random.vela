@@ -1,0 +1,17 @@
+# random: 随机数。
+#
+# 底下全是 C++ 内建: 线程局部的发生器, 每个 nauta 各一个, 互不干扰。
+# 没有种子, 没有状态 —— 要"每次不一样"就直接调。
+
+export int, float, bool, choice, shuffle
+
+
+int(lo: Int, hi: Int) -> Int = extern "vela:libvela_ext.so" "vela_random_int"
+
+float() -> Float = extern "vela:libvela_ext.so" "vela_random_float"
+
+bool() -> Bool = extern "vela:libvela_ext.so" "vela_random_bool"
+
+choice(xs: List('T)) -> 'T = extern "vela:libvela_ext.so" "vela_random_choice"
+
+shuffle(xs: List('T)) -> List('T) = extern "vela:libvela_ext.so" "vela_random_shuffle"

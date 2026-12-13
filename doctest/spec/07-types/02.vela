@@ -1,0 +1,3 @@
+# expect-error
+g(x: Int) -> Int = x
+g(1.5)

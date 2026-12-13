@@ -1,0 +1,7 @@
+export double, named
+
+double(x: Int) -> Int =
+  x * 2
+
+named(s: Str) -> Str =
+  "name:" + s

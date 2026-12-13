@@ -1,0 +1,21 @@
+# 换行符固定为 CRLF。
+#
+# 这个仓库在 Windows 上开发, 源文件是 CRLF。曾经有一次批量改写把三个 .cpp
+# 变成 LF, bc_vm.cpp 出现 4614 行假 diff —— 内容一个字没变, 但 review 没法看,
+# 也掩盖了真正的改动。
+#
+# 固定成 CRLF 而不是 text=auto, 是因为 text=auto 会跟着各人的 core.autocrlf
+# 设置走: 有人 clone 出来是 LF, 有人是 CRLF, 一提交就互相打架。
+*.cpp   text eol=crlf
+*.h     text eol=crlf
+*.vela  text eol=crlf
+
+# 文档和脚本不在 Windows 上编辑, 保持 LF 即可
+*.md    text eol=lf
+*.py    text eol=lf
+*.sh    text eol=lf
+
+# 二进制
+*.exe   binary
+*.o     binary
+*.vbc   binary

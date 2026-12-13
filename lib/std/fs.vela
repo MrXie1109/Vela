@@ -1,0 +1,62 @@
+# fs: 文件系统。
+#
+# 全部实体的本体在 C++ 里(碰文件句柄和目录项, 语言自己写不出来)。这里不写
+# 转发调用, 直接把内建值绑定到名字上 —— `read_file` 和
+# `__builtins.fs.read_file` 是同一个值, 调用时不多一层跳转。
+#
+# `__builtins` 是内建的嵌套 record, 每个 std 模块都从这里认领自己的实体。
+# 想换一份实现, 改这个文件就行, 不用碰编译器。
+#
+# 约定的返回形状(见 docs/stdlib.md):
+#   - 会失败的给 Ok(T) | Err(Str); Err 里是一条能直接打的文本
+#     ("open failed: a.txt"), 前缀说的是哪一步失败, 不是错误码
+#   - exists 给 Bool, cwd / temp_dir 给 Str —— 它们没有"失败"这个分支,
+#     回答问题的代价比问清楚"为什么"更低
+#   - 顺序敏感的现实: 写类内建会按提交顺序落地, 所以在同一个程序里
+#     先写后读看到的一定是新内容
+
+type Result(T) = Ok(T) | Err(Str)
+
+export read_file, write_file, remove_file, exists, list_dir, append_file,
+export read_lines, write_lines, mkdir, mkdir_all, remove_dir, remove_dir_all,
+export copy, rename, walk, metadata, canonicalize, cwd, temp_dir, mkdtemp
+
+read_file(path: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela_ext.so" "vela_fs_read_file"
+
+write_file(path: Str, s: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela_ext.so" "vela_fs_write_file"
+
+remove_file(path: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela_ext.so" "vela_fs_remove_file"
+
+exists(path: Str) -> Bool = extern "vela:libvela_ext.so" "vela_fs_exists"
+
+list_dir(path: Str) -> Ok(List(Str)) | Err(Str) = __builtins.fs.list_dir(path)
+
+append_file(path: Str, s: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.append_file(path, s)
+
+read_lines(path: Str) -> Ok(List(Str)) | Err(Str) = __builtins.fs.read_lines(path)
+
+write_lines(path: Str, xs: List(Str)) -> Ok(Nil) | Err(Str) = __builtins.fs.write_lines(path, xs)
+
+mkdir(path: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.mkdir(path)
+
+mkdir_all(path: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.mkdir_all(path)
+
+remove_dir(path: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.remove_dir(path)
+
+remove_dir_all(path: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.remove_dir_all(path)
+
+copy(src: Str, dst: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.copy(src, dst)
+
+rename(src: Str, dst: Str) -> Ok(Nil) | Err(Str) = __builtins.fs.rename(src, dst)
+
+walk(path: Str) -> Ok(List(Str)) | Err(Str) = __builtins.fs.walk(path)
+
+metadata(path: Str) -> Ok(Any) | Err(Str) = __builtins.fs.metadata(path)
+
+canonicalize(path: Str) -> Ok(Str) | Err(Str) = __builtins.fs.canonicalize(path)
+
+cwd() -> Str = extern "vela:libvela_ext.so" "vela_fs_cwd"
+
+temp_dir() -> Str = extern "vela:libvela_ext.so" "vela_fs_temp_dir"
+
+mkdtemp(prefix: Str) -> Ok(Str) | Err(Str) = __builtins.fs.mkdtemp(prefix)

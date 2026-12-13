@@ -1,0 +1,154 @@
+# io: 文件读写、异步发射与等待、目录列举、字符串切分
+#
+# 四件事放在一起因为它们都绕着同一个机制转: 一个操作被发射出去之后,
+# 谁来保证顺序、谁来看见结果。
+#   - 只有 * 会等, 其余按依赖图自己排; `=` 是发射, `*` 是等待
+#   - 值被用到的地方一定会等, 不需要 * 提醒
+#   - fs.list_dir 只列一层, 不含 . / .., 按名字典序
+#   - string.split 按码点切, 首尾和连续分隔符都留空项
+# 规范: 9.3.3、14.1、14.2、14.3、14.4、14.5、14.7.1、14.7.4、16.4
+
+import std.io
+import std.fs
+import std.string
+import std.time
+import std.json
+import std.list (contains, sort)
+
+
+# * 只等不解包(9.3.3), 所以 Ok 里的值要靠 match 取出来。
+# 这里的取舍: Err 时把错误消息本身当值交出去, 后面的断言会立刻指出问题,
+# 比悄悄用一个空串好定位。
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+# ---------------- 写、读、删 ----------------
+
+# 一次写读删的往返: 尾随换行会切出一个空项, 断言要把这个算进去。
+case_io() =
+  _ = *fs.write_file("goal/programs/tmp.txt", "alpha\nbeta\ngamma\n")
+  text = unwrap(*fs.read_file("goal/programs/tmp.txt"))
+  lines = text |> string.split("\n")
+  words = for l in lines if length(l) > 0 => l
+  assert(length(lines) == 4, "trailing newline")
+  assert(length(words) == 3, "three words")
+  assert(words == ["alpha", "beta", "gamma"], "content")
+  _ = *fs.remove_file("goal/programs/tmp.txt")
+  print("  io-06")
+
+# ---------------- 发射与等待 ----------------
+
+# 三个写用 `=` 发射(提交即返回), 随后用 `*` 等它们落地, 再读。
+# 读能看见写是因为 `*` 把顺序定住了 —— 没有 `*`, 读和写之间就没有依赖,
+# 语言有权乱序执行。
+case_io_async() =
+  t0 = *time.now_ms()
+  a = fs.write_file("goal/programs/.tmp_io_a.txt", "alpha")
+  b = fs.write_file("goal/programs/.tmp_io_b.txt", "beta")
+  c = fs.write_file("goal/programs/.tmp_io_c.txt", "gamma")
+  t1 = *time.now_ms()
+  # 提交不阻塞: 三次写盘没有串成一条线
+  assert(t1 - t0 < 40, "three writes must not block the caller")
+
+  # * 才等, 等完再读
+  _ = *a
+  _ = *b
+  _ = *c
+  ta = unwrap(*fs.read_file("goal/programs/.tmp_io_a.txt"))
+  tb = unwrap(*fs.read_file("goal/programs/.tmp_io_b.txt"))
+  tc = unwrap(*fs.read_file("goal/programs/.tmp_io_c.txt"))
+  assert(ta == "alpha", "a contents")
+  assert(tb == "beta", "b contents")
+  assert(tc == "gamma", "c contents")
+
+  _ = *fs.remove_file("goal/programs/.tmp_io_a.txt")
+  _ = *fs.remove_file("goal/programs/.tmp_io_b.txt")
+  _ = *fs.remove_file("goal/programs/.tmp_io_c.txt")
+  print("  io-19")
+
+# ---------------- 目录列举 ----------------
+
+# fs.list_dir 只列一层、不含 . / ..、按名字典序; fs.exists 判存在。
+case_fs_dir() =
+  # 存在的: 本文件自己, 还有它所在的目录
+  assert(fs.exists("goal/groups/io.vela"), "the test file itself")
+  assert(fs.exists("goal/groups"), "the groups directory")
+  # 不存在的: 只差一个字符的拼写, 和确实没有的目录。
+  # 这样失败时才分得清是"判断错了"还是"路径里多了一层/少了一层"。
+  assert(fs.exists("goal/groups/io.velaa") == false, "a typo does not exist")
+  assert(fs.exists("goal/groups/__no_such_dir__") == false, "a missing dir does not exist")
+  assert(fs.exists("") == false, "empty path is nothing")
+
+  # 拿到手的就是名字列表
+  names = unwrap(*fs.list_dir("goal/groups"))
+
+  # 列出来的是这一层: 同组的文件在, 别的目录的名字不在
+  assert(contains(names, "io.vela"), "this file is listed")
+  assert(contains(names, "parallel.vela"), "a sibling group is listed")
+  assert(contains(names, "01_basics.vela") == false, "other directories are not listed")
+  assert(contains(names, ".") == false, "no dot entry")
+  assert(contains(names, "..") == false, "no dotdot entry")
+
+  # 排序由 list_dir 定死: 自己再排一遍必须和拿到的一模一样
+  assert(sort(names) == names, "names are sorted")
+  print("  io-35")
+
+# ---------------- 字符串切分 ----------------
+
+# 空串、首尾分隔符产生的空项、连续分隔符、多字符分隔符、整串等于分隔符、
+# 重叠但不重起的切法、非 ASCII。空分隔符是诊断, 不在这一组里。
+show(xs) = json.stringify(xs)
+
+case_split() =
+  assert(string.split("a,b,c", ",") == ["a", "b", "c"], "plain")
+  assert(show(string.split("a,b,c", ",")) == "[\"a\",\"b\",\"c\"]", "plain json")
+
+  # 空串切出来是一个空项, 不是空表
+  assert(string.split("", ",") == [""], "empty input")
+  assert(length(string.split("", ",")) == 1, "empty input length")
+
+  # 分隔符在首尾: 各留一个空串项
+  assert(show(string.split(",a", ",")) == "[\"\",\"a\"]", "leading sep")
+  assert(show(string.split("a,", ",")) == "[\"a\",\"\"]", "trailing sep")
+  assert(show(string.split(",", ",")) == "[\"\",\"\"]", "only sep")
+  assert(show(string.split(",,", ",")) == "[\"\",\"\",\"\"]", "two seps")
+
+  # 连续分隔符: 中间的空项要留着
+  assert(show(string.split("a,,b", ",")) == "[\"a\",\"\",\"b\"]", "consecutive")
+  assert(show(string.split("a,,,b", ",")) == "[\"a\",\"\",\"\",\"b\"]", "triple")
+
+  # 多字符分隔符, 以及整串就是分隔符
+  assert(show(string.split("a--b", "--")) == "[\"a\",\"b\"]", "multi char")
+  assert(show(string.split("a--b--c", "--")) == "[\"a\",\"b\",\"c\"]", "multi char twice")
+  assert(show(string.split("abc", "abc")) == "[\"\",\"\"]", "whole is sep")
+  assert(show(string.split("abcdef", "cd")) == "[\"ab\",\"ef\"]", "sep in middle")
+
+  # 重叠但不重起: 从左往右吃
+  assert(show(string.split("aaa", "aa")) == "[\"\",\"a\"]", "non overlapping")
+  assert(show(string.split("aaaa", "aa")) == "[\"\",\"\",\"\"]", "aaaa")
+
+  # 非 ASCII: 下标是码点, 切点只能落在码点边界
+  assert(show(string.split("中,文", ",")) == "[\"中\",\"文\"]", "utf-8")
+  assert(show(string.split("中文", "文")) == "[\"中\",\"\"]", "utf-8 tail")
+
+  # 分隔符比剩下的还长: 不许读越界
+  assert(show(string.split("ab", "abc")) == "[\"ab\"]", "sep longer than input")
+  assert(show(string.split("a", "ab")) == "[\"a\"]", "sep longer than input 2")
+
+  print("  io-36")
+
+main() =
+  *case_io()
+  *case_io_async()
+  *case_fs_dir()
+  *case_split()
+  print("io ok")
+
+# --- 期望输出 ---
+#   io-06
+#   io-19
+#   io-35
+#   io-36
+# io ok

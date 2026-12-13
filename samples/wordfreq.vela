@@ -1,0 +1,29 @@
+# 词频：读一个文本文件，统计每个词出现几次，按次数降序打印前 10。
+#
+# 这是最典型的"小工具"形状 —— 读文件、切词、计数、排序、输出。如果语言在这
+# 上面别扭，那它就不适合写日常脚本。
+
+import std.fs
+import std.os
+import std.string
+import std.map
+import std.list (sort_by, take)
+
+main() =
+  args = os.args()
+  assert(length(args) >= 1, "usage: vela wordfreq.vela <file>")
+  path = args[0]
+
+  text = match fs.read_file(path)
+    Ok(s) => s
+    Err(m) => assert(false, "read failed: " + m)
+
+  words = string.split_whitespace(string.lower(text))
+
+  counts = for w in words, acc = {} =>
+    map.set(acc, w, map.get(acc, w, 0) + 1)
+
+  ranked = sort_by(map.keys(counts), fn(w) = 0 - map.get(counts, w, 0))
+
+  for w in take(ranked, 10) =>
+    print(string.pad_end(w, 20, " ") + Str(map.get(counts, w, 0)))

@@ -1,0 +1,302 @@
+# stdlib-string: lib/std/string.vela 的全部 40 个导出
+#
+# 单位是**码点**, 不是字节 —— "中文" 是 2 个码点 6 个字节, 组里到处拿它当标尺:
+# 凡是按字节写的实现, 在这些断言上都会露出来。
+#
+# 分组按"同一个问题的几个面"走:
+#   split   切: 分隔符 / 换行 / 空白 / 定长。末尾空段和中间空行是两件事
+#   index   定位: 首次 / 末次 / 计数(不重叠); 找不到是 -1, 空模式有明确约定
+#   slice   码点单位: 下标 / 区间 / 截断 / 倒序
+#   bytes   UTF-8 字节数: 1/2/3/4 字节各一档
+#   shape   重复 / 补齐: 补的是码点数, 不是字节数
+#   case    大小写: ASCII 之内; 中文原样不动
+#   prefix  前后缀 / 去前后缀 / 空串
+#   class   单字符判定: 多字符一律 false, 免得 "7x" 被判成数字
+#   convert 命名风格 + parse_bool
+#   parse   parse_int / parse_float 的 Ok / Err 两侧
+#
+# 越界和非法参数是调用错误, 是**运行时诊断**, 会中止进程, 所以这里钉的是合法侧
+# (比如 char_at 的合法下标恰好是 length 个, 逐个走一遍)。split 的空分隔符在
+# 实现里是 assert, 同样中止进程 —— 组里只钉它的合法一侧。
+
+import std.string
+
+case_split() =
+  assert(string.split("a,b", ",") == ["a", "b"], "two segments")
+  assert(string.split("a,,b", ",") == ["a", "", "b"], "inner empty segment kept")
+  assert(string.split("a,", ",") == ["a", ""], "trailing empty segment kept")
+  assert(string.split("", ",") == [""], "empty input is one empty segment")
+  assert(string.split("abc", "abc") == ["", ""], "whole string is a separator")
+  assert(string.split("aXa", "X") == ["a", "a"], "single char separator")
+  assert(string.split("中文,文", ",") == ["中文", "文"], "no byte slicing")
+  print("  str-split")
+
+case_split_lines() =
+  assert(string.split_lines("a\nb\n") == ["a", "b"], "trailing newline dropped")
+  assert(string.split_lines("a\n\nb") == ["a", "", "b"], "inner empty line kept")
+  assert(string.split_lines("") == [], "empty gives no lines")
+  assert(string.split_lines("a") == ["a"], "no newline at all")
+  assert(string.split_lines("\n") == [], "only a newline")
+  print("  str-split-lines")
+
+case_split_whitespace() =
+  assert(string.split_whitespace(" a  b ") == ["a", "b"], "edges and runs collapse")
+  assert(string.split_whitespace("a\tb\nc") == ["a", "b", "c"], "tab and newline")
+  assert(string.split_whitespace("") == [], "empty")
+  assert(string.split_whitespace("   ") == [], "all whitespace")
+  assert(string.split_whitespace("中文 文") == ["中文", "文"], "no byte slicing")
+  print("  str-split-whitespace")
+
+case_split_at() =
+  assert(string.split_at("abcd", 2) == ("ab", "cd"), "middle")
+  assert(string.split_at("abcd", 0) == ("", "abcd"), "left edge")
+  assert(string.split_at("abcd", 4) == ("abcd", ""), "right edge is length")
+  assert(string.split_at("abcd", 9) == ("abcd", ""), "past end clamps")
+  assert(string.split_at("abcd", -3) == ("", "abcd"), "before start clamps")
+  assert(string.split_at("中文", 1) == ("中", "文"), "code points")
+  print("  str-split-at")
+
+case_trim() =
+  assert(string.trim("  hi  ") == "hi", "both ends")
+  assert(string.trim("hi") == "hi", "nothing to trim")
+  assert(string.trim("") == "", "empty")
+  assert(string.trim("   ") == "", "all whitespace")
+  assert(string.trim(" \t\n hi \r ") == "hi", "space, tab, newline, return")
+  assert(string.trim_start("  hi  ") == "hi  ", "start only")
+  assert(string.trim_start("   ") == "", "all whitespace, start")
+  assert(string.trim_end("  hi  ") == "  hi", "end only")
+  assert(string.trim_end("   ") == "", "all whitespace, end")
+  assert(string.trim(" 中文 ") == "中文", "no byte slicing")
+  print("  str-trim")
+
+case_join() =
+  assert(string.join(["a", "b"], "-") == "a-b", "two elements")
+  assert(string.join([], "-") == "", "empty list")
+  assert(string.join(["x"], "-") == "x", "one element, no separator")
+  assert(string.join(["中", "文"], "/") == "中/文", "no byte slicing")
+  print("  str-join")
+
+case_index() =
+  assert(string.index_of("abc", "b") == 1, "first hit")
+  assert(string.index_of("abab", "ab") == 0, "first of two")
+  assert(string.index_of("abc", "z") == -1, "missing gives -1")
+  assert(string.index_of("abc", "") == 0, "empty pattern sits at 0")
+  assert(string.last_index_of("abab", "ab") == 2, "last of two")
+  assert(string.last_index_of("abc", "z") == -1, "missing gives -1")
+  assert(string.last_index_of("abc", "") == 3, "empty pattern sits at the end")
+  assert(string.count("aaa", "aa") == 1, "non-overlapping")
+  assert(string.count("aaaa", "aa") == 2, "two non-overlapping")
+  assert(string.count("abc", "z") == 0, "none")
+  assert(string.count("aaa", "") == 0, "empty pattern counts zero, not infinity")
+  assert(string.index_of("中文文", "文") == 1, "code points, not bytes")
+  assert(string.last_index_of("中文文", "文") == 2, "last code point")
+  print("  str-index")
+
+case_slice() =
+  assert(string.char_at("abc", 1) == "b", "middle")
+  assert(string.char_at("abc", 0) == "a", "first")
+  assert(string.char_at("abc", 2) == "c", "last legal index is length - 1")
+  assert(string.char_at("中文", 1) == "文", "code point index")
+  assert(string.char_at("中", 0) == "中", "single character")
+
+  # 合法下标恰好 0 .. length-1 这 length 个, 逐个走一遍再拼回去
+  walked = for i in [0..length("中文") - 1] => string.char_at("中文", i)
+  assert(length(walked) == 2, "two legal indices")
+  assert(string.join(walked, "") == "中文", "walk rebuilds the string")
+
+  assert(string.substring("abcdef", 1, 3) == "bc", "half-open range")
+  assert(string.substring("abcdef", 0, 6) == "abcdef", "whole string")
+  assert(string.substring("abcdef", 3, 3) == "", "empty range")
+  assert(string.substring("abcdef", 4, 2) == "", "reversed range")
+  assert(string.substring("abc", -5, 2) == "ab", "start clamps")
+  assert(string.substring("abc", 0, 99) == "abc", "stop clamps")
+  assert(string.substring("中文文", 1, 3) == "文文", "code points")
+  assert(string.chars("ab") == ["a", "b"], "two chars")
+  assert(string.chars("") == [], "empty")
+  assert(string.chars("中文") == ["中", "文"], "two code points, not six bytes")
+  print("  str-slice")
+
+case_bytes() =
+  assert(string.bytes("abc") == 3, "three ASCII bytes")
+  assert(string.bytes("") == 0, "empty")
+  assert(string.bytes("中文") == 6, "two code points, six bytes")
+  assert(length("中文") == 2, "the same string is two code points")
+  assert(string.bytes(char_from(233)) == 2, "U+00E9 takes 2 bytes")
+  assert(string.bytes(char_from(20013)) == 3, "U+4E2D takes 3 bytes")
+  assert(string.bytes(char_from(128512)) == 4, "U+1F600 takes 4 bytes")
+  assert(length(char_from(128512)) == 1, "and it is still one code point")
+  print("  str-bytes")
+
+case_shape() =
+  assert(string.repeat("ab", 2) == "abab", "two copies")
+  assert(string.repeat("ab", 1) == "ab", "one copy")
+  assert(string.repeat("ab", 0) == "", "zero copies")
+  assert(string.repeat("ab", -3) == "", "negative is empty")
+  assert(string.repeat("中", 2) == "中中", "code points")
+  assert(string.reverse("abc") == "cba", "reversed")
+  assert(string.reverse("") == "", "empty")
+  assert(string.reverse("a") == "a", "single character")
+  assert(string.reverse("中文") == "文中", "by code point, not by byte")
+  assert(string.truncate("abcdef", 3) == "abc", "first three")
+  assert(string.truncate("abcdef", 0) == "", "zero")
+  assert(string.truncate("abcdef", -1) == "", "negative")
+  assert(string.truncate("abc", 99) == "abc", "longer than input keeps it")
+  assert(string.truncate("中文文", 2) == "中文", "code points")
+  print("  str-shape")
+
+case_case() =
+  assert(string.upper("aBc") == "ABC", "upper")
+  assert(string.upper("") == "", "upper of empty")
+  assert(string.lower("AbC") == "abc", "lower")
+  assert(string.lower("") == "", "lower of empty")
+  assert(string.capitalize("hELLO") == "Hello", "first up, rest down")
+  assert(string.capitalize("hello") == "Hello", "already lower")
+  assert(string.capitalize("a") == "A", "single character")
+  assert(string.capitalize("") == "", "empty")
+  assert(string.upper("中文") == "中文", "non-ASCII untouched")
+  assert(string.lower("中文") == "中文", "non-ASCII untouched")
+  assert(string.replace("aXa", "X", "-") == "a-a", "replace all")
+  assert(string.replace("abc", "", "-") == "abc", "empty pattern changes nothing")
+  assert(string.replace("abc", "z", "-") == "abc", "missing pattern")
+  print("  str-case")
+
+case_prefix() =
+  assert(string.starts_with("abc", "ab") == true, "prefix")
+  assert(string.starts_with("abc", "") == true, "empty prefix")
+  assert(string.starts_with("abc", "abcd") == false, "longer than input")
+  assert(string.starts_with("abc", "bc") == false, "not at the front")
+  assert(string.ends_with("abc", "bc") == true, "suffix")
+  assert(string.ends_with("abc", "") == true, "empty suffix")
+  assert(string.ends_with("abc", "abcd") == false, "longer than input")
+  assert(string.ends_with("abc", "ab") == false, "not at the back")
+  assert(string.contains("abc", "b") == true, "contains")
+  assert(string.contains("abc", "") == true, "empty needle")
+  assert(string.contains("abc", "z") == false, "absent")
+  assert(string.strip_prefix("abcd", "ab") == "cd", "strip prefix")
+  assert(string.strip_prefix("abcd", "zz") == "abcd", "missing prefix unchanged")
+  assert(string.strip_prefix("ab", "ab") == "", "whole string is the prefix")
+  assert(string.strip_prefix("中文字", "中文") == "字", "code points")
+  assert(string.strip_suffix("abcd", "cd") == "ab", "strip suffix")
+  assert(string.strip_suffix("abcd", "zz") == "abcd", "missing suffix unchanged")
+  assert(string.strip_suffix("abcd", "") == "abcd", "empty suffix changes nothing")
+  assert(string.is_empty("") == true, "empty")
+  assert(string.is_empty(" ") == false, "a space is not empty")
+  print("  str-prefix")
+
+case_class() =
+  assert(string.is_digit("7") == true, "digit")
+  assert(string.is_digit("0") == true, "zero is a digit")
+  assert(string.is_digit("a") == false, "letter")
+  assert(string.is_digit("") == false, "empty is not a digit")
+  assert(string.is_digit("12") == false, "two characters are not one digit")
+  assert(string.is_digit("中") == false, "non-ASCII")
+
+  assert(string.is_alpha("a") == true, "lowercase")
+  assert(string.is_alpha("Z") == true, "uppercase")
+  assert(string.is_alpha("7") == false, "digit is not alpha")
+  assert(string.is_alpha("") == false, "empty is not alpha")
+  assert(string.is_alpha("中") == false, "non-ASCII is not ASCII alpha")
+
+  assert(string.is_alnum("7") == true, "digit is alnum")
+  assert(string.is_alnum("a") == true, "letter is alnum")
+  assert(string.is_alnum("-") == false, "punctuation")
+  assert(string.is_alnum("ab") == false, "two characters")
+
+  assert(string.is_space(" ") == true, "space")
+  assert(string.is_space("\t") == true, "tab")
+  assert(string.is_space("\n") == true, "newline")
+  assert(string.is_space("x") == false, "letter")
+  assert(string.is_space("") == false, "empty is not space")
+  assert(string.is_space("  ") == false, "two characters")
+  print("  str-class")
+
+case_pad() =
+  assert(string.pad_start("7", 3, "0") == "007", "pad start")
+  assert(string.pad_start("7", 1, "0") == "7", "n equals length")
+  assert(string.pad_start("9999", 3, "0") == "9999", "longer than n")
+  assert(string.pad_start("中文", 4, "-") == "--中文", "counts code points")
+  assert(string.pad_start("", 2, "0") == "00", "empty string")
+  assert(string.pad_end("7", 3, "0") == "700", "pad end")
+  assert(string.pad_end("7", 0, "0") == "7", "n zero")
+  assert(string.pad_end("中文", 3, ".") == "中文.", "counts code points")
+  assert(string.pad_end("", 2, "0") == "00", "empty string")
+  print("  str-pad")
+
+case_convert() =
+  assert(string.parse_bool("true") == Ok(true), "true")
+  assert(string.parse_bool("false") == Ok(false), "false")
+  match string.parse_bool("TRUE")
+    Ok(v) => assert(false, "uppercase should be Err")
+    Err(e) => assert(e == "not a Bool: TRUE", "carries the input back")
+  match string.parse_bool("")
+    Ok(v) => assert(false, "empty should be Err")
+    Err(e) => assert(length(e) > 0, "message is not empty")
+
+  assert(string.to_snake("fooBar") == "foo_bar", "camel to snake")
+  assert(string.to_snake("FooBar") == "foo_bar", "leading capital")
+  assert(string.to_snake("foo") == "foo", "already flat")
+  assert(string.to_snake("") == "", "empty")
+  assert(string.to_snake("中文A") == "中文_a", "non-ASCII kept")
+  assert(string.to_camel("foo_bar") == "fooBar", "snake to camel")
+  assert(string.to_camel("Foo_bar") == "FooBar", "leading capital kept")
+  assert(string.to_camel("foo") == "foo", "no underscore")
+  assert(string.to_camel("") == "", "empty")
+  assert(string.to_kebab("fooBar") == "foo-bar", "camel to kebab")
+  assert(string.to_kebab("foo") == "foo", "already flat")
+  assert(string.to_kebab("") == "", "empty")
+  print("  str-convert")
+
+case_parse() =
+  assert(string.parse_int("42") == Ok(42), "decimal")
+  assert(string.parse_int("-7") == Ok(-7), "negative")
+  assert(string.parse_int("+7") == Ok(7), "explicit plus")
+  match string.parse_int("")
+    Ok(v) => assert(false, "empty should be Err")
+    Err(e) => assert(e == "empty string", "empty message")
+  match string.parse_int("1x")
+    Ok(v) => assert(false, "trailing garbage should be Err")
+    Err(e) => assert(string.contains(e, "non-digit"), "non-digit message")
+  assert(string.parse_float("1.5") == Ok(1.5), "float")
+  assert(string.parse_float("-0.5") == Ok(-0.5), "negative float")
+  match string.parse_float("")
+    Ok(v) => assert(false, "empty float should be Err")
+    Err(e) => assert(length(e) > 0, "message is not empty")
+  print("  str-parse")
+
+main() =
+  *case_split()
+  *case_split_lines()
+  *case_split_whitespace()
+  *case_split_at()
+  *case_trim()
+  *case_join()
+  *case_index()
+  *case_slice()
+  *case_bytes()
+  *case_shape()
+  *case_case()
+  *case_prefix()
+  *case_class()
+  *case_pad()
+  *case_convert()
+  *case_parse()
+  print("stdlib-string ok")
+
+# --- 期望输出 ---
+#   str-split
+#   str-split-lines
+#   str-split-whitespace
+#   str-split-at
+#   str-trim
+#   str-join
+#   str-index
+#   str-slice
+#   str-bytes
+#   str-shape
+#   str-case
+#   str-prefix
+#   str-class
+#   str-pad
+#   str-convert
+#   str-parse
+# stdlib-string ok
