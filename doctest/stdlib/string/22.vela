@@ -1,0 +1,3 @@
+import std.string
+
+print(Str(string.index_of("abc", "b")))

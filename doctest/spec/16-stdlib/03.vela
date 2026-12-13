@@ -1,0 +1,3 @@
+Str(42)
+Str([1, 2])
+Str(true)

@@ -1,0 +1,3 @@
+import std.path
+
+print(Str(path.set_extension("a.txt", ".md")))

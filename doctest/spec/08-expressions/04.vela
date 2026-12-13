@@ -1,0 +1,5 @@
+s = "中文"
+length(s)
+s[0]
+length(s[0])
+char_code(s[0])

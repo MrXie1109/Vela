@@ -1,0 +1,2 @@
+import std.list
+list.sum(for i in [1..10000] => i * i)

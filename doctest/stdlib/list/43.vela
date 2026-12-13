@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.ends_with([1, 2, 3], [3])))

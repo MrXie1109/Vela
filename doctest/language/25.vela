@@ -1,0 +1,2 @@
+for x in [1..100] => if x >= 5 then break else x * 2
+for x in [1..6] => if x % 2 == 0 then continue else x

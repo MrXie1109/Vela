@@ -1,0 +1,176 @@
+# path: 路径字符串运算。纯字符串, 不碰文件系统。
+#
+# 两条约定, 全部函数都守:
+#   - 分隔符认两种: `/` 和 `\`。Windows 上写出来的路径两样都有, 只认一种
+#     就会把 `a\b/c` 当成两段
+#   - 输出统一用 `/`。返回值拿来显示、比较、再喂回 fs.* 都是一个形状,
+#     "这条路径是哪个平台的"不该由函数的返回值来表达
+#
+# 没有文件系统调用, 也就没有"这个路径存不存在"的问题: 所有判定都是字面的。
+# normalize 对 `..` 只做字面化简, 不解析符号链接 —— 那是 fs.canonicalize
+# 的活, 它要问操作系统; 这里只回答"这条字符串写成最简是什么样"。
+#
+# 模块内定义按书写顺序绑定, 辅助函数写在使用它的函数之前。
+
+export join, basename, dirname, extension, stem, is_abs, normalize,
+export split_parts, parent, set_extension
+
+
+# ---------------- 字符与切片 ----------------
+
+is_sep(c) = c == "/" || c == "\\"
+
+# 盘符只认 "字母 + 冒号" 这一种形状。别的位置上的冒号是普通字符
+# (URL、`a:b.txt` 这类文件名都要能过)。
+is_drive_char(c) =
+  n = char_code(c)
+  (n >= 65 && n <= 90) || (n >= 97 && n <= 122)
+
+sub_walk(s, i, to, acc) =
+  if i >= to then acc
+  else sub_walk(s, i + 1, to, acc + s[i])
+
+# 左闭右开的切片。lo 越界收成 0, hi 越界由 i >= hi 兜住。
+# (参数不能叫 from: 那是关键字。)
+sub(s, lo, hi) = sub_walk(s, if lo < 0 then 0 else lo, hi, "")
+
+sub_from(s, i) = sub(s, i, length(s))
+
+
+
+# ---------------- 段 ----------------
+
+push_part(cur, acc) = if cur == "" then acc else append(acc, [cur])
+
+# 一段一段累积, 碰到分隔符就把手上这段交出去。
+# 连续分隔符不产生空段, 开头的分隔符也不产生空段 —— 空串不是路径的一段。
+split_run(s, i, cur, acc) =
+  if i >= length(s) then push_part(cur, acc)
+  else if is_sep(s[i]) then split_run(s, i + 1, "", push_part(cur, acc))
+  else split_run(s, i + 1, cur + s[i], acc)
+
+split_parts(p: Str) -> List(Str) = split_run(p, 0, "", [])
+
+last_part(xs) = if length(xs) == 0 then "" else xs[length(xs) - 1]
+
+take_head(xs, k, i, acc) =
+  if i >= k then acc
+  else take_head(xs, k, i + 1, append(acc, [xs[i]]))
+
+first_n(xs, k) = take_head(xs, k, 0, [])
+
+join_walk(xs, i, acc) =
+  if i >= length(xs) then acc
+  else if i == 0 then join_walk(xs, 1, xs[0])
+  else join_walk(xs, i + 1, acc + "/" + xs[i])
+
+join_parts(xs) = join_walk(xs, 0, "")
+
+
+# ---------------- 根 ----------------
+
+# "C:" 或 ""。
+drive_of(p) =
+  if length(p) >= 2 && p[1] == ":" && is_drive_char(p[0]) then sub(p, 0, 2) else ""
+
+is_abs(p: Str) -> Bool =
+  if length(p) == 0 then false
+  else if is_sep(p[0]) then true
+  else drive_of(p) != ""
+
+# 根有四种: 无根 (相对)、"/"、"C:/"、"//" (UNC 共享名)。
+# 根是一段前缀, 段接在它后面就完了 —— 统一用字符串表示, 比传两个布尔量好读。
+root_of(p) =
+  drv = drive_of(p)
+  if drv != "" then drv + "/"
+  else if length(p) >= 2 && is_sep(p[0]) && is_sep(p[1]) then "//"
+  else if length(p) >= 1 && is_sep(p[0]) then "/"
+  else ""
+
+# 相对路径化简成空的时候给 ".": 空串没法当路径用, "." 能。
+attach(root, body) = if root == "" then (if body == "" then "." else body) else root + body
+
+
+# ---------------- 化简 ----------------
+
+# 一段一段地决定留还是不留:
+#   "."  丢掉
+#   ".." 能吃掉前一段就吃掉; 已经到根了 (绝对路径) 就丢掉;
+#        否则留着 —— 相对路径的 ".." 是真实的一段, 抹掉就改了意思
+step_part(h, acc, rooted) =
+  if h == "." then acc
+  else if h == ".." then
+    if length(acc) > 0 && last_part(acc) != ".." then first_n(acc, length(acc) - 1)
+    else if rooted then acc
+    else append(acc, [h])
+  else append(acc, [h])
+
+fold_parts(xs, i, acc, rooted) =
+  if i >= length(xs) then acc
+  else fold_parts(xs, i + 1, step_part(xs[i], acc, rooted), rooted)
+
+normalize(p: Str) -> Str =
+  root = root_of(p)
+  drv = drive_of(p)
+  parts = fold_parts(split_parts(sub_from(p, length(drv))), 0, [], root != "")
+  attach(root, join_parts(parts))
+
+
+# ---------------- 入口 ----------------
+
+# 拆成段再接回去, 只统一分隔符, **不**化简 . 和 ..。
+# 化简是 normalize 的活: join("a", "..") 该是 "a/.." 还是 "." 取决于调用方
+# 想干什么, 拼路径的那一步不该替它决定。
+rebuild(p) =
+  drv = drive_of(p)
+  attach(root_of(p), join_parts(split_parts(sub_from(p, length(drv)))))
+
+join(a: Str, b: Str) -> Str =
+  if a == "" then rebuild(b)
+  else if b == "" then rebuild(a)
+  else if is_abs(b) then rebuild(b)
+  else
+    drv = drive_of(a)
+    head = split_parts(sub_from(a, length(drv)))
+    attach(root_of(a), join_parts(append(head, split_parts(b))))
+
+basename(p: Str) -> Str = last_part(split_parts(sub_from(p, length(drive_of(p)))))
+
+last_dot_at(s, i) =
+  if i < 0 then -1
+  else if s[i] == "." then i
+  else last_dot_at(s, i - 1)
+
+# 从后往前找第一个点。找不到给 -1。
+last_dot(s) = last_dot_at(s, length(s) - 1)
+
+# 下标 0 上的点不算扩展名: ".bashrc" 是文件名, 不是"后缀为 bashrc 的空名"。
+extension(p: Str) -> Str =
+  b = basename(p)
+  d = last_dot(b)
+  if d <= 0 then "" else sub_from(b, d)
+
+stem(p: Str) -> Str =
+  b = basename(p)
+  d = last_dot(b)
+  if d <= 0 then b else sub(b, 0, d)
+
+dirname(p: Str) -> Str =
+  drv = drive_of(p)
+  parts = split_parts(sub_from(p, length(drv)))
+  head = if length(parts) <= 1 then [] else first_n(parts, length(parts) - 1)
+  attach(root_of(p), join_parts(head))
+
+parent(p: Str) -> Str = dirname(p)
+
+dot_ext(ext) =
+  if ext == "" then ""
+  else if ext[0] == "." then ext
+  else "." + ext
+
+set_extension(p: Str, ext: Str) -> Str =
+  name = stem(p) + dot_ext(ext)
+  d = dirname(p)
+  if d == "." then name
+  else if d[length(d) - 1] == "/" then d + name
+  else d + "/" + name

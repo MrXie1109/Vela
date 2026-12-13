@@ -1,0 +1,44 @@
+# os: 进程、环境、机器。
+#
+# 九个本体全在 C++ 里 —— 它们碰的都是进程边界外面的东西 (argv、环境块、
+# 机器名、工作目录), 语言层没有别的办法拿到。
+#
+# args() 的通路值得记一笔: argv 只有入口看得见, 所以 main 在解析完自己的
+# 开关之后, 把脚本后面的参数灌进运行时 (set_program_args), 这里只是读那份
+# 快照。所以 args() 不含程序名, 也不含脚本名。
+#
+# exit 是真的退出进程, 不走异常、不走返回值: 调之前 C++ 那边会先把有序
+# IO 通道灌干, 否则排在队列里的 print 会跟着进程一起消失。
+#
+# set_env 有一个平台差异值得记着: Windows 的 _putenv_s 把值设成空串等于
+# **删掉**这个变量 (之后再 env() 它是 Err, 不是 Ok("")), 而 POSIX 的 setenv
+# 会留下一个空串。写可移植的脚本时别拿空串当"清空值"用。
+
+type Result(T) = Ok(T) | Err(Str)
+
+export args, env, set_env, exit, platform, hostname, pid, cwd, chdir, system
+
+args() -> List(Str) = __builtins.os.args()
+
+env(name: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_os_env"
+
+set_env(name: Str, value: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_os_set_env"
+
+# exit 留在内建里: 它要做的是"排空输出队列 -> 让 VM 正常收摊 -> 退进程"。
+# 外部函数只会 exit(3), 那时 worker 线程还在跑, 队列还没排空, 退出阶段直接
+# 抛 std::system_error。
+exit: (Int) -> Nil = __builtins.os.exit
+
+platform() -> Str = extern "vela:libvela" "vela_os_platform"
+
+hostname() -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_os_hostname"
+
+pid() -> Int = extern "vela:libvela" "vela_os_pid"
+
+# 跑一条 shell 命令, 给退出码。`main` 返回 Err 不会影响进程退出码, 想让 CI
+# 知道失败了就用它: os.system("...") 拿到非零再 os.exit。
+system(cmd: Str) -> Ok(Int) | Err(Str) = extern "vela:libvela" "vela_os_system"
+
+cwd() -> Str = extern "vela:libvela" "vela_os_cwd"
+
+chdir(path: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_os_chdir"

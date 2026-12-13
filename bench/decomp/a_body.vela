@@ -1,0 +1,10 @@
+# 空循环体: 只有迭代 + 模式绑定 + for 驱动, 没有任何表达式
+# 元素数 = N。计时口径是**进程时间** (bench/ptime.py), 不是程序内计时器:
+# `x = <慢表达式>` 是 AsyncBind, 绑定不阻塞, 程序内计时器测的是提交耗时。
+import std.time
+
+N = 1000000
+
+main() =
+  a = for i in [1..N], acc from 0 => acc
+  print("chk=" + str(a))

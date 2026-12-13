@@ -1,0 +1,3 @@
+length(xs) = 42
+
+main() = *print(Str(length([1, 2])))

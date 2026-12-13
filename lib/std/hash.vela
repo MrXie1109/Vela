@@ -1,0 +1,20 @@
+# hash: 摘要。四个都是外部函数 (src/ext/hash.c) —— 字节级的位运算和 64 轮
+# 常量表, 用语言写只会又慢又难核对。
+#
+# 为什么不用 OpenSSL: 三个固定算法各一百行, 写在仓库里就能编译、能读; 为了
+# 它们拉一个动态库, 版本还各地不一, 权衡下来不值。零外部依赖。
+#
+# 约定: 摘要一律小写十六进制; crc32 给的是无符号 32 位整数 (不是十六进制串)。
+# sha256_file 读文件算摘要 —— 和 sha256 共用同一份实现, 只是字节来源不同。
+
+type Result(T) = Ok(T) | Err(Str)
+
+export sha256, md5, crc32, sha256_file
+
+sha256(s: Str) -> Str = extern "vela:libvela"
+
+md5(s: Str) -> Str = extern "vela:libvela"
+
+crc32(s: Str) -> Int = extern "vela:libvela"
+
+sha256_file(path: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela"

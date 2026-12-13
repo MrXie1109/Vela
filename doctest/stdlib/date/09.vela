@@ -1,0 +1,3 @@
+import std.date
+
+print(Str(date.is_leap(2024)))

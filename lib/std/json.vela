@@ -1,0 +1,535 @@
+# json: 解析与生成, 全用语言自己写。
+#
+# 契约:
+#   parse(s)      -> Ok(Value) | Err(Str)   失败是数据, 不是程序错误
+#   stringify(v)  -> Str                    紧凑格式, 无多余空白
+#   pretty(v, n)  -> Str                    缩进 n 格; n <= 0 退回 stringify
+#   is_valid(s)   -> Bool                   只问能不能解析, 不取值
+#   get_path(v, p, d) -> Any                点分路径取值, 任一段落空给 d
+#   merge(a, b)   -> Any                    深合并两个对象, b 的键覆盖 a
+#
+# 类型映射: object -> Map, array -> List, string -> Str, number -> Int/Float,
+# true/false -> Bool, null -> Nil; 反过来同理。
+# Tuple 没有自己的 JSON 形式, 当定长 array 输出 —— Tuple 现在能下标, 遍历走
+# length + v[i], 和 List 共用 jemit_array。
+#
+# 几条刻意的判定, 写在这里免得以后重猜:
+#   * Str 是 UTF-8 字节串, 走"透传": stringify 不把非 ASCII 转成 \uXXXX,
+#     parse 也不重新编码。只有 '"' '\\' 和 0x00..0x1F 必须转义。
+#   * 数字: 没有 '.' 也没有 e/E -> 先试 Int64, 装得下就是 Int, 装不下退 Float,
+#     不报错也不截断 (静默截断才是错的)。有 '.' 或 e/E -> 一律 Float,
+#     所以 1 是 Int 而 1.0 / 1e3 是 Float。
+#   * 负零: -0 是 Int 0; -0.0 要保住符号 —— 0.0 - 0.0 是 +0.0, 所以符号靠
+#     乘 -1.0 得到, 判据是 1.0 / v < 0.0, 输出写成 -0.0。
+#   * \uD800..\uDBFF 必须紧跟 \uDC00..\uDFFF, 码点 = 0x10000 +
+#     (hi - 0xD800) * 0x400 + (lo - 0xDC00); 落单就是 unpaired high/low surrogate。
+#   * 错误消息带字节偏移: Vela 的下标是码点, 所以先按 char_code 把一个码点长
+#     回成 1..4 字节再加起来, 报的是字节位置。
+#   * 嵌套上限 512 层, 超了给 Err("nesting too deep"), 不让栈先炸。
+#   * 递归下降里值和容器互相递归, 而模块内定义只能向前引用, 所以把"自己"挂在
+#     第一个参数 self 上传下去; 容器的 mode 参数负责"等键/等值/逗号后"几个状态。
+
+# ---------- 基础小工具 ----------
+
+import std.string (parse_int, parse_float)
+import std.map
+import std.list (sort)
+
+type Result(T) = Ok(T) | Err(Str)
+
+# record.entries 现在是外部函数 (src/ext/data.c), 不再是全局名字。
+# 这里绑一次, 下面照旧用。
+record_entries(v: Any) -> List(Any) = extern "vela:libvela" "entries"
+
+export parse, stringify, pretty, is_valid, get_path, merge
+
+
+jchar(s, i) = if i < length(s) then s[i] else ""
+
+jsub_walk(s, i, b, acc) = if i >= b then acc else jsub_walk(s, i + 1, b, acc + s[i])
+jsub(s, a, b) = jsub_walk(s, a, b, "")
+
+jis_digit(c) = char_code(c) >= 48 && char_code(c) <= 57
+
+jdigits_walk(s, i, acc) =
+  if i < length(s) && jis_digit(s[i]) then jdigits_walk(s, i + 1, acc + 1)
+  else (acc, i)
+jdigits(s, i) = jdigits_walk(s, i, 0)
+
+jspace(c) = c == " " || c == "\t" || c == "\n" || c == "\r"
+
+jskip_ws(s, i) = if i < length(s) && jspace(s[i]) then jskip_ws(s, i + 1) else i
+
+jutf8_size(cp) = if cp < 128 then 1 else if cp < 2048 then 2 else if cp < 65536 then 3 else 4
+jbyte_acc(s, i, acc) =
+  if i <= 0 then acc else jbyte_acc(s, i - 1, acc + jutf8_size(char_code(s[i - 1])))
+joffset(s, i) = " at offset " + Str(jbyte_acc(s, i, 0))
+
+jerr(s, i, msg) = (false, msg + joffset(s, i), i)
+jok(v, i) = (true, v, i)
+
+jhex_digit(c) =
+  n = char_code(c)
+  if n >= 48 && n <= 57 then n - 48
+  else if n >= 97 && n <= 102 then n - 87
+  else if n >= 65 && n <= 70 then n - 55
+  else 0 - 1
+
+jhex_char(n) = char_from(if n < 10 then 48 + n else 87 + n)
+jhex2(n) = jhex_char(n / 16) + jhex_char(n % 16)
+
+jhex4_walk(s, i, k, acc) =
+  if k >= 4 then acc
+  else if i + k >= length(s) then 0 - 1
+  else
+    d = jhex_digit(s[i + k])
+    if d < 0 then 0 - 1 else jhex4_walk(s, i, k + 1, acc * 16 + d)
+jhex4(s, i) = jhex4_walk(s, i, 0, 0)
+
+jpow10_walk(n, acc) = if n <= 0 then acc else jpow10_walk(n - 1, acc * 10.0)
+jpow10(n) = jpow10_walk(n, 1.0)
+
+# 有限值乘 0 得 0; inf 和 nan 乘 0 得 nan, 和 0.0 不等 -- 不写死 1.7e308 那种阈值,
+# 否则 DBL_MAX (1.7976931348623157e308) 会被误判成 inf。
+jnonfinite(v) = v != v || (v * 0.0) != 0.0
+
+jscale(v, e) =
+  if e == 0 then v
+  else if e > 0 then
+    if e <= 22 then v * jpow10(e) else v * jpow10(22) * jpow10(e - 22)
+  else
+    k = 0 - e
+    if k <= 22 then v / jpow10(k) else (v / jpow10(22)) / jpow10(k - 22)
+
+# ---------- 字符串 ----------
+
+jstr_high_at(s, i, cp) =
+  if i + 12 > length(s) then jerr(s, i, "unpaired high surrogate")
+  else if s[i + 6] != "\\" then jerr(s, i, "unpaired high surrogate")
+  else if s[i + 7] != "u" then jerr(s, i, "unpaired high surrogate")
+  else
+    lo = jhex4(s, i + 8)
+    if lo < 0 then jerr(s, i + 6, "invalid \\u escape (4 hex digits expected)")
+    else if lo < 56320 || lo > 57343 then jerr(s, i, "unpaired high surrogate")
+    else jok(char_from(65536 + (cp - 55296) * 1024 + (lo - 56320)), i + 12)
+
+jstr_u_at(s, i) =
+  if i + 6 > length(s) then jerr(s, i, "incomplete \\u escape")
+  else
+    cp = jhex4(s, i + 2)
+    if cp < 0 then jerr(s, i, "invalid \\u escape (4 hex digits expected)")
+    else if cp >= 55296 && cp <= 56319 then jstr_high_at(s, i, cp)
+    else if cp >= 56320 && cp <= 57343 then jerr(s, i, "unpaired low surrogate")
+    else jok(char_from(cp), i + 6)
+
+jstr_escape_at(s, i) =
+  if i + 1 >= length(s) then jerr(s, i, "unterminated string")
+  else
+    e = s[i + 1]
+    if e == "\"" then jok("\"", i + 2)
+    else if e == "\\" then jok("\\", i + 2)
+    else if e == "/" then jok("/", i + 2)
+    else if e == "b" then jok(char_from(8), i + 2)
+    else if e == "f" then jok(char_from(12), i + 2)
+    else if e == "n" then jok(char_from(10), i + 2)
+    else if e == "r" then jok(char_from(13), i + 2)
+    else if e == "t" then jok(char_from(9), i + 2)
+    else if e == "u" then jstr_u_at(s, i)
+    else jerr(s, i, "unknown escape '\\" + e + "'")
+
+jstr_walk(s, i, start, acc) =
+  if i >= length(s) then jerr(s, start, "unterminated string")
+  else if s[i] == "\"" then jok(acc, i + 1)
+  else if s[i] == "\\" then
+    (eok, etext, enext) = jstr_escape_at(s, i)
+    if eok then jstr_walk(s, enext, start, acc + etext) else (eok, etext, enext)
+  else if char_code(s[i]) < 32 then jerr(s, i, "unescaped control character")
+  else jstr_walk(s, i + 1, start, acc + s[i])
+
+jstring(s, i) = jstr_walk(s, i + 1, i, "")
+
+# ---------- 数字 ----------
+#
+# 判定规则 (和设计契约一致):
+#   * 没有 '.' 也没有 e/E -> 先试 Int64; 装得下就是 Int, 装不下退 Float,
+#     不报错、不截断 (静默截断才是错的)。
+#   * 有 '.' 或 e/E -> 一律 Float (所以 1.0 不是 Int, 1e3 也不是)。
+#   * -0 是 Int 0; -0.0 要保住符号。符号靠乘 -1.0, 因为 0.0 - 0.0 是 +0.0。
+#   * 有效数字超过 18 位时截断, 第 19 位 >= 5 进位; 再多的位数 double 也吃不下。
+
+jexp_walk(s, i, end, acc) =
+  if i >= end then acc
+  else if acc > 100000 then 100000
+  else jexp_walk(s, i + 1, end, acc * 10 + (char_code(s[i]) - 48))
+
+jzeros(s, i) = if i < length(s) && s[i] == "0" then jzeros(s, i + 1) else i
+
+jtake_walk(s, i, n, acc) =
+  if n <= 0 then acc else jtake_walk(s, i + 1, n - 1, acc * 10 + (char_code(s[i]) - 48))
+jtake(s, i, n) = jtake_walk(s, i, n, 0)
+
+# 数字最终交给 string.parse_float (内部是宿主的最短往返解析)。
+# 手拼"有效数字 x 10^k"会在尾数超过 2^53 时连舍两次, 17 位有效数字的值
+# 会差最后一位 —— 大数解析本来就是碰表示的活, 不该由语言自己拼。
+jnum_float(s, start, neg, ds, n_frac, exp_val, end) =
+  text = jsub(s, start, end)
+  match parse_float(text)
+    Ok(v) => jok(v, end)
+    Err(e) => jerr(s, start, e)
+
+jnum_build(s, start, neg, digit_start, i2, frac_end, n_frac, has_frac, has_exp, exp_start, exp_end, exp_neg) =
+  ev = if has_exp then jexp_walk(s, exp_start, exp_end, 0) else 0
+  evs = if exp_neg then 0 - ev else ev
+  ds = jsub(s, digit_start, i2) + (if has_frac then jsub(s, i2 + 1, frac_end) else "")
+  if !has_frac && !has_exp then
+    match parse_int(jsub(s, start, exp_end))
+      Ok(n) => jok(n, exp_end)
+      Err(_) => jnum_float(s, start, neg, ds, n_frac, evs, exp_end)
+  else jnum_float(s, start, neg, ds, n_frac, evs, exp_end)
+
+jnum_exp(s, start, neg, digit_start, i2, frac_end, n_frac, has_frac) =
+  if jchar(s, frac_end) == "e" || jchar(s, frac_end) == "E" then
+    e0 = frac_end + 1
+    sg = jchar(s, e0)
+    e1 = if sg == "+" || sg == "-" then e0 + 1 else e0
+    (nd, exp_end) = jdigits(s, e1)
+    if nd == 0 then jerr(s, exp_end, "expected digit in exponent")
+    else jnum_build(s, start, neg, digit_start, i2, frac_end, n_frac, has_frac, true, e1, exp_end, sg == "-")
+  else jnum_build(s, start, neg, digit_start, i2, frac_end, n_frac, has_frac, false, frac_end, frac_end, false)
+
+jnum_frac(s, start, neg, digit_start, i2) =
+  if jchar(s, i2) == "." then
+    (nd, frac_end) = jdigits(s, i2 + 1)
+    if nd == 0 then jerr(s, frac_end, "expected digit after decimal point")
+    else jnum_exp(s, start, neg, digit_start, i2, frac_end, nd, true)
+  else jnum_exp(s, start, neg, digit_start, i2, i2, 0, false)
+
+jnumber(s, i) =
+  neg = jchar(s, i) == "-"
+  j = if neg then i + 1 else i
+  (n_int, i2) = jdigits(s, j)
+  if n_int == 0 then jerr(s, i2, "expected digit in number")
+  else if n_int > 1 && jchar(s, j) == "0" then jerr(s, i, "leading zero in number")
+  else jnum_frac(s, i, neg, j, i2)
+
+# ---------- 字面量 ----------
+
+jlit_at(s, i, text, k) =
+  if k >= length(text) then true
+  else if i + k >= length(s) then false
+  else if s[i + k] != text[k] then false
+  else jlit_at(s, i, text, k + 1)
+
+jliteral(s, i, text, v) =
+  if jlit_at(s, i, text, 0) then jok(v, i + length(text))
+  else jerr(s, i, "unexpected character '" + jchar(s, i) + "'")
+
+# ---------- 容器 ----------
+#
+# 值和容器互相递归。Vela 的模块内定义是顺序绑定的, 前向引用直接是 undefined,
+# 所以把「自己」放在第一个参数 self 上: jvalue 只依赖先定义好的 jobject/jarray,
+# 容器只通过参数 self 回调值解析。环这样断开。
+#
+# jobject 用一个 mode 参数把「等键」和「等值」两段接起来, 同样是为了不出现
+# 两个函数互相引用。
+
+jarray(self, s, i, d, acc, mode) =
+  j = jskip_ws(s, i)
+  if j >= length(s) then jerr(s, j, "unexpected end of input in array")
+  else if jchar(s, j) == "]" && mode == 0 then jok(acc, j + 1)
+  else
+    (ok, v, nx) = self(self, s, j, d)
+    if !ok then (ok, v, nx)
+    else
+      acc2 = append(acc, [v])
+      k = jskip_ws(s, nx)
+      if k >= length(s) then jerr(s, k, "unexpected end of input in array")
+      else if jchar(s, k) == "," then jarray(self, s, k + 1, d, acc2, 1)
+      else if jchar(s, k) == "]" then jok(acc2, k + 1)
+      else jerr(s, k, "unexpected character '" + jchar(s, k) + "' in array (expected ',' or ']')")
+
+jobject(self, s, i, d, acc, key, mode) =
+  if mode == 1 then
+    j = jskip_ws(s, i)
+    if j >= length(s) then jerr(s, j, "expected ':' after object key")
+    else if jchar(s, j) != ":" then
+      jerr(s, j, "unexpected character '" + jchar(s, j) + "' in object (expected ':')")
+    else
+      (ok, v, nx) = self(self, s, j + 1, d)
+      if !ok then (ok, v, nx)
+      else
+        m = map.set(acc, key, v)
+        k = jskip_ws(s, nx)
+        if k >= length(s) then jerr(s, k, "unexpected end of input in object")
+        else if jchar(s, k) == "," then jobject(self, s, k + 1, d, m, "", 2)
+        else if jchar(s, k) == "}" then jok(m, k + 1)
+        else jerr(s, k, "unexpected character '" + jchar(s, k) + "' in object (expected ',' or '}')")
+  else
+    j = jskip_ws(s, i)
+    if j >= length(s) then jerr(s, j, "unexpected end of input in object")
+    else if jchar(s, j) == "}" && mode == 0 then jok(acc, j + 1)
+    else if jchar(s, j) != "\"" then
+      jerr(s, j, "unexpected character '" + jchar(s, j) + "' in object key")
+    else
+      (kok, key, knx) = jstring(s, j)
+      if !kok then (kok, key, knx) else jobject(self, s, knx, d, acc, key, 1)
+
+jvalue(self, s, i, d) =
+  j = jskip_ws(s, i)
+  if j >= length(s) then jerr(s, j, "unexpected end of input")
+  else
+    c = jchar(s, j)
+    if c == "{" then
+      if d >= 512 then jerr(s, j, "nesting too deep (max 512)")
+      else jobject(self, s, j + 1, d + 1, {}, "", 0)
+    else if c == "[" then
+      if d >= 512 then jerr(s, j, "nesting too deep (max 512)")
+      else jarray(self, s, j + 1, d + 1, [], 0)
+    else if c == "\"" then jstring(s, j)
+    else if c == "t" then jliteral(s, j, "true", true)
+    else if c == "f" then jliteral(s, j, "false", false)
+    else if c == "n" then jliteral(s, j, "null", Nil)
+    else if c == "-" then jnumber(s, j)
+    else if jis_digit(c) then jnumber(s, j)
+    else jerr(s, j, "unexpected character '" + c + "'")
+
+jdocument(self, s) =
+  i = jskip_ws(s, 0)
+  if i >= length(s) then jerr(s, i, "unexpected end of input")
+  else
+    (ok, v, nx) = self(self, s, i, 0)
+    if !ok then (ok, v, nx)
+    else
+      k = jskip_ws(s, nx)
+      if k < length(s) then jerr(s, k, "trailing garbage after value") else (ok, v, nx)
+
+parse(s: Str) -> Ok(Any) | Err(Str) =
+  (ok, v, _) = jdocument(jvalue, s)
+  if ok then Ok(v) else Err(v)
+
+# ---------- stringify ----------
+
+jhas_char(s, i, c) =
+  if i >= length(s) then false
+  else if s[i] == c then true
+  else jhas_char(s, i + 1, c)
+
+jis_number_text(t) =
+  if length(t) == 0 then false
+  else
+    c = t[0]
+    jis_digit(c) || c == "-"
+
+jis_float_text(t) = jhas_char(t, 0, ".") || jhas_char(t, 0, "e") || jhas_char(t, 0, "E")
+
+jescape_walk(s, i, acc) =
+  if i >= length(s) then acc
+  else
+    c = s[i]
+    n = char_code(c)
+    if c == "\"" then jescape_walk(s, i + 1, acc + "\\\"")
+    else if c == "\\" then jescape_walk(s, i + 1, acc + "\\\\")
+    else if n == 8 then jescape_walk(s, i + 1, acc + "\\b")
+    else if n == 12 then jescape_walk(s, i + 1, acc + "\\f")
+    else if n == 10 then jescape_walk(s, i + 1, acc + "\\n")
+    else if n == 13 then jescape_walk(s, i + 1, acc + "\\r")
+    else if n == 9 then jescape_walk(s, i + 1, acc + "\\t")
+    else if n < 32 then jescape_walk(s, i + 1, acc + "\\u00" + jhex2(n))
+    else jescape_walk(s, i + 1, acc + c)
+
+jescape(s) = jescape_walk(s, 0, "")
+
+jdiag(msg) = assert(false, msg)
+
+jemit_float(v, t) =
+  if v != v then jdiag("stringify: NaN has no JSON form")
+  else if jnonfinite(v) then jdiag("stringify: infinity has no JSON form")
+  else if v == 0.0 && (1.0 / v) < 0.0 then "-0.0"
+  else t
+
+jemit_number(v, t) = if jis_float_text(t) then jemit_float(v, t) else t
+
+jemit_key(k) =
+  if k == Str(k) then "\"" + jescape(k) + "\""
+  else jdiag("stringify: object key must be Str, got " + Str(k))
+
+jemit_entries(f, d, es, i) =
+  if i >= length(es) then ""
+  else
+    (k, v) = es[i]
+    sep = if i == 0 then "" else ","
+    sep + jemit_key(k) + ":" + f(d, v) + jemit_entries(f, d, es, i + 1)
+
+# 键排过序: Map 的迭代顺序是哈希顺序, 不是插入顺序 —— JSON 对象的键本来
+# 就没有顺序语义, 排序之后同一份数据每次输出都一样。
+jemit_obj_at(f, d, v, keys, i) =
+  if i >= length(keys) then ""
+  else
+    k = keys[i]
+    sep = if i == 0 then "" else ","
+    sep + jemit_key(k) + ":" + f(d, map.get(v, k, Nil)) + jemit_obj_at(f, d, v, keys, i + 1)
+
+jemit_object(f, d, v) = "{" + jemit_obj_at(f, d, v, sort(map.keys(v)), 0) + "}"
+
+jemit_array_at(f, d, v, i) =
+  if i >= length(v) then ""
+  else if i == 0 then f(d, v[0]) + jemit_array_at(f, d, v, i + 1)
+  else "," + f(d, v[i]) + jemit_array_at(f, d, v, i + 1)
+
+jemit_array(f, d, v) = "[" + jemit_array_at(f, d, v, 0) + "]"
+
+# 按 type_of 的标签分派。之前靠 Str(v) 的文本形状猜类型('{' 开头分不清
+# Record 和 Map), 那是脆的 —— repr 一改就静默错。
+jemit_record(f, d, v) = "{" + jemit_entries(f, d, record_entries(v), 0) + "}"
+
+jemit(d, v) =
+  t = type_of(v)
+  if d > 512 then jdiag("stringify: nesting too deep (max 512)")
+  else if t == "Nil" then "null"
+  else if t == "Bool" then (if v then "true" else "false")
+  else if t == "Int" then Str(v)
+  else if t == "Float" then jemit_number(v, Str(v))
+  else if t == "Str" then "\"" + jescape(v) + "\""
+  else if t == "List" then jemit_array(jemit, d + 1, v)
+  else if t == "Map" then jemit_object(jemit, d + 1, v)
+  else if t == "Record" then jemit_record(jemit, d + 1, v)
+  else if t == "Tuple" then jemit_array(jemit, d + 1, v)
+  else jdiag("stringify: cannot serialize value of type " + t)
+
+stringify(v: Any) -> Str = jemit(0, v)
+
+# ---------- pretty ----------
+#
+# 和紧凑输出共用同一套类型分派, 差在容器怎么摆: 空容器仍然是 [] 和 {},
+# 非空时一个元素一行, 前面垫 indent * 深度个空格, 闭合括号退回本层的深度。
+# indent <= 0 直接交给 jemit —— 零宽缩进还要换行, 只会更难读。
+
+jspaces_walk(n, acc) = if n <= 0 then acc else jspaces_walk(n - 1, acc + " ")
+jspaces(n) = jspaces_walk(n, "")
+
+jp_entries(k, d, es, i) =
+  if i >= length(es) then ""
+  else
+    (key, v) = es[i]
+    sep = if i == 0 then "" else ",\n"
+    item = jspaces(k * (d + 1)) + jemit_key(key) + ": " + jp_emit(k, v, d + 1)
+    sep + item + jp_entries(k, d, es, i + 1)
+
+# 和 jemit_object 一样按键排序 —— Map 的迭代是哈希顺序, 输出不能跟着它走。
+jp_object(k, d, v) =
+  keys = sort(map.keys(v))
+  if length(keys) == 0 then "{}"
+  else
+    es = for key in keys => (key, map.get(v, key, Nil))
+    "{\n" + jp_entries(k, d, es, 0) + "\n" + jspaces(k * d) + "}"
+
+jp_record(k, d, v) =
+  es = record_entries(v)
+  if length(es) == 0 then "{}"
+  else "{\n" + jp_entries(k, d, es, 0) + "\n" + jspaces(k * d) + "}"
+
+jp_array_at(k, d, v, i) =
+  if i >= length(v) then ""
+  else
+    sep = if i == 0 then "" else ",\n"
+    item = jspaces(k * (d + 1)) + jp_emit(k, v[i], d + 1)
+    sep + item + jp_array_at(k, d, v, i + 1)
+
+jp_array(k, d, v) =
+  if length(v) == 0 then "[]"
+  else "[\n" + jp_array_at(k, d, v, 0) + "\n" + jspaces(k * d) + "]"
+
+jp_emit(k, v, d) =
+  t = type_of(v)
+  if d > 512 then jdiag("pretty: nesting too deep (max 512)")
+  else if t == "Nil" then "null"
+  else if t == "Bool" then (if v then "true" else "false")
+  else if t == "Int" then Str(v)
+  else if t == "Float" then jemit_number(v, Str(v))
+  else if t == "Str" then "\"" + jescape(v) + "\""
+  else if t == "List" then jp_array(k, d, v)
+  else if t == "Map" then jp_object(k, d, v)
+  else if t == "Record" then jp_record(k, d, v)
+  else if t == "Tuple" then jp_array(k, d, v)
+  else jdiag("pretty: cannot serialize value of type " + t)
+
+pretty(v: Any, indent: Int) -> Str = if indent <= 0 then jemit(0, v) else jp_emit(indent, v, 0)
+
+# ---------- is_valid ----------
+#
+# 只问"能不能解析", 值本身扔掉。错误消息留在 parse 那边, 这里看一眼就够了。
+
+is_valid(s: Str) -> Bool =
+  match parse(s)
+    Ok(_) => true
+    Err(_) => false
+
+# ---------- get_path ----------
+#
+# 路径按 '.' 切成段。段落在 Map 上按键取, 在 List/Tuple 上按数字下标取;
+# 任何一段落空都给默认值 —— 取不到是常见输入, 不是程序错误, 所以不报错。
+# 空路径就是原值本身 (没有段要走)。
+
+jpath_walk(s, i, cur, acc) =
+  if i >= length(s) then append(acc, [cur])
+  else if s[i] == "." then jpath_walk(s, i + 1, "", append(acc, [cur]))
+  else jpath_walk(s, i + 1, cur + s[i], acc)
+
+jpath_segs(s) = if length(s) == 0 then [] else jpath_walk(s, 0, "", [])
+
+jall_digits_walk(t, i) =
+  if i >= length(t) then true
+  else if jis_digit(t[i]) then jall_digits_walk(t, i + 1)
+  else false
+
+jall_digits(t) = length(t) > 0 && jall_digits_walk(t, 0)
+
+# 下标累加时封顶: 路径里的数字段是外部文本, 上亿位会把 Int 撑爆。
+# 上限只用来判越界, 具体值多少无所谓。
+jidx_walk(t, i, acc) =
+  if i >= length(t) then acc
+  else if acc > 1000000 then acc
+  else jidx_walk(t, i + 1, acc * 10 + (char_code(t[i]) - 48))
+
+jidx(t) = jidx_walk(t, 0, 0)
+
+jseq_at(v, seg) =
+  if !jall_digits(seg) then (false, Nil)
+  else
+    k = jidx(seg)
+    if k < length(v) then (true, v[k]) else (false, Nil)
+
+jpath_step(v, seg) =
+  t = type_of(v)
+  if t == "Map" then
+    if map.has(v, seg) then (true, map.get(v, seg, Nil)) else (false, Nil)
+  else if t == "List" then jseq_at(v, seg)
+  else if t == "Tuple" then jseq_at(v, seg)
+  else (false, Nil)
+
+jpath_lookup(v, segs, i) =
+  if i >= length(segs) then (true, v)
+  else
+    (ok, next) = jpath_step(v, segs[i])
+    if ok then jpath_lookup(next, segs, i + 1) else (false, Nil)
+
+get_path(v: Any, path: Str, d: Any) -> Any =
+  segs = jpath_segs(path)
+  if length(segs) == 0 then v
+  else
+    (ok, found) = jpath_lookup(v, segs, 0)
+    if ok then found else d
+
+# ---------- merge ----------
+#
+# 只有两边都是对象才递归, 其余一律听 b 的 —— 数字配对象、列表配列表都是
+# "覆盖", 不是"合并"。返回新 Map, 两个入参都不动。
+
+jmerge(a, b) =
+  if type_of(a) != "Map" || type_of(b) != "Map" then b
+  else
+    for (key, v) in b, acc = a =>
+      if map.has(acc, key) then map.set(acc, key, jmerge(map.get(acc, key, Nil), v))
+      else map.set(acc, key, v)
+
+merge(a: Any, b: Any) -> Any = jmerge(a, b)

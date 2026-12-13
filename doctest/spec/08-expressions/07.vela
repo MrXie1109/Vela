@@ -1,0 +1,4 @@
+r = 1..10
+type(r)
+length(r)
+for x in 1..10 => x * 2

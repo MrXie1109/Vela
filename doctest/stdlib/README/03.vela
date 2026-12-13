@@ -1,0 +1,2 @@
+print(Str(Str(42)))
+print(Str(Str(1.5)))

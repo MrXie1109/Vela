@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.index_of(["a", "b"], "b")))

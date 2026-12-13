@@ -1,0 +1,44 @@
+# 找重复文件：递归扫一个目录，按内容哈希分组，打印有重复的组。
+#
+# 考的是: 目录遍历、文件读取、哈希、分组、以及并发 —— 算哈希是最典型的
+# "可并行且纯"的活。
+
+import std.fs
+import std.os
+import std.hash
+import std.map
+import std.list (sort_by, filter, append)
+import std.string
+import std.math
+
+main() =
+  args = os.args()
+  root = if length(args) > 0 then args[0] else "."
+
+  files = match fs.walk(root)
+    Ok(xs) => xs
+    Err(m) => assert(false, "walk failed: " + m)
+
+  # 只挑普通文件, 跳过 .git 之类
+  cand = filter(files, fn(p) = !string.contains(p, ".git/"))
+
+  # 并行算哈希: for 的映射形态会自动分片, 每个元素互不依赖
+  pairs = for p in cand => (p, sha256_or_empty(root, p))
+  real = filter(pairs, fn(kv) = kv[1] != "")
+
+  groups = for kv in real, acc = {} =>
+    map.set(acc, kv[1], append(map.get(acc, kv[1], []), [kv[0]]))
+
+  dups = filter(for k in map.keys(groups) => (k, map.get(groups, k, [])),
+                fn(kv) = length(kv[1]) > 1)
+
+  if length(dups) == 0 then print("no duplicates")
+  else
+    for kv in sort_by(dups, fn(kv) = 0 - length(kv[1])) =>
+      print(Str(length(kv[1])) + " files  " + string.substring(kv[0], 0, 12))
+      for f in kv[1] => print("  " + f)
+
+sha256_or_empty(root, rel) =
+  match fs.read_file(if string.starts_with(rel, "/") then rel else root + "/" + rel)
+    Ok(s) => hash.sha256(s)
+    Err(_) => ""

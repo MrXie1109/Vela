@@ -1,0 +1,19 @@
+# 63 try_operator
+# e?: Ok(x) 取 x 继续, 其它值原样从当前函数返回。错误传播不用每层 match。
+
+type Result(T) = Ok(T) | Err(Str)
+
+half(n: Int) -> Result(Int) =
+  if n % 2 == 0 then Ok(n / 2) else Err("odd ${n}")
+
+chain(n: Int) -> Result(Int) =
+  a = half(n)?
+  b = half(a)?
+  Ok(b)
+
+main() =
+  print(chain(8))
+  print(chain(6))
+  print(chain(3))
+  # 只有 Ok 会解包; 别的值原样返回
+  print(half(1))

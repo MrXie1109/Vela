@@ -1,0 +1,141 @@
+# errors: 错误处理、前向引用、词法检查、内建遮蔽
+#
+# 四块放在一起, 因为它们测的是同一类边界: 程序的形状稍微出格时, 语言给出
+# 什么结果, 以及哪些出格其实是合法的。
+#   - 一次调用交出全部可能分支, match 必须穷尽, 列表模式可以递归到底
+#   - 函数可以调用写在它后面的函数(函数体延迟执行), 值不行; 于是相互递归
+#     不需要额外的声明
+#   - 词法层的三条检查(全角符号、制表符缩进、缩进必须是外层的续级)不该误伤
+#     正常代码 —— 中文注释、字符串里的全角字符、字符串里的制表符都合法
+#   - 内建优先于模块内同名定义, 所以同名定义不会被调用; 用带点的全名认领
+#     内建是显式写法, 不算遮蔽
+#
+# 这一组全是能跑通的用例。必须被拒的那些在 goal/programs/*_bad.vela 和对应
+# 的 *.fail 里, 不在这里。
+#
+# 规范: 5.2.4、5.4.2、5.4.3、7.7、10.2.4、10.4、11.9.1、11.9.2、16.1.9
+
+import std.list
+import std.string
+
+# ================ 04 errors: 分支与穷尽性 ================
+
+type ParseError
+  = Empty
+  | NotNumber(Str)
+
+read_number(s: Str) -> Ok(Int) | Err(ParseError) =
+  if length(s) == 0 then Err(Empty)
+  else match string.parse_int(s)
+    Ok(n) => Ok(n)
+    Err(_) => Err(NotNumber(s))
+
+sum_all(items: List(Str)) -> Ok(Int) | Err(ParseError) =
+  match items
+    [] => Ok(0)
+    [s | rest] =>
+      match read_number(s)
+        Ok(n) =>
+          match sum_all(rest)
+            Ok(m) => Ok(n + m)
+            Err(e) => Err(e)
+        Err(e) => Err(e)
+
+case_errors() =
+  a = sum_all(["1", "2", "3"])
+  b = sum_all(["1", "", "3"])
+  c = sum_all(["x"])
+  assert(a == Ok(6), "sum")
+  assert(b == Err(Empty), "empty element")
+  assert(c == Err(NotNumber("x")), "not a number")
+  print("  err-04")
+
+# ================ 47 forward: 函数可以前向引用, 值不行 ================
+
+case_forward() =
+  # 被调用的三个函数都写在下面
+  *print(Str(later(3)))
+  *print(Str(odd(3)))
+
+  # 相互递归: even 调 odd, odd 调 even, 两个都在下面
+  *print(Str(even(10)))
+  *print(Str(odd(10)))
+
+  # 自递归照旧
+  *print(Str(fact(5)))
+
+  # 函数看得见写在它前面的值: 两遍绑定里函数拿到的是定义处那条链
+  *print(Str(add_base(5)))
+
+  print("  err-47")
+
+later(x: Int) -> Int = x * 2
+
+even(n: Int) -> Bool = if n == 0 then true else odd(n - 1)
+
+odd(n: Int) -> Bool = if n == 0 then false else even(n - 1)
+
+fact(n: Int) -> Int = if n <= 1 then 1 else n * fact(n - 1)
+
+# 值写在 add_base 前面: 它的环境里要有 base
+base = 10
+
+add_base(x: Int) -> Int = x + base
+
+# ================ 50 lexical: 词法层不误伤正常代码 ================
+
+case_lexical() =
+  # 中文注释和字符串里的全角字符是允许的 —— 检查只看代码位置
+  s = "全角，逗号；分号：（括号）"
+  *print(s)
+
+  # 字符串里的制表符也没问题
+  t = "a\tb"
+  *print(Str(length(t)))
+
+  # 正常的四空格缩进(缩进单位是 2 的倍数即可)
+  if length(s) > 0 then
+    *print("ok")
+
+  print("  err-50")
+
+# ================ 54 shadow: 内建遮蔽 ================
+
+# 认领标准库的导出 —— 显式、合法。
+my_take: (List('T), Int) -> List('T) = list.take
+
+# 名字不冲突的定义
+my_length(xs: List(Int)) -> Int = 1
+
+case_shadow() =
+  *print(Str(my_take([1, 2, 3], 2)))
+  *print(Str(my_length([1, 2])))
+  # 内建本身照常可用
+  *print(Str(length([1, 2, 3])))
+  print("  err-54")
+
+main() =
+  *case_errors()
+  *case_forward()
+  *case_lexical()
+  *case_shadow()
+  print("errors ok")
+
+# --- 期望输出 ---
+#   err-04
+# 6
+# true
+# true
+# false
+# 120
+# 15
+#   err-47
+# 全角，逗号；分号：（括号）
+# 3
+# ok
+#   err-50
+# [1, 2]
+# 1
+# 3
+#   err-54
+# errors ok

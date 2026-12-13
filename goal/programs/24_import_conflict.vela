@@ -1,0 +1,10 @@
+# 24 点名导入的名字与本模块的定义同名, 冲突是诊断 (11.8.3)
+# 规范: 11.8.3
+
+import "./conflict_helper" (helper)
+
+helper() -> Int =
+  2
+
+main() =
+  print(helper())

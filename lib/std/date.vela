@@ -1,0 +1,267 @@
+# date: 日期与日期格式。这一份全是 Vela 算术, 没有内建。
+#
+# `Date` 是 record:
+#   { year, month, day, hour, minute, second, ms, weekday, yday }
+#
+# 三条约定 (doc/stdlib.md 的 date 一节):
+#   - **统一 UTC, 不做时区换算。** 所以这里既没有 localtime 也没有 TZ 环境变量:
+#     同一个时间戳在任何机器上算出来的是同一份 Date。想要本地时间, 那是另一个
+#     API, 不该偷偷藏在这个名字底下。
+#   - weekday 以 0 = 周日 起算 (和 C 的 tm_wday 一致)。
+#   - yday 是**从 1 开始**的年积日 (1 月 1 日是 1)。
+#
+# 换算用民用日历算法 (Howard Hinnant 的 days_from_civil / civil_from_days):
+# 把日期折成"距 1970-01-01 的天数"再折回来, 全是整数算术, 没有查表也没有
+# 闰年例外分支 —— 400 年一个闰周被编码在 146097 这个数里。
+# 不能用 localtime: 它带着时区, 而且不是线程安全的。
+
+# ---- 算术底座 ----
+
+# 向下取整的除法。语言里的 / 是向零截断 (-7 / 2 == -3), 而民用日历算法里
+# 要的是 floor(-3.5) == -4。1970 年以前的时间戳会走到这条路上, 差一天。
+fdiv(a, b) =
+  if a >= 0 then a / b else -((-a + b - 1) / b)
+
+# 非负余数, 结果落在 [0, b)。同样: a % b 会给负数 (-7 % 2 == -1)。
+fmod(a, b) = a - fdiv(a, b) * b
+
+
+# ---- 民用日历 <-> 天数 ----
+
+# (y, m, d) -> 距 1970-01-01 的天数。m 是 1..12。
+days_from_civil(y, m, d) =
+  yy = if m <= 2 then y - 1 else y
+  era = fdiv(yy, 400)
+  yoe = yy - era * 400                                  # 年内的年, [0, 399]
+  mp = if m > 2 then m - 3 else m + 9                   # 三月当 0 月, [0, 11]
+  doy = (153 * mp + 2) / 5 + d - 1                      # 年内的日, [0, 365]
+  doe = yoe * 365 + yoe / 4 - yoe / 100 + doy           # 纪内的日, [0, 146096]
+  era * 146097 + doe - 719468
+
+# 天数 -> (y, m, d)
+civil_from_days(z) =
+  zz = z + 719468
+  era = fdiv(zz, 146097)
+  doe = zz - era * 146097                               # [0, 146096]
+  yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  y = yoe + era * 400
+  doy = doe - (365 * yoe + yoe / 4 - yoe / 100)         # [0, 365]
+  mp = (5 * doy + 2) / 153                              # [0, 11]
+  d = doy - (153 * mp + 2) / 5 + 1
+  m = if mp < 10 then mp + 3 else mp - 9
+  (if m <= 2 then y + 1 else y, m, d)
+
+
+# ---- 小工具 ----
+
+month_lengths() = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+weekday_names() =
+  ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+month_names() =
+  ["January", "February", "March", "April", "May", "June",
+   "July", "August", "September", "October", "November", "December"]
+
+is_leap(year: Int) -> Bool =
+  (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+
+days_in_month(year: Int, month: Int) -> Int =
+  if month == 2 then (if is_leap(year) then 29 else 28)
+  else
+    ls = month_lengths()
+    ls[month - 1]
+
+# 1970-01-01 是周四, 所以基线是 4。
+weekday_of(days) = fmod(days + 4, 7)
+
+yday_of(y, m, d) = days_from_civil(y, m, d) - days_from_civil(y, 1, 1) + 1
+
+
+# ---- 时间戳 <-> Date ----
+
+from_unix_ms(ms: Int) -> Any =
+  days = fdiv(ms, 86400000)
+  rest = ms - days * 86400000                           # [0, 86399999]
+  c = civil_from_days(days)
+  y = c[0]
+  m = c[1]
+  d = c[2]
+  hour = rest / 3600000
+  minute = rest / 60000 - hour * 60
+  second = rest / 1000 - hour * 3600 - minute * 60
+  milli = rest - rest / 1000 * 1000
+  ( year: y, month: m, day: d, hour: hour, minute: minute, second: second,
+    ms: milli, weekday: weekday_of(days), yday: yday_of(y, m, d) )
+
+# 只认这九个字段里的年日月时分秒毫秒: weekday / yday 是算出来的, 传进来不算数。
+to_unix_ms(d: Any) -> Int =
+  days = days_from_civil(d.year, d.month, d.day)
+  in_day = d.hour * 3600000 + d.minute * 60000 + d.second * 1000 + d.ms
+  days * 86400000 + in_day
+
+# 当前 UTC 时间。时钟从 time 的内建原语拿, 不 import std.time —— 那个模块
+# 反过来要用这里的换算, 互相 import 就成了环。内建值本身不需要 import。
+# now_ms 已经搬到 src/ext/sys.c, 不再走 __builtins。
+now_ms_local() -> Int = extern "vela:libvela" "vela_now_ms"
+
+now() -> Any = from_unix_ms(now_ms_local())
+
+add_ms(d: Any, n: Int) -> Any = from_unix_ms(to_unix_ms(d) + n)
+
+add_days(d: Any, n: Int) -> Any = add_ms(d, n * 86400000)
+
+diff_ms(a: Any, b: Any) -> Int = to_unix_ms(a) - to_unix_ms(b)
+
+
+# ---- 格式串 ----
+#
+# 占位符 (解析和格式化共用一套): YYYY MM DD HH mm ss SSS, 其余字符原样。
+# Z 是字面量 Z, 不占位 —— 它就是普通字符, 所以不需要特殊处理。
+
+pad2(n) = if n < 10 then "0" + Str(n) else Str(n)
+
+pad3(n) =
+  if n < 10 then "00" + Str(n)
+  else if n < 100 then "0" + Str(n)
+  else Str(n)
+
+pad4(y) =
+  if y >= 1000 then Str(y)
+  else if y >= 100 then "0" + Str(y)
+  else if y >= 10 then "00" + Str(y)
+  else "000" + Str(y)
+
+# s 从 i 起是不是 p
+at(s, p, i) =
+  if i + length(p) > length(s) then false
+  else eq_at(s, p, i, 0)
+
+eq_at(s, p, i, k) =
+  if k >= length(p) then true
+  else if s[i + k] != p[k] then false
+  else eq_at(s, p, i, k + 1)
+
+# 模板折成 token 表。一个 token 是 (字段号, 宽度, 字面字符):
+#   字段号 -1 = 字面字符, 这时第三个位置是要匹配/输出的那个字符
+#   字段号 >= 0 = 占位符, 宽度是要吃几个字符
+# 字段号怎么排见 parts 的下标约定。
+tok_of(f, i) =
+  if at(f, "YYYY", i) then (0, 4, "")
+  else if at(f, "SSS", i) then (6, 3, "")
+  else if at(f, "MM", i) then (1, 2, "")
+  else if at(f, "DD", i) then (2, 2, "")
+  else if at(f, "HH", i) then (3, 2, "")
+  else if at(f, "mm", i) then (4, 2, "")
+  else if at(f, "ss", i) then (5, 2, "")
+  else (-1, 1, f[i])
+
+width_of(f, i) =
+  t = tok_of(f, i)
+  t[1]
+
+# 折的时候要跳过已经吃掉的字符, 所以 acc 里带游标: (tokens, 下一个位置)。
+tok_step(acc, f, i) =
+  if i < acc[1] then acc
+  else (append(acc[0], [tok_of(f, i)]), i + width_of(f, i))
+
+fmt_tokens(f) =
+  st = for i in [0..length(f) - 1], acc = ([], 0) => tok_step(acc, f, i)
+  st[0]
+
+render_token(d, pk) =
+  if pk[0] == 0 then pad4(d.year)
+  else if pk[0] == 1 then pad2(d.month)
+  else if pk[0] == 2 then pad2(d.day)
+  else if pk[0] == 3 then pad2(d.hour)
+  else if pk[0] == 4 then pad2(d.minute)
+  else if pk[0] == 5 then pad2(d.second)
+  else if pk[0] == 6 then pad3(d.ms)
+  else pk[2]
+
+render_step(d, acc, pk) = acc + render_token(d, pk)
+
+fmt_date(d, f) =
+  toks = fmt_tokens(f)
+  for pk in toks, acc = "" => render_step(d, acc, pk)
+
+# 值绑定叫 format: 全局内建 format 用的是同一个名字, 而重名的**函数定义**
+# 会被判成永远调不到的死定义 (16.1.9)。值绑定不受那条限制, 所以实现叫
+# fmt_date, 再把结果挂到 format 上。
+format = fmt_date
+
+
+# ---- 解析 ----
+#
+# 状态是 (错误消息, 七元组 [年, 月, 日, 时, 分, 秒, 毫秒], s 上的游标)。
+# 错误消息非空就一路传下去, 后面的 token 不再动状态 —— 只报第一个错,
+# 和诊断的惯例一致。
+
+set_at(xs, i, v) = for k in [0..length(xs) - 1] => (if k == i then v else xs[k])
+
+digit_ch(c) = char_code(c) >= 48 && char_code(c) <= 57
+
+num_at(s, pos, n) =
+  digits = for k in [pos..pos + n - 1] => s[k]
+  bad = for c in digits, acc = 0 => (if digit_ch(c) then acc else acc + 1)
+  if bad > 0 then (false, 0)
+  else (true, Int(for c in digits, acc = 0 => acc * 10 + (char_code(c) - 48)))
+
+# tk[0] < 0 是字面字符: 必须一个一个对上; 否则按宽度吃数字。
+p_step(s, tk, acc) =
+  if acc[0] != "" then acc
+  else if tk[0] < 0 then
+    if acc[2] >= length(s) then ("unexpected end of input at " + Str(acc[2]), acc[1], acc[2])
+    else if s[acc[2]] == tk[2] then ("", acc[1], acc[2] + 1)
+    else ("expected " + tk[2] + " at " + Str(acc[2]), acc[1], acc[2])
+  else if acc[2] + tk[1] > length(s) then
+    ("unexpected end of input at " + Str(acc[2]), acc[1], acc[2])
+  else
+    got = num_at(s, acc[2], tk[1])
+    if got[0] then ("", set_at(acc[1], tk[0], got[1]), acc[2] + tk[1])
+    else ("not a number at " + Str(acc[2]), acc[1], acc[2])
+
+rest_of(s, pos) = for k in [pos..length(s) - 1], acc = "" => acc + s[k]
+
+# 越界的月日时分秒不当成"归一化": Date 的字段要么是合法的, 要么就是错。
+# 归一化会让 "2024-13-45" 悄悄变成 2025-02-14 —— 打错的日子最该被拦住。
+check_parts(p, s, pos) =
+  if pos != length(s) then Err("trailing input: " + rest_of(s, pos))
+  else if p[1] < 1 || p[1] > 12 then Err("month out of range: " + Str(p[1]))
+  else if p[2] < 1 || p[2] > days_in_month(p[0], p[1]) then
+    Err("day out of range: " + Str(p[2]))
+  else if p[3] > 23 then Err("hour out of range: " + Str(p[3]))
+  else if p[4] > 59 then Err("minute out of range: " + Str(p[4]))
+  else if p[5] > 59 then Err("second out of range: " + Str(p[5]))
+  else if p[6] > 999 then Err("millisecond out of range: " + Str(p[6]))
+  else
+    days = days_from_civil(p[0], p[1], p[2])
+    in_day = p[3] * 3600000 + p[4] * 60000 + p[5] * 1000 + p[6]
+    Ok(from_unix_ms(days * 86400000 + in_day))
+
+parse(s: Str, f: Str) -> Ok(Any) | Err(Str) =
+  toks = fmt_tokens(f)
+  st = for tk in toks, acc = ("", [1970, 1, 1, 0, 0, 0, 0], 0) => p_step(s, tk, acc)
+  if st[0] != "" then Err(st[0])
+  else check_parts(st[1], s, st[2])
+
+
+# ---- 显示 ----
+
+weekday_name(d: Any) -> Str =
+  ns = weekday_names()
+  ns[d.weekday]
+
+month_name(d: Any) -> Str =
+  ns = month_names()
+  ns[d.month - 1]
+
+iso(d: Any) -> Str = fmt_date(d, "YYYY-MM-DDTHH:mm:ss.SSSZ")
+
+
+# 十三个导出。分两条 export 写: 这条语句不接受换行续写, 一行写下来又会
+# 越过一百列, 所以拆成两条。
+type Result(T) = Ok(T) | Err(Str)
+
+export now, from_unix_ms, to_unix_ms, parse, format, add_ms, add_days, diff_ms
+export iso, is_leap, days_in_month, weekday_name, month_name

@@ -1,0 +1,4 @@
+heavy(n: Int) -> Int = n * 1000
+a = heavy(1)
+b = heavy(2)
+*print(Str(a + b))

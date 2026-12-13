@@ -1,0 +1,187 @@
+#include "pkg/native.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+#include "pkg/env.h"
+#include "pkg/error.h"
+#include "pkg/fsutil.h"
+#include "pkg/http.h"
+#include "pkg/sha256.h"
+
+namespace vela {
+namespace pkg {
+namespace {
+
+// 编外部库要 include/vela.h。构建时把源树里的那个路径写死进来; 装好之后
+// 它就在可执行文件旁边, 所以运行期再兜一层。
+std::string include_dir() {
+  if (is_dir(VELA_INCLUDE_DIR)) return VELA_INCLUDE_DIR;
+  const std::string beside = path_join(dir_name(pkg::absolute(".")), "include");
+  if (is_dir(beside)) return beside;
+  return VELA_INCLUDE_DIR;
+}
+
+std::string leaf_of(const std::string& import_path) {
+  const size_t k = import_path.find_last_of('/');
+  return k == std::string::npos ? import_path : import_path.substr(k + 1);
+}
+
+// 命令行的引号规则和 git_run 里那条一样; 这里要拼的是 cc 的参数。
+std::string quote(const std::string& s) {
+  std::string out = "\"";
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '"' || s[i] == '\\') out.push_back('\\');
+    out.push_back(s[i]);
+  }
+  out.push_back('"');
+  return out;
+}
+
+int run_shell(const std::string& cmd, std::string* out) {
+#if defined(_WIN32)
+  std::FILE* f = _popen((cmd + " 2>&1").c_str(), "r");
+#else
+  std::FILE* f = popen((cmd + " 2>&1").c_str(), "r");
+#endif
+  if (!f) return -1;
+  std::string buf;
+  char tmp[4096];
+  size_t n;
+  while ((n = std::fread(tmp, 1, sizeof tmp, f)) > 0) buf.append(tmp, n);
+#if defined(_WIN32)
+  const int rc = _pclose(f);
+#else
+  const int rc = pclose(f);
+#endif
+  if (out) *out = buf;
+  return rc;
+}
+
+// vela.h 变了产物就得重编。用文件内容算一个短指纹 —— 时间戳不可靠 (检出
+// 一遍全刷新), 大小又太粗。
+std::string abi_fingerprint() {
+  static std::string cached;
+  if (!cached.empty()) return cached;
+  const std::string header = path_join(include_dir(), "vela.h");
+  unsigned h = 2166136261u;
+  if (is_file(header)) {
+    const std::string text = read_file(header);
+    for (size_t i = 0; i < text.size(); ++i) {
+      h ^= static_cast<unsigned char>(text[i]);
+      h *= 16777619u;
+    }
+  }
+  char buf[16];
+  std::snprintf(buf, sizeof buf, "%08x", h);
+  cached = buf;
+  return cached;
+}
+
+}  // namespace
+
+std::string platform_key() {
+#if defined(_WIN32)
+  const std::string os = "windows";
+#elif defined(__APPLE__)
+  const std::string os = "darwin";
+#else
+  const std::string os = "linux";
+#endif
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return os + "-arm64";
+#else
+  return os + "-x64";
+#endif
+}
+
+std::string shared_lib_ext() {
+#if defined(_WIN32)
+  return ".dll";
+#elif defined(__APPLE__)
+  return ".dylib";
+#else
+  return ".so";
+#endif
+}
+
+std::string artifact_path(const std::string& import_path, const std::string& commit) {
+  std::string key = import_path;
+  for (size_t i = 0; i < key.size(); ++i)
+    if (key[i] == '/') key[i] = '_';
+  const std::string dir = path_join(
+      path_join(Env::get().build, "pkg"),
+      path_join(key, path_join(commit.empty() ? "path" : commit,
+                               path_join(platform_key(), abi_fingerprint()))));
+  return path_join(dir, "libvela_" + leaf_of(import_path) + shared_lib_ext());
+}
+
+std::string ensure_native(const Manifest& m, const std::string& import_path,
+                          const std::string& url, const std::string& commit,
+                          const std::string& pkg_dir) {
+  (void)url;
+  if (!m.native.present) return std::string();
+
+  const std::string out = artifact_path(import_path, commit);
+  if (is_file(out)) return out;
+
+  // 规范 §6.2: 先试 release 里的预编译产物, 失败再回落到本地编译。
+  const std::map<std::string, NativeAsset>::const_iterator asset =
+      m.native.assets.find(platform_key());
+  if (asset != m.native.assets.end()) {
+    if (Env::get().offline)
+      pkg_fail("VELA_OFFLINE=1 but package \"" + import_path + "\" needs its release asset");
+    std::string body, err;
+    if (!http_get(asset->second.url, &body, &err)) {
+      if (m.native.sources.empty())
+        pkg_fail("package \"" + import_path + "\": cannot download " + asset->second.url +
+                 ": " + err);
+      // 有源就回落编译, 下载失败不算致命。
+    } else {
+      if (!asset->second.sha256.empty()) {
+        const std::string got = sha256_hex(body);
+        if (got != asset->second.sha256) {
+          pkg_fail("package \"" + import_path + "\": sha256 mismatch for " +
+                   asset->second.url + "\n  expected " + asset->second.sha256 +
+                   "\n  got      " + got);
+        }
+      }
+      mkdir_p(dir_name(out));
+      write_file(out, body);
+      return out;
+    }
+  }
+
+  if (m.native.sources.empty())
+    pkg_fail("package \"" + import_path +
+             "\": no release asset for " + platform_key() + " and no sources to build from");
+
+  mkdir_p(dir_name(out));
+  // 编译器名字不加引号: cmd.exe 会把整个首令牌当成字面量, `"cc" -std=...`
+  // 报的是 "'cc" -std=c11 ...' 不是内部或外部命令"。带空格的路径极少见,
+  // 那种情况由 VELA_CC 自己带引号解决。
+  std::string cmd = Env::get().cc + " -std=c11 -O2 -shared -I" + quote(include_dir());
+  for (size_t i = 0; i < m.native.include.size(); ++i)
+    cmd += " -I" + quote(path_join(pkg_dir, m.native.include[i]));
+  for (size_t i = 0; i < m.native.defines.size(); ++i)
+    cmd += " -D" + quote(m.native.defines[i]);
+  cmd += " -o " + quote(out);
+  for (size_t i = 0; i < m.native.sources.size(); ++i)
+    cmd += " " + quote(path_join(pkg_dir, m.native.sources[i]));
+  for (size_t i = 0; i < m.native.links.size(); ++i)
+    cmd += " -l" + quote(m.native.links[i]);
+
+  std::string log;
+  const int rc = run_shell(cmd, &log);
+  if (rc != 0) {
+    remove_all(out);
+    pkg_fail("package \"" + import_path + "\": native build failed\n  " + trim_newlines(log));
+  }
+  if (!is_file(out)) pkg_fail("package \"" + import_path + "\": native build produced no " + out);
+  return out;
+}
+
+}  // namespace pkg
+}  // namespace vela

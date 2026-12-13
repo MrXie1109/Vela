@@ -1,0 +1,5 @@
+import std.string
+string.parse_int("42")
+match string.parse_int("x")
+  Ok(n) => print(Str(n))
+  Err(e) => print("failed: " + e)

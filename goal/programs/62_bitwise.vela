@@ -1,0 +1,28 @@
+# 62 bitwise
+# & | ^ << >> 都对整数; 非负才有定义, 负数报错。Int 溢出自动升级到 BigInt。
+
+big = 12345678901234567890
+
+main() =
+  print(Str(6 & 3))
+  print(Str(6 | 3))
+  print(Str(6 ^ 3))
+  print(Str(1 << 10))
+  print(Str(1024 >> 3))
+
+  # 大整数走同一条路
+  print(Str(big & 255))
+  print(Str(big | 1))
+  print(Str(1 << 70))
+  print(Str((1 << 70) >> 66))
+
+  # 优先级: | < ^ < &, 移位比 + 低
+  print(Str(1 | 2 ^ 3 & 1))
+  print(Str(1 + 1 << 3))
+
+  # 复合赋值
+  m = 6
+  m &= 3
+  print(Str(m))
+  m |= 4
+  print(Str(m))

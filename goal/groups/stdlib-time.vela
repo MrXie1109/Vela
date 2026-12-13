@@ -1,0 +1,72 @@
+# stdlib-time: time 的八个导出 (doc/stdlib.md 的 time 一节)
+#
+# 这一组不钉"现在几点"—— 机器上的钟可以是任何值, 钉死了只会让用例随环境失败。
+# 能钉死的是两类东西:
+#   - 关系: 单调时钟不倒退, 微秒/纳秒/毫秒说的是同一个钟
+#   - 固定时间戳的换算: from_unix_ms(0) 和 1700000000000 的结果是天然确定的
+#
+# 具体的毫秒数一律不断言。sleep 之后只验"差值 >= 0", 不验"睡够了" ——
+# 调度、负载、虚拟机时钟都会让睡眠长一点, 断言精确值等于给这一组埋随机失败。
+
+import std.time
+import std.date
+
+# ---------------- 四个读钟的入口 ----------------
+
+case_clocks() =
+  a = time.now_ms()
+  assert(type(a) == Int, "now_ms is Int")
+  assert(a > 0, "now_ms is a positive unix time")
+  # unix_ms 是同一个钟的第二个名字, 所以它不会比刚才那个值小
+  b = time.unix_ms()
+  assert(b - a >= 0, "unix_ms does not go backwards")
+  us = time.now_us()
+  ns = time.now_ns()
+  assert(type(us) == Int, "now_us is Int")
+  assert(type(ns) == Int, "now_ns is Int")
+  # 三个单位是同一个 system_clock: 读得晚的那个换算回去不会更小
+  assert(us / 1000 >= a, "now_us and now_ms agree")
+  assert(ns / 1000 >= us, "now_ns and now_us agree")
+  print("  time-01")
+
+# ---------------- 单调时钟 ----------------
+
+# monotonic_ms 量耗时, now_ms 报时刻 —— 这两个不是同一个钟, 用例也分开写。
+# 这里只断言"不倒退"和"两次调用差值 >= 0"。
+case_monotonic() =
+  t0 = time.monotonic_ms()
+  assert(type(t0) == Int, "monotonic_ms is Int")
+  t1 = time.monotonic_ms()
+  assert(t1 - t0 >= 0, "monotonic never goes backwards")
+  time.sleep_ms(5)
+  t2 = time.monotonic_ms()
+  assert(t2 - t1 >= 0, "still not smaller after a sleep")
+  print("  time-02")
+
+# ---------------- 固定时间戳 ----------------
+
+case_fixed() =
+  d = time.from_unix_ms(0)
+  assert(type(d) == Record, "from_unix_ms gives a Date record")
+  assert(d.year == 1970, "epoch year")
+  assert(d.month == 1, "epoch month")
+  assert(d.day == 1, "epoch day")
+  assert(time.format_ms(0, "YYYY-MM-DD") == "1970-01-01", "epoch date")
+  assert(time.format_ms(0, "YYYY-MM-DD HH:mm:ss") == "1970-01-01 00:00:00", "epoch time")
+  got = time.format_ms(1700000000000, "YYYY-MM-DDTHH:mm:ss.SSSZ")
+  assert(got == "2023-11-14T22:13:20.000Z", "a fixed timestamp")
+  # time 和 date 是同一份实现: 转发出来的字段必须一样
+  assert(time.from_unix_ms(1700000000000).weekday == 2, "Tuesday")
+  print("  time-03")
+
+main() =
+  *case_clocks()
+  *case_monotonic()
+  *case_fixed()
+  print("time ok")
+
+# --- 期望输出 ---
+#   time-01
+#   time-02
+#   time-03
+# time ok

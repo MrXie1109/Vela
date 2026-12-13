@@ -1,0 +1,237 @@
+# stdlib-regex: std.regex 的八个入口, 加上 "哪里该匹配上" 这件事的边角
+#
+# 正则引擎最容易错的不是语法, 是**位置**和**次序**:
+#   - 贪婪与非贪婪在同一个串上给出两处不同的匹配, 长度不一样
+#   - 空匹配在 find_all / split 里不能原地打转
+#   - 分组按左括号编号, 没参与的组交空串而不是从表里消失
+#   - 非法 pattern 交 Err, 回溯爆炸也交 Err —— 崩和卡死都不算答案
+#
+# 期望输出在文件末尾的内联块里。
+
+import std.regex
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+is_err(r) =
+  match r
+    Ok(v) => false
+    Err(e) => true
+
+err_of(r) =
+  match r
+    Ok(v) => ""
+    Err(e) => e
+
+starts_at(s, p, k) =
+  if k >= length(p) then true
+  else if k >= length(s) then false
+  else if s[k] != p[k] then false
+  else starts_at(s, p, k + 1)
+
+prefix(s, p) = starts_at(s, p, 0)
+
+# ================ 字面量与基本算子 ================
+
+case_basic() =
+  # 字面量
+  assert(unwrap(regex.is_match("abc", "xabcx")), "literal found")
+  assert(!unwrap(regex.is_match("abc", "xabx")), "literal missing")
+  assert(unwrap(regex.find("abc", "xabcx")) == "abc", "find literal")
+
+  # '.' 是任意字符, 但换行不算
+  assert(unwrap(regex.is_match("a.c", "abc")), "dot")
+  assert(!unwrap(regex.is_match("a.c", "a\nc")), "dot excludes newline")
+  assert(unwrap(regex.find("a.c", "a日c")) == "a日c", "dot on a wide char")
+
+  # '*' '+' '?'
+  assert(unwrap(regex.is_match("ab*c", "ac")), "star zero")
+  assert(unwrap(regex.is_match("ab*c", "abbbc")), "star many")
+  assert(!unwrap(regex.is_match("ab+c", "ac")), "plus needs one")
+  assert(unwrap(regex.find("ab+c", "xabbc")) == "abbc", "plus greedy")
+  assert(unwrap(regex.is_match("ab?c", "ac")), "opt zero")
+  assert(unwrap(regex.is_match("ab?c", "abc")), "opt one")
+  assert(!unwrap(regex.is_match("^ab?c$", "abbc")), "opt takes at most one")
+
+  # '|' 是有序的: 左边先试
+  assert(unwrap(regex.find("cat|dog", "a dog")) == "dog", "alt right branch")
+  assert(unwrap(regex.find_all("cat|dog", "cat dog")) == ["cat", "dog"], "alt both")
+  assert(unwrap(regex.is_match("^(a|ab)$", "ab")), "alt backtracks")
+
+  # '^' '$' 钉的是整个输入的两端
+  assert(unwrap(regex.is_match("^abc$", "abc")), "anchors both")
+  assert(!unwrap(regex.is_match("^abc$", "xabc")), "anchor start")
+  assert(unwrap(regex.is_match("abc$", "xabc")), "anchor end")
+  assert(!unwrap(regex.is_match("^abc", "xabc")), "anchor start only")
+  assert(unwrap(regex.find("^", "abc")) == "", "start anchor is empty")
+
+  print("  basic")
+
+# ================ 字符类 ================
+
+case_classes() =
+  # 区间
+  assert(unwrap(regex.find("[a-c]+", "xxabccQ")) == "abcc", "range")
+  assert(unwrap(regex.find("[^a-c]+", "abcXY")) == "XY", "negated range")
+  assert(unwrap(regex.is_match("^[0-9]+$", "123")), "range digits")
+  assert(!unwrap(regex.is_match("^[0-9]+$", "12a")), "range digits only")
+
+  # 边上的 '-' 和 ']' 按字面量算
+  assert(unwrap(regex.is_match("^[a-]+$", "--a")), "trailing dash is literal")
+  assert(unwrap(regex.is_match("^[]]$", "]")), "leading bracket is literal")
+
+  # \d \w \s 及其大写形式
+  assert(unwrap(regex.is_match("^\\d\\w\\s$", "1a ")), "digit word space")
+  assert(!unwrap(regex.is_match("\\d", "a")), "no digit")
+  assert(unwrap(regex.is_match("\\s", "\t")), "tab is space")
+  assert(unwrap(regex.is_match("^\\D$", "a")), "not digit")
+  assert(!unwrap(regex.is_match("\\D", "1")), "not digit fails on digit")
+  assert(unwrap(regex.is_match("^\\S+$", "abc")), "not space")
+  assert(unwrap(regex.find_all("\\S+", " a b ")) == ["a", "b"], "words")
+
+  # 类里也能写转义和简写
+  assert(unwrap(regex.is_match("^[\\d]+$", "123")), "digit class")
+  assert(unwrap(regex.is_match("^[^\\d]+$", "abc")), "negated digit class")
+  assert(unwrap(regex.is_match("[\\n]", "\n")), "escaped newline in class")
+
+  print("  classes")
+
+# ================ 计数 ================
+
+case_repeat() =
+  assert(unwrap(regex.is_match("a{3}", "aaa")), "{n}")
+  assert(!unwrap(regex.is_match("^a{3}$", "aa")), "{n} exact")
+  assert(unwrap(regex.is_match("^a{2,}$", "aaaa")), "{n,}")
+  assert(!unwrap(regex.is_match("^a{2,}$", "a")), "{n,} lower bound")
+  assert(unwrap(regex.is_match("(ab){2}", "abab")), "{n} on a group")
+  assert(unwrap(regex.is_match("^a{0,1}b$", "b")), "{0,1}")
+  assert(unwrap(regex.find_all("[0-9]{2,3}", "1 22 333 4444")) == ["22", "333", "444"],
+    "{n,m} greedy")
+
+  print("  repeat")
+
+# ================ 贪婪 vs 非贪婪 ================
+
+case_greedy() =
+  # 同一个串, 同一个前缀, 贪婪吃到最后一个 b, 非贪婪只吃到第一个
+  assert(unwrap(regex.find("a.*b", "aXbYb")) == "aXbYb", "greedy star")
+  assert(unwrap(regex.find("a.*?b", "aXbYb")) == "aXb", "lazy star")
+  assert(unwrap(regex.find("a.+b", "aXbYb")) == "aXbYb", "greedy plus")
+  assert(unwrap(regex.find("a.+?b", "aXbYb")) == "aXb", "lazy plus")
+
+  # 提取标签: 非贪婪给两个, 贪婪给一个
+  assert(unwrap(regex.find_all("<.*?>", "<a><b>")) == ["<a>", "<b>"], "lazy tags")
+  assert(unwrap(regex.find_all("<.*>", "<a><b>")) == ["<a><b>"], "greedy tags")
+
+  # '??' 和 '{n,m}?' 也认
+  assert(unwrap(regex.find("a{2,3}?b", "aaab")) == "aaab", "lazy {n,m}")
+  assert(unwrap(regex.find("colou?r", "color")) == "color", "optional")
+
+  print("  greedy")
+
+# ================ 分组 ================
+
+case_groups() =
+  # 下标 0 是全文
+  assert(unwrap(regex.captures("(\\d+)-(\\d+)", "1-2")) == ["1-2", "1", "2"], "captures")
+  # 编号按左括号出现的顺序
+  assert(unwrap(regex.captures("((a)b)", "ab")) == ["ab", "ab", "a"], "nesting order")
+  # 重复分组记最后一次
+  assert(unwrap(regex.captures("(a)+", "aaa")) == ["aaa", "a"], "last iteration wins")
+  # 没参与的组交空串, 不缩表
+  assert(unwrap(regex.captures("(a)|(b)", "b")) == ["b", "", "b"], "unmatched group")
+  # 非捕获分组不占号
+  assert(unwrap(regex.captures("(?:a)(b)", "ab")) == ["ab", "b"], "non-capturing")
+  # 全部匹配
+  assert(unwrap(regex.capture_all("(\\d)(\\w)", "1a 2b")) ==
+    [["1a", "1", "a"], ["2b", "2", "b"]], "capture_all")
+
+  print("  groups")
+
+# ================ 查找与替换 ================
+
+case_api() =
+  assert(unwrap(regex.find("z", "abc")) == "", "find miss is empty string")
+  assert(unwrap(regex.find_all("z", "abc")) == [], "find_all miss is empty list")
+  assert(unwrap(regex.captures("z", "abc")) == [], "captures miss is empty list")
+
+  # replace 只换第一处, replace_all 换全部
+  assert(unwrap(regex.replace("\\d+", "a1b22", "#")) == "a#b22", "replace first")
+  assert(unwrap(regex.replace_all("\\d+", "a1b22", "#")) == "a##", "replace all")
+  assert(unwrap(regex.replace("z", "abc", "#")) == "abc", "replace miss")
+
+  # $0 全文, $1 分组, $$ 是字面的 $
+  assert(unwrap(regex.replace("(b)(c)", "abc", "$0-$1")) == "abc-b", "$0")
+  assert(unwrap(regex.replace("(\\w+)@(\\w+)", "bob@mail", "$2:$1")) == "mail:bob", "$1 $2")
+  assert(unwrap(regex.replace("x", "axb", "$$")) == "a$b", "$$")
+
+  # split 保留两端空串
+  assert(unwrap(regex.split("\\s+", "a  b")) == ["a", "b"], "split spaces")
+  assert(unwrap(regex.split(",", "a,b,c")) == ["a", "b", "c"], "split commas")
+  assert(unwrap(regex.split(",", "a,")) == ["a", ""], "split trailing")
+
+  # 空匹配: find_all 要推进一格, 不能原地打转
+  assert(unwrap(regex.find_all("a?", "baa")) == ["", "a", "a", ""], "empty match advances")
+  assert(unwrap(regex.is_match("", "abc")), "empty pattern matches")
+  assert(unwrap(regex.find("", "abc")) == "", "empty pattern finds empty")
+
+  # 下标单位是码点, 和字符串一致
+  assert(unwrap(regex.find_all(".", "日a")) == ["日", "a"], "code point unit")
+
+  print("  api")
+
+# ================ 非法 pattern ================
+
+case_errors() =
+  assert(is_err(regex.is_match("(", "x")), "unclosed group")
+  assert(prefix(err_of(regex.is_match("(", "x")), "regex: unclosed '('"), "unclosed message")
+  assert(is_err(regex.is_match("[a", "x")), "unclosed class")
+  assert(prefix(err_of(regex.is_match("[a", "x")), "regex: unclosed '['"), "unclosed class msg")
+  assert(is_err(regex.is_match("*a", "x")), "nothing to repeat")
+  assert(prefix(err_of(regex.is_match("*a", "x")), "regex: nothing to repeat"), "repeat msg")
+  assert(is_err(regex.is_match("a{3,1}", "x")), "max below min")
+  assert(is_err(regex.is_match("(?=a)", "a")), "lookahead is not supported")
+  assert(is_err(regex.is_match("\\1", "a")), "backreference is not supported")
+  assert(is_err(regex.is_match("a\\", "a")), "trailing backslash")
+  assert(is_err(regex.is_match("[z-a]", "a")), "bad range")
+  assert(is_err(regex.is_match("a)", "a")), "stray close paren")
+
+  print("  errors")
+
+# ================ 回溯爆炸 ================
+
+case_blowup() =
+  # 短一点的串还能算完: 结果是对的 true
+  assert(unwrap(regex.is_match("(a+)+$", "aaaaaaaa")), "short input still matches")
+
+  # 末尾一个 b 让每条路径都在 $ 处失败, 候选数随长度指数增长 ——
+  # 步数上限兜住它, 交 Err 而不是卡死
+  r = regex.is_match("(a+)+$", "aaaaaaaaaaaaaaaab")
+  assert(is_err(r), "blowup is an error")
+  assert(err_of(r) == "regex: too many steps", "blowup message")
+
+  print("  blowup")
+
+main() =
+  *case_basic()
+  *case_classes()
+  *case_repeat()
+  *case_greedy()
+  *case_groups()
+  *case_api()
+  *case_errors()
+  *case_blowup()
+  print("stdlib-regex ok")
+
+# --- 期望输出 ---
+#   basic
+#   classes
+#   repeat
+#   greedy
+#   groups
+#   api
+#   errors
+#   blowup
+# stdlib-regex ok

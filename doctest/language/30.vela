@@ -1,0 +1,5 @@
+import std.fs
+*fs.read_file("nope.txt")
+load(p: Str) -> Result(Str) =
+  text = fs.read_file(p)?
+  Ok(text)

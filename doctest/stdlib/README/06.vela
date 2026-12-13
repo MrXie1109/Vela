@@ -1,0 +1,2 @@
+print(Str(Bool(0)))
+print(Str(Bool("true")))

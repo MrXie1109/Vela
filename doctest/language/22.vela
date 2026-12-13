@@ -1,0 +1,4 @@
+c = 1
+if c > 0 then "pos" else "neg"
+if c > 0 then 1
+if c > 0 then 1 else "s"

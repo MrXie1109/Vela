@@ -1,0 +1,7 @@
+# 58 value_annotation_bad
+# 非函数定义也能写标注, 写了就检查 —— 和函数参数走同一条 compat。
+
+answer: Int = 1
+label: Str = 2
+
+main() = print(label)

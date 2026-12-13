@@ -1,0 +1,18 @@
+# 72 format
+# format-spec 对齐 C++20: {[[fill]align][sign][#][0][width][.precision][type]}
+# 插值 f"..." 共用同一套规则。
+
+main() =
+  print(format("{:<6}|{:>6}|{:^6}|", ["ab", "ab", "ab"]))
+  print(format("{:*^9}|", ["ab"]))
+  print(format("{:08d} {:+d} {:#x} {:#b} {:#o}", [42, 42, 255, 5, 8]))
+  print(format("{:.2f} {:.3e}", [3.14159, 1234.5]))
+  print(format("{:.3}", ["abcdef"]))
+  print(format("{:>8.2}", ["abcdef"]))
+
+  print(f"hi {1 + 2}")
+  print(f"{42:08d}")
+  print(f"{3.14159:.2f}")
+  print(f"{{literal}}")
+
+  print(format_value(42, "05d"))

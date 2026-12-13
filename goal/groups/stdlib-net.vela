@@ -1,0 +1,111 @@
+# stdlib-net: HTTP 客户端, 加上四个纯字符串的 URL 工具
+#
+# 两半分开测, 因为它们能钉的东西不一样:
+#   - url_encode / url_decode / query_parse / query_build 不碰网络, 可以逐字
+#     断言。这里钉的是边角: 空格是 %20 不是 +, 十六进制大小写都认, 坏掉的 %
+#     原样留着, 重复键后者胜。
+#   - get / post / head / request / download 要真实网络, 内容没法断言。能钉的
+#     只有一条: 目标不可达时交回 Err, 而不是把进程带走。用的域名是 RFC 6761
+#     保留的 .invalid —— 解析器必须给 NXDOMAIN, 所以这条路径在任何机器上都
+#     是"不可达", 不依赖这台机器当前有没有外网。
+#
+# 五个网络调用先全部发出去再统一收 —— 失败路径也是等, 没必要串成五段超时。
+
+import std.net
+import std.map
+
+# Ok / Err 的形状: 用例只关心"是不是 Err"。
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+# ================ 百分号编解码 ================
+
+case_url() =
+  # unreserved 一个字节都不动
+  assert(net.url_encode("AZaz09-_.~") == "AZaz09-_.~", "unreserved passes through")
+  # 空格用 %20, 不是 +
+  assert(net.url_encode("a b") == "a%20b", "space is %20")
+  # 保留字符全编码, 十六进制大写
+  assert(net.url_encode("a+b&c=d/e") == "a%2Bb%26c%3Dd%2Fe", "reserved encoded")
+  # 非 ASCII 按 UTF-8 逐字节展开
+  assert(net.url_encode("中") == "%E4%B8%AD", "cjk is utf-8 bytes")
+
+  assert(net.url_decode("a%20b") == "a b", "decode space")
+  assert(net.url_decode("%E4%B8%AD%E6%96%87") == "中文", "decode cjk")
+  assert(net.url_decode("%e4%b8%ad") == "中", "lowercase hex accepted")
+  # + 是字面量 —— 那是 form 编码的约定, 不是 URL 的
+  assert(net.url_decode("a+b") == "a+b", "plus stays plus")
+  # 坏输入原样留着: 猜成别的字符比留着更糟
+  assert(net.url_decode("%zz") == "%zz", "bad hex untouched")
+  assert(net.url_decode("100%") == "100%", "trailing percent untouched")
+  assert(net.url_decode("%4") == "%4", "truncated escape untouched")
+
+  # 往返: 编码再解码回到原串 (含保留字符和多字节)
+  s = "a b&c=d/中文?x=1"
+  assert(net.url_decode(net.url_encode(s)) == s, "roundtrip")
+
+  print("  url")
+
+# ================ query string ================
+
+case_query() =
+  q = net.query_parse("a=1&b=2")
+  assert(length(q) == 2, "two pairs")
+  assert(map.get(q, "a", "?") == "1", "a")
+  assert(map.get(q, "b", "?") == "2", "b")
+
+  # 允许带前导问号
+  assert(map.get(net.query_parse("?x=1"), "x", "?") == "1", "leading ? stripped")
+  # 空段跳过
+  assert(length(net.query_parse("a=1&&b=2")) == 2, "empty segment skipped")
+  # 没有 = 的段: 键是整段, 值是空串
+  assert(map.get(net.query_parse("flag"), "flag", "?") == "", "bare key")
+  # 键和值都按百分号解码
+  assert(map.get(net.query_parse("q=%E4%B8%AD"), "q", "?") == "中", "value decoded")
+  assert(map.get(net.query_parse("a%20b=1"), "a b", "?") == "1", "key decoded")
+  # 重复键后者胜
+  assert(map.get(net.query_parse("k=1&k=2"), "k", "?") == "2", "later wins")
+
+  assert(net.query_build({}) == "", "empty map")
+  assert(net.query_build(net.query_parse("a=1&b=2")) == "a=1&b=2", "build order kept")
+  assert(net.query_build(map.set({}, "q", "a b")) == "q=a%20b", "value encoded")
+  assert(net.query_build(map.set({}, "a&b", "c")) == "a%26b=c", "key encoded")
+
+  print("  query")
+
+# ================ 网络失败分支 ================
+
+case_net_err() =
+  bad = "http://no-such-host.invalid/x"
+
+  # 五个入口先全部提交, 再统一等 —— 每个都是独立的 IO 通道
+  g = net.get(bad)
+  p = net.post(bad, "d")
+  h = net.head(bad)
+  r = net.request("PUT", bad, {}, "d")
+  d = net.download(bad, "no-such-download.bin")
+
+  assert(is_err(*g), "get -> Err")
+  assert(is_err(*p), "post -> Err")
+  assert(is_err(*h), "head -> Err")
+  assert(is_err(*r), "request -> Err")
+  assert(is_err(*d), "download -> Err")
+
+  # 地址本身不成立 (没有 scheme) 也是 Err, 而且不用等网络
+  assert(is_err(*net.get("not a url")), "bad url -> Err")
+
+  print("  net-err")
+
+main() =
+  *case_url()
+  *case_query()
+  *case_net_err()
+  print("stdlib-net ok")
+
+# --- 期望输出 ---
+#   url
+#   query
+#   net-err
+# stdlib-net ok

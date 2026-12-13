@@ -1,0 +1,454 @@
+# 8 Expression Semantics
+
+## 8.1 General Rules of Evaluation
+
+8.1.1 Evaluation maps an expression to a value: `e ⇒ v`. Evaluation may abort
+(⊥).
+
+8.1.2 Evaluation MUST be deterministic: the same program on the same input MUST
+produce the same observable result. Parallel execution does not change this (see
+13.4).
+
+8.1.3 An expression MUST NOT be evaluated twice. An implementation MAY delay
+evaluation, but MUST NOT repeat it.
+
+## 8.2 Immutability and Equality
+
+8.2.1 Every value is immutable. No operation can modify a value that already
+exists.
+
+8.2.2 **Structural equality**: two values are equal if and only if they have the
+same tag and recursively equal contents.
+
+8.2.3 `==` and `!=` MUST use structural equality. For function values (`Fn`,
+`Builtin`) the result of a comparison is **not** specified; an implementation MAY
+return `false` or report a diagnostic.
+
+8.2.4 `NaN` MUST compare false against every value, itself included (IEEE 754).
+
+## 8.3 Arithmetic
+
+8.3.1 `+` `-` `*` are defined for both `Int` and `Float`. Different operand types
+promote per 7.3.3.
+
+8.3.2 The meaning of `/` depends on the operand type:
+
+a) when both sides are `Int` it is **integer division**, truncated toward zero:
+   `7 / 2 ⇒ 3`, `-7 / 2 ⇒ -3`;
+b) when either side is `Float` it is floating-point division following IEEE 754
+   (7.2.3): `7.0 / 2 ⇒ 3.5`, `1.0 / 0.0 ⇒ inf`, `0.0 / 0.0 ⇒ nan`. Floating-point
+   division by zero is **not** an error.
+
+8.3.3 `%` is defined for `Int` only. A non-integer operand is a runtime diagnostic:
+
+```
+RuntimeError: `%` only accepts integers
+```
+
+8.3.4 **Integer** division by zero is a runtime diagnostic — there is no ∞ to
+represent:
+
+```
+RuntimeError: division by zero
+```
+
+8.3.5 `**` is exponentiation, associating to the right. `Int ** Int ⇒ Int`; other
+combinations promote per 7.3.3.
+
+8.3.5a `^` `&` `|` `<<` `>>` are the bitwise operators, defined for integers only
+(8.3.7a).
+
+8.3.6 Integer arithmetic that leaves the 64-bit range MUST continue in arbitrary
+precision. It MUST NOT wrap and MUST NOT report an error.
+
+Wrapping would turn `9223372036854775807 + 1` into a negative number — a silently
+wrong answer. Reporting an error would make factorial, powers and repeated
+products unusable, since those naturally grow.
+
+8.3.6a Arbitrary precision is an **implementation detail**; the type stays `Int`:
+`type(big) ⇒ Int`, and big and ordinary integers mix freely. An implementation
+SHOULD convert back to the ordinary representation once a result fits in int64
+(otherwise a number stays big forever and every later operation takes the slow
+path).
+
+8.3.6b Comparing two integers beyond int64 MUST use integer comparison and MUST NOT
+convert to `Float`: above 2^53 double precision is inexact and would call two
+adjacent big integers equal.
+
+8.3.6c `/` and `%` MUST work on big integers with the same meaning as on int64:
+truncating division, with the remainder carrying the dividend's sign
+(`-7 / 2 ⇒ -3`, `-7 % 2 ⇒ -1`).
+
+8.3.6d An integer literal beyond int64 MUST be writable directly, without
+degenerating into a float or yielding a wrong value:
+
+```console
+vela> 90000000000000000000 * 2
+= 180000000000000000000
+```
+
+8.3.6e Multiplication MAY switch to a sub-quadratic algorithm (Karatsuba, say) for
+large operands. The threshold is up to the implementation and MUST NOT affect the
+result.
+
+8.3.7 Unary `-` is defined for `Int` and `Float`. Unary `!` is defined for `Bool`
+only.
+
+8.3.7a The bitwise operators `&` (and), `|` (or), `^` (exclusive or), `<<` and `>>`
+(shift) act on integers and yield integers. When both operands are `Int` and the
+result fits, the result is `Int`; otherwise it switches to arbitrary precision
+(8.3.6) — `1 << 70` is legal, not an overflow.
+
+```console
+vela> 1 << 70
+= 1180591620717411303424
+vela> 6 & 3
+= 2
+vela> 6 | 3
+= 7
+vela> 6 ^ 3
+= 5
+vela> 7 >> 1
+= 3
+```
+
+8.3.8 The bitwise operators require **non-negative** operands. Negative numbers
+have no agreed two's-complement representation here, so a negative operand is a
+runtime diagnostic:
+
+```
+RuntimeError: operator & needs non-negative integers
+```
+
+8.3.9 A shift count MUST be a non-negative integer and takes no part in the
+bitwise operation itself: in `a << b`, `b` is an ordinary integer, not an operand
+of the "and".
+
+8.3.10 `>>` is "divide by 2^n, rounding down". For non-negative numbers it agrees
+with integer division.
+
+8.3.11 Precedence, from loosest to tightest:
+
+```
+||   &&   == != < <= > >=   |   ^   &   ..   << >>   + -   * / %   **
+```
+
+`**` associates to the right; the prefix operators `-` `!` `*` bind tighter than
+`**`. The chain follows C: the bitwise operators sit between comparison and the
+range operator.
+
+```console
+vela> 2 * 3 | 1
+= 7
+vela> 1 + 1 << 3
+= 16
+vela> 1 | 2 ^ 3 & 1
+= 3
+vela> 2 ** 3 ** 2
+= 512
+```
+
+8.3.12 `&=` `|=` are incremental bindings (6.8.11): `x &= v` is `x = x & v`.
+
+## 8.3b Error Propagation `?`
+
+8.3b.1 The postfix `?` MAY follow an expression. It evaluates that expression:
+
+- if the value is `Ok(x)`, the value of the whole expression is `x`;
+- for any other value, that value is **returned from the current function** and
+  the following code does not run.
+
+```console
+vela> s = "中文"
+s = "中文"
+vela> length(s)
+= 2
+vela> s[0]
+= "中"
+vela> length(s[0])
+= 1
+vela> char_code(s[0])
+= 20013
+```
+
+8.5.5 The `Str` returned by `s[i]` may therefore occupy 1 to 4 bytes, depending on
+the code point. `length(s[i])` is always 1; measuring it in host bytes is
+meaningless.
+
+> This is not a detail. If `length` counted code points while `s[i]` counted bytes,
+> the bound `0 <= i < length(s)` would be vacuous — the i-th code point might not
+> be reachable at all, and what came back would be half a character. Every string
+> function built on `s[i]` (splitting, trimming, replacing) would break with it.
+
+## 8.5a Join and `*`
+
+8.5a.1 The prefix `*` is **join**: it makes sure the operand has finished
+evaluating and yields its value.
+
+8.5a.2 On a **non-pending** value it is a **no-op** — the value is returned
+unchanged, with no error:
+
+```console
+vela> *5
+= 5
+vela> 2 * *4
+= 8
+```
+
+8.5a.3 Rationale: `*` means "make sure this value is computed", not "this value
+must be pending". Reporting an error on a non-pending value would force users to
+know whether something is slow before deciding to write `*` — leaking an
+implementation detail into the language.
+
+8.5a.4 Prefix and infix are told apart by **position**; lexically there is only one
+`*` token:
+
+- in a position where an operand is expected → prefix join
+- in a position where a left operand already exists → infix multiply
+
+## 8.6 Containers
+
+8.6.1 The subscript `xs[i]` on a `List` MUST use an `Int`. Out of range is a
+diagnostic:
+
+```
+RuntimeError: index 10 out of range (length 3)
+```
+
+8.6.2 The subscript on a `Tuple` likewise MUST be an `Int` within range.
+
+8.6.3 Field access `r.f` on a `Record` is resolved at compile time. A field that
+does not exist is a type diagnostic.
+
+8.6.4 `( r with f: e )` produces a new record: every field of `r` is kept and the
+named fields take new values. `r` itself is unchanged. If `r` is not a record it is
+a runtime diagnostic:
+
+```
+RuntimeError: `with` only applies to records, got Int
+RuntimeError: `with` cannot add field z: record has no such field
+```
+
+A record update keeps every other field and leaves the original alone:
+
+```console
+vela> p = ( x: 1, y: 2 )
+p = (x: 1, y: 2)
+vela> q = ( p with x: 9 )
+q = (x: 9, y: 2)
+vela> p
+= (x: 1, y: 2)
+vela> q
+= (x: 9, y: 2)
+```
+
+8.6.5 `{ k: v }` is a Map literal and `{}` is the empty `Map` (6.7.3). A subscript
+on a non-indexable value is a runtime diagnostic:
+
+```
+RuntimeError: cannot index into Int
+```
+
+8.6.6 Map key comparison uses structural equality (8.2.2).
+
+## 8.7 Conditionals
+
+8.7.1 In `if c then a else b`, `c` MUST be `Bool`.
+
+8.7.2 Only the selected branch is evaluated.
+
+8.7.3 The two branches MUST have the same type (7.6.1d), unless they form a union
+(7.9.3).
+
+## 8.8 match
+
+8.8.1 `match v` tries the arms in written order: match the pattern, then evaluate
+the guard, and only then evaluate the arm body.
+
+8.8.2 The first arm that succeeds determines the result. The remaining arms are not
+evaluated.
+
+8.8.3 When no arm matches, it is a runtime diagnostic:
+
+```
+RuntimeError: no match arm matched Square(2.0)
+```
+
+8.8.4 The bodies of all arms MUST have the same type (7.6.1c).
+
+8.8.5 Exhaustiveness of `match` SHOULD be checked; the current implementation does
+**not** enforce it and relies on the runtime diagnostic of 8.8.3 as a backstop.
+
+## 8.8b Range
+
+8.8b.1 `lo..hi` is a **lazy integer interval**, a `Range` value. It is not expanded
+into a sequence — `for x in 1..1000000` does not build a million elements first.
+
+```console
+vela> r = 1..10
+r = 1..10
+vela> type(r)
+= Range
+vela> length(r)
+= 10
+vela> for x in 1..10 => x * 2
+= [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+```
+
+8.8b.2 `[lo..hi]` is still a `List`. The brackets ask for a concrete table:
+
+```console
+vela> [1..5]
+= [1, 2, 3, 4, 5]
+vela> type([1..5])
+= List
+```
+
+8.8b.3 A range is closed. `lo > hi` is an empty range, not an error.
+
+8.8b.4 `..` binds tighter than the comparison operators: `r == 1..10` is
+`r == (1..10)`.
+
+8.8b.5 A range is determined by its two endpoints only: `1..10 == 1..10` is always
+true, regardless of how it was built.
+
+## 8.9 for
+
+8.9.1 `for p in xs => e` matches `p` against each element of `xs`, evaluates `e`
+where matching succeeds, and collects the results into a `List` in the original
+order.
+
+8.9.2 `xs` MUST be iterable: a `List`, `Tuple`, `Map`, `Str` or `Range`, or a value
+whose type defines `iter(x) -> List`. Anything else is a runtime diagnostic:
+
+```
+RuntimeError: for cannot iterate over a value of type Int
+```
+
+The message then continues with a hint naming the protocol:
+"define `iter(x) -> List` to make it iterable".
+
+Iterating a `Str` yields one-character `Str` values; iterating a `Map` yields
+`(key, value)` pairs.
+
+8.9.3 The `if` clause is a filter: elements whose condition is false do **not**
+enter the result, and `e` is not evaluated for them.
+
+8.9.4 `for p in xs, acc = init => e` is a fold: `acc` is bound in turn to the
+previous result, starting from `init`, and the last value of `e` is the value of
+the whole expression. The accumulator is local to the `for` and does not leak
+outwards.
+
+8.9.5 A `for` with an accumulator gives no parallel-evaluation guarantee (see
+13.5.3).
+
+## 8.9b break and continue
+
+8.9b.1 `break` and `continue` MAY appear in the body of a `for` and act on the
+**innermost** enclosing `for`:
+
+- `break` ends the loop; the results produced so far are the final result;
+- `continue` skips the current round; that round produces no result.
+
+```vela
+for x in [1..10] => if x > 3 then break else x * 2      # [2, 4, 6]
+for x in [1..6] => if x % 2 == 0 then continue else x    # [1, 3, 5]
+for x in [1..10], acc = 0 => if x > 4 then break else acc + x   # 10
+```
+
+8.9b.2 They are **control flow, not values**. They may appear in:
+
+- a block, on a line of its own (statement position);
+- the two branches of an `if`;
+- the body of a `match` arm;
+- the body of a `for`.
+
+They MUST NOT appear where a value is required: the right-hand side of a binding,
+a call argument, a container element, an operator operand. Appearing there is a
+type diagnostic:
+
+```
+TypeError: `break` is control flow, not a value (cannot be used as an argument)
+TypeError: `continue` is control flow, not a value (cannot be used as a binding value)
+```
+
+Statically they have undetermined type, so `if c then break else x` has the type of
+the other branch — the `break` branch is absorbed. No never type is needed.
+
+8.9b.3 A jump discards the intermediate values computed so far in the current round
+(the bindings earlier in the block). The result of the loop collects only rounds
+that ran to completion.
+
+8.9b.4 Appearing outside a `for` is a runtime diagnostic:
+
+```
+RuntimeError: `break` outside a for
+```
+
+## 8.10 Pipes
+
+8.10.1 `x |> f` is equivalent to `f(x)`.
+
+8.10.2 `x |> f(a, b)` is equivalent to `f(x, a, b)`: `x` becomes the **first**
+argument.
+
+8.10.3 Pipe associates to the left: `x |> f |> g` is equivalent to `g(f(x))`.
+
+8.10.4 A pipe MUST NOT span lines (6.6.1).
+
+## 8.11 Calls
+
+8.11.1 Arguments MUST be evaluated left to right. The evaluation order of the
+callee is **not** specified.
+
+> Why only arguments: an argument may perform I/O
+> (`f(print("a"), print("b"))`), and the order of those two `print`s is
+> observable. The callee is usually just a name, so its evaluation order is not
+> observable; this implementation's bytecode engine evaluates the callee after the
+> arguments to suit a stack machine's calling convention, which is legal because
+> 8.11.1 does not require otherwise.
+
+8.11.2 The callee MUST be a function value (`Fn`, `Builtin`, or something that
+forces to one). Otherwise it is a runtime diagnostic:
+
+```
+RuntimeError: not callable: 42
+```
+
+8.11.3 The number of arguments MUST equal the number of parameters. A mismatch is
+a runtime diagnostic:
+
+```
+RuntimeError: expected 1 arguments, got 0
+```
+
+8.11.4 Calls MUST be tail-call optimised: when a call's result is returned directly
+as the current function's value, the implementation SHOULD reuse the current frame.
+Deep recursion SHOULD NOT fail from stack exhaustion.
+
+8.11.5 The arguments of a built-in function (Chapter 16) MAY be forced before the
+call (see 14.3.2), because built-ins read value contents.
+
+## 8.12 Blocks
+
+8.12.1 The bindings of a block are executed in written order.
+
+8.12.2 The value of a block is the value of the tail expression; with no tail
+expression it is `Nil`.
+
+8.12.3 The names bound inside a block are in scope for the rest of the block,
+including the tail expression.
+
+8.12.4 A block MUST establish a new environment level at evaluation time; an inner
+binding of the same name MAY shadow an outer one.
+
+## 8.13 Error Propagation
+
+8.13.1 When evaluation aborts (⊥), the whole program MUST terminate with a
+non-zero exit status (1.3.2).
+
+8.13.2 An abort MUST NOT be caught by user code. This language has no exceptions
+(0.3).
+
+8.13.3 A join (`*`) does **not** handle `Err` automatically: it only waits (9.3.3),
+and whether an error aborts is decided by `match`.

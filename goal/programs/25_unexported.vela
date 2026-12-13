@@ -1,0 +1,7 @@
+# 25 未导出的顶层定义不得被其他模块引用, 引用被拒是类型诊断 (11.6.3)
+# 规范: 11.6.3
+
+import "./secret_module" as m
+
+main() =
+  print(m.secret())

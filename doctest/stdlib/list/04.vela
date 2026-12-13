@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.reverse([1, 2, 3])))

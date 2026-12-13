@@ -1,0 +1,61 @@
+# 日志聚合：按状态码统计请求数，算每个码的占比，输出一张表。
+#
+# 考的是: 字符串切分、正则、分组聚合、格式化输出。真实日志行长这样:
+#   2024-01-15T10:23:45Z GET /api/users 200 42ms
+
+import std.fs
+import std.os
+import std.string
+import std.regex
+import std.map
+import std.list (sort_by, filter, fold)
+import std.math
+
+# 从一行里抠出 (方法, 路径, 状态码, 耗时)。不匹配给 Nil。
+parse_line(line) =
+  m = match regex.captures("[A-Z]+ (\\S+) (\\d{3}) (\\d+)ms", line)
+    Ok(c) => c
+    Err(_) => []
+  if length(m) < 4 then Nil
+  else (path: m[1], code: m[2], ms: m[3])
+
+to_int(s) =
+  match string.parse_int(s)
+    Ok(v) => v
+    Err(_) => 0
+
+main() =
+  args = os.args()
+  assert(length(args) >= 1, "usage: vela logstat.vela <file>")
+  text = match fs.read_file(args[0])
+    Ok(s) => s
+    Err(m) => assert(false, "read failed: " + m)
+
+  lines = string.split_lines(text)
+  recs = for ln in lines =>
+    p = parse_line(ln)
+    p
+  parsed = filter(recs, fn(r) = r != Nil)
+
+  # 按状态码分组
+  by_code = for r in parsed, acc = {} =>
+    c = r.code
+    map.set(acc, c, map.get(acc, c, 0) + 1)
+
+  total = length(parsed)
+  codes = sort_by(map.keys(by_code), fn(c) = c)
+
+  print(string.pad_end("code", 8, " ") + string.pad_end("count", 8, " ") + "pct")
+  for c in codes =>
+    n = map.get(by_code, c, 0)
+    pct = float_of_int(n) * 100.0 / float_of_int(total)
+    # 拆成中间变量: 跨行拼接时运算符必须在行尾, 分行写反而更清楚
+    col1 = string.pad_end(c, 8, " ")
+    col2 = string.pad_end(Str(n), 8, " ")
+    col3 = Str(math.round(pct * 10.0) / 10.0) + "%"
+    print(col1 + col2 + col3)
+
+  ms_total = fold(parsed, 0, fn(a, r) = a + to_int(r.ms))
+  print("")
+  tail = "ms"
+  print("lines " + Str(length(lines)) + "  matched " + Str(total) + "  avg " + Str(ms_total / total) + tail)

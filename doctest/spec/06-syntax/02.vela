@@ -1,0 +1,2 @@
+# expect-error
+f(x: Int, x: Int) -> Int = x

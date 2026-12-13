@@ -1,0 +1,6 @@
+name = "vela"
+f"hello {name}!"
+f"{1 + 2} items"
+f"{42:08d}"
+f"{3.14159:.2f}"
+f"{{literal}}"

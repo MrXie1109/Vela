@@ -1,0 +1,4 @@
+# expect-error
+match 1
+  _ => "any"
+  0 => "zero"

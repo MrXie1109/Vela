@@ -1,0 +1,5 @@
+import std.list
+import std.string
+list.map([1, 2], fn(x) = x * 2)
+string.trim("  hi  ")
+format("{} + {} = {}", [1, 2, 3])

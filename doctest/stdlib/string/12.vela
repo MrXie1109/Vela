@@ -1,0 +1,3 @@
+import std.string
+
+print(Str(string.char_at("abc", 1)))

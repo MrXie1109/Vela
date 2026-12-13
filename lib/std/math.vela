@@ -1,0 +1,256 @@
+# math: 数值。
+#
+# 内建只占九个: sin / cos / tan / asin / acos / atan / atan2 / hypot / cbrt。
+# 那九个的难点在定义域边界的精度(大弧度规约、±1 附近收敛、象限判断), libm
+# 各平台校过, 自己写只是慢一倍还少一位。其余 26 个仍然是语言自己写的 ——
+# 一个内建名额的价钱是"以后改不动", 只在真的表达不出来时才花。
+#
+# 两个 Int/Float 表示边界的原语 int_of_float / float_of_int 也在 C++ 里,
+# floor / ceil / round / trunc / isqrt 靠它们拼。
+#
+# 舍入方向: round 取「.5 一律远离零」—— round(0.5) == 1, round(-0.5) == -1。
+# 这不是银行家的「五成双」(那样 round(0.5) == 0): 语言别处没有偶数优先的说法,
+# 专为一个边界引入它才是意外。
+#
+# 浮点的非法域一律给 IEEE 的值, 不报错: log(0.0) 是 -Inf, log(-1.0) 是 NaN,
+# 和 1.0 / 0.0、0.0 / 0.0 一个口径。
+
+
+# export 一行是一个声明 (逗号后面换行就截断了), 所以分成四行写。
+export pi, e, abs, min, max, clamp, sign, floor, ceil, round, trunc
+export sqrt, cbrt, pow, isqrt, exp, log, log2, log10
+export sin, cos, tan, asin, acos, atan, atan2, hypot
+export gcd, lcm, factorial, is_nan, is_inf, lerp, deg_to_rad, rad_to_deg
+
+# ---- 常量 ----
+# 写成字面量而不是算出来: 这两个值本身是定义, 由它们推出别的反而不对。
+
+pi() -> Float = 3.141592653589793
+
+e() -> Float = 2.718281828459045
+
+# ---- 整数侧 ----
+# abs / min / max / clamp / sign 对 Float 也成立 —— 只用到 < 和 0 - x,
+# 两种数值的运算符语义一致, 所以不需要按类型分两份。
+
+abs(x: 'T) -> 'T = if x < 0 then 0 - x else x
+
+min(a: 'T, b: 'T) -> 'T = if a < b then a else b
+
+max(a: 'T, b: 'T) -> 'T = if a > b then a else b
+
+clamp(x: 'T, lo: 'T, hi: 'T) -> 'T =
+  if x < lo then lo
+  else if x > hi then hi
+  else x
+
+sign(x: 'T) -> Int =
+  if x < 0 then 0 - 1
+  else if x > 0 then 1
+  else 0
+
+# int_of_float 向零截断, 所以 t <= x < t + 1 (正数) 或 t - 1 < x <= t (负数)。
+# floor 只需要看 x 是不是掉在 float_of_int(t) 下面。
+# ---- 取整: Int 和 Float 各一份 ----
+#
+# Float 那份返回 Float(数学定义: floor(3.7) 是 3.0), Int 那份原样返回 ——
+# 整数没有小数可去。两个都收, 由重载按实参类型挑。
+
+floor(x: Float) -> Float = float_of_int(floor_of(x))
+ceil(x: Float) -> Float = float_of_int(ceil_of(x))
+round(x: Float) -> Float = float_of_int(round_of(x))
+trunc(x: Float) -> Float = float_of_int(int_of_float(x))
+
+floor(x: Int) -> Int = x
+ceil(x: Int) -> Int = x
+round(x: Int) -> Int = x
+trunc(x: Int) -> Int = x
+
+floor_of(x) =
+  t = int_of_float(x)
+  if x < float_of_int(t) then t - 1 else t
+
+ceil_of(x) =
+  t = int_of_float(x)
+  if x > float_of_int(t) then t + 1 else t
+
+round_of(x) =
+  t = int_of_float(x)
+  d = x - float_of_int(t)
+  if d >= 0.5 then t + 1
+  else if d <= 0.0 - 0.5 then t - 1
+  else t
+
+# 整数平方根: 牛顿法在整数上停在不动点, 不用判收敛半径。
+# 从 x = n 起步, 第一轮就掉到 n/2 以下, 之后每轮有效位数翻倍。
+# 负数没有实平方根, 也不在"向下取整"的定义里 —— 那是个调用方的错, 报出来。
+
+isqrt_go(n, x) =
+  y = (x + n / x) / 2
+  if y >= x then x else isqrt_go(n, y)
+
+isqrt(n: Int) -> Int =
+  assert(n >= 0, "isqrt: negative input")
+  if n < 2 then n else isqrt_go(n, n)
+
+# ---- sqrt: 牛顿迭代, 次数写死 ----
+# Vela 没有 break, 也不该靠"收敛了没"来退出: 固定次数最简单也最可预测。
+# 先把入参按 4 的幂压到 [1, 4), 这一段从 1.0 出发六次就到双精度极限,
+# 给 20 次是留余量。
+#
+# sqrt 不借内建: 牛顿迭代在 [1, 4) 这一段六次就到双精度极限, 语言写得出来,
+# 就不占名额 —— 名额留给 sin/atan2 那些自己写要赔精度的。
+
+sqrt_iter(x, g, n) =
+  if n <= 0 then g else sqrt_iter(x, 0.5 * (g + x / g), n - 1)
+
+# 反复除以 4 直到 < 4, 缩放因子同步乘 2。双精度最大 1e308 约等于 4^512,
+# 512 次足够从任何有限的 x 落下来。
+sqrt_shrink(x, s, k) =
+  if k >= 512 then [x, s]
+  else if x < 4.0 then [x, s]
+  else sqrt_shrink(x / 4.0, s * 2.0, k + 1)
+
+sqrt_big(x) =
+  p = sqrt_shrink(x, 1.0, 0)
+  p[1] * sqrt_iter(p[0], 1.0, 20)
+
+# x < 1 时先取倒数: 1/x > 1 交给上面那条, 否则小数的迭代要好几百步。
+sqrt(x: Float) -> Float =
+  if x < 0.0 then 0.0 / 0.0
+  else if x == 0.0 then 0.0
+  else if x >= 1.0 then sqrt_big(x)
+  else 1.0 / sqrt_big(1.0 / x)
+
+# ---- 外部函数 ----
+# 这几条从 builtins.cpp 搬到了 src/ext/math.c, 编成 libvela_ext。
+#
+# 符号名要显式写: libm 的 sin/cos/... 在进程里早就加载了, 用同名符号 dlsym
+# 会拿到那个, 签名完全不同 —— 调下去就崩。所以 C 侧一律叫 vela_<name>。
+#
+# `vela:` 是"可执行文件旁边那个库", 不依赖进程工作目录 —— 从哪儿启动都能找到。
+
+cbrt(x: Float) -> Float = extern "vela:libvela" "vela_cbrt"
+
+sin(x: Float) -> Float = extern "vela:libvela" "vela_sin"
+
+cos(x: Float) -> Float = extern "vela:libvela" "vela_cos"
+
+tan(x: Float) -> Float = extern "vela:libvela" "vela_tan"
+
+asin(x: Float) -> Float = extern "vela:libvela" "vela_asin"
+
+acos(x: Float) -> Float = extern "vela:libvela" "vela_acos"
+
+atan(x: Float) -> Float = extern "vela:libvela" "vela_atan"
+
+atan2(y: Float, x: Float) -> Float = extern "vela:libvela" "vela_atan2"
+
+hypot(a: Float, b: Float) -> Float = extern "vela:libvela" "vela_hypot"
+
+# ---- 指数与对数 ----
+# ln 靠 atanh 级数: ln(r) = 2 * (t + t^3/3 + t^5/5 + ...), t = (r-1)/(r+1)。
+# 先把 x 折进 [0.5, 2), |t| <= 1/3, 40 项就到 1e-38 量级 —— 双精度只需要
+# 1e-16, 留一倍余量。
+
+ln_shift(x, k) =
+  if k >= 1024 || k <= 0 - 1024 then [x, k]
+  else if x > 2.0 then ln_shift(x / 2.0, k + 1)
+  else if x < 0.5 then ln_shift(x * 2.0, k - 1)
+  else [x, k]
+
+ln_series(t, i, term, acc) =
+  if i >= 40 then acc
+  else ln_series(t, i + 1, term * t * t, acc + term / float_of_int(2 * i + 1))
+
+ln(x) =
+  p = ln_shift(x, 0)
+  r = p[0]
+  t = (r - 1.0) / (r + 1.0)
+  2.0 * ln_series(t, 0, t, 0.0) + float_of_int(p[1]) * 0.6931471805599453
+
+# log 的定义域边界补齐 IEEE 的三个值: 正数是 ln, 0 是 -Inf, 负数 NaN。
+log(x: Float) -> Float =
+  if x > 0.0 then ln(x)
+  else if x == 0.0 then 0.0 - 1.0 / 0.0
+  else 0.0 / 0.0
+
+log2(x: Float) -> Float = log(x) / 0.6931471805599453
+
+log10(x: Float) -> Float = log(x) / 2.302585092994046
+
+# exp(y) = 2^n * exp(r), y = n * ln2 + r, |r| <= ln2/2, 泰勒 20 项足够。
+exp_shift(y, n) =
+  if n >= 1024 || n <= 0 - 1024 then [y, n]
+  else if y > 0.34657359027997264 then exp_shift(y - 0.6931471805599453, n + 1)
+  else if y < 0.0 - 0.34657359027997264 then exp_shift(y + 0.6931471805599453, n - 1)
+  else [y, n]
+
+exp_series(r, k, term, acc) =
+  if k >= 20 then acc
+  else exp_series(r, k + 1, term * r / float_of_int(k + 1), acc + term)
+
+pow2_pos(n) = for i in [0..n - 1], acc = 1.0 => acc * 2.0
+
+pow2(n) = if n >= 0 then pow2_pos(n) else 1.0 / pow2_pos(0 - n)
+
+exp(y: Float) -> Float =
+  p = exp_shift(y, 0)
+  exp_series(p[0], 0, 1.0, 0.0) * pow2(p[1])
+
+# 负底数只在整数指数时有实数值: 偶数次为正, 奇数次取负, 其余是 NaN。
+# ---- 幂: 整数指数走快速幂, 别的一律浮点 ----
+#
+# 浮点那份原来是 exp(b * ln a), 于是 pow(2, 10) 给 1023.9999999999966。
+# 整数底数和整数指数完全能精确算, 没有理由让用户看到这种结果。
+pow(a: Int, b: Int) -> Int =
+  if b < 0 then 0
+  else pow_int(a, b, 1)
+
+pow_int(base, e, acc) =
+  if e == 0 then acc
+  else if e % 2 == 0 then pow_int(base * base, e / 2, acc)
+  else pow_int(base * base, e / 2, acc * base)
+
+pow(a: Float, b: Float) -> Float =
+  if b == 0.0 then 1.0
+  else if a == 0.0 then 0.0
+  else if a < 0.0 then
+    n = int_of_float(b)
+    if float_of_int(n) != b then 0.0 / 0.0
+    else if n % 2 == 0 then exp(b * ln(0.0 - a))
+    else 0.0 - exp(b * ln(0.0 - a))
+  else exp(b * ln(a))
+
+# ---- 整数算术 ----
+# 一路用 % 往下滚, 余数的符号无关紧要(取过 abs), 所以正负都能收。
+
+gcd(a: Int, b: Int) -> Int = if b == 0 then abs(a) else gcd(b, a % b)
+
+# 先除后乘: a * b 在 lcm(2^40, 3) 这种地方会溢出成大整数, 除完再乘就回到
+# int64 里 —— 结果本来就在范围内, 只是中间那一步不该膨胀。
+lcm(a: Int, b: Int) -> Int = if a == 0 || b == 0 then 0 else abs(a / gcd(a, b) * b)
+
+# 累乘。溢出自动转大整数, 所以 25! 是精确的, 不用在这里判上界。
+factorial(n: Int) -> Int =
+  assert(n >= 0, "factorial: negative input")
+  for i in [1..n], acc = 1 => acc * i
+
+# ---- 浮点判定 ----
+# 两个都不需要内建: NaN 的定义就是"和自己不相等"; Inf 的定义是"减自己得 NaN"。
+# is_nan 先判是因为 NaN - NaN 还是 NaN, 不先拦掉会把 NaN 也判成 Inf。
+
+is_nan(x: Float) -> Bool = x != x
+
+is_inf(x: Float) -> Bool = if x != x then false else (x - x) != (x - x)
+
+# ---- 插值与角度 ----
+
+lerp(a: 'T, b: 'T, t: 'T) -> 'T = a + (b - a) * t
+
+# 180 / pi = 57.29577951308232, 反过来是 0.017453292519943295。
+# 写成乘法而不是"乘 pi 再除 180": 多一次舍入, 而且 pi() 是函数调用。
+
+deg_to_rad(d: Float) -> Float = d * 0.017453292519943295
+
+rad_to_deg(r: Float) -> Float = r * 57.29577951308232

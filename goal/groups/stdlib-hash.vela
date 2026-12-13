@@ -1,0 +1,129 @@
+# stdlib-hash: sha256 / md5 / crc32 / sha256_file
+#
+# 摘要函数没法"看着像对" —— 只能拿标准向量钉。用的都是公开的、人人都能查到的
+# 那几个:
+#   - 空串和 "abc" 是每个实现的第一个门槛, 一份实现连这两个都过不了就不用往下看
+#   - 56 字节和 80 字节那两条测的是尾块: 数据长度在 55/56 附近时填充会跨块,
+#     只测短串的实现经常在这里错 (长度字段放错端, 或者只处理了一个尾块)
+#   - crc32 的标准向量是 "123456789" -> 0xCBF43926, 反射多项式 0xEDB88320
+#
+# 文件那一条走的是同一份 sha256 实现, 换的只是字节来源: 同一份内容, 文件摘要
+# 必须和字符串摘要一字不差。读不到文件是 Err, 不是空串。
+
+import std.hash
+import std.fs
+
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+is_ok(r) =
+  match r
+    Ok(_) => true
+    Err(_) => false
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+# ================ SHA-256 ================
+
+case_sha256() =
+  want = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  assert(hash.sha256("") == want, "sha256 empty")
+
+  want = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  assert(hash.sha256("abc") == want, "sha256 abc")
+
+  # 56 字节: 填充把 0x80 和长度字段挤到第二个块
+  two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+  want = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+  assert(hash.sha256(two) == want, "sha256 56 bytes")
+
+  # 别处的老向量, 顺手对一下
+  fox = "The quick brown fox jumps over the lazy dog"
+  want = "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+  assert(hash.sha256(fox) == want, "sha256 fox")
+
+  # 小写十六进制, 定长 64
+  assert(length(hash.sha256("abc")) == 64, "64 hex digits")
+  assert(hash.sha256("abc") == hash.sha256("abc"), "deterministic")
+
+  print("  sha256")
+
+# ================ MD5 ================
+
+case_md5() =
+  assert(hash.md5("") == "d41d8cd98f00b204e9800998ecf8427e", "md5 empty")
+  assert(hash.md5("abc") == "900150983cd24fb0d6963f7d28e17f72", "md5 abc")
+
+  want = "f96b697d7cb7938d525a2f31aaf161d0"
+  assert(hash.md5("message digest") == want, "md5 message digest")
+
+  # RFC 1321 的最后一条: 80 位数字, 两次尾块
+  digits = "12345678901234567890123456789012345678901234567890123456789012345678901234567890"
+  assert(hash.md5(digits) == "57edf4a22be3c955ac49da2e2107b67a", "md5 80 digits")
+
+  assert(length(hash.md5("abc")) == 32, "32 hex digits")
+  # 两个算法不串: 同一个输入给出不同摘要 (长度都不一样)
+  assert(hash.md5("abc") != hash.sha256("abc"), "md5 != sha256")
+
+  print("  md5")
+
+# ================ CRC-32 ================
+
+case_crc32() =
+  # 标准向量: CRC-32/ISO-HDLC
+  assert(hash.crc32("123456789") == 3421780262, "crc32 check value")
+  # 0xCBF43926 == 3421780262, 十进制写法再钉一遍
+  assert(Str(hash.crc32("123456789")) == "3421780262", "crc32 as text")
+  # 空输入给 0 (初值和结果各取反一次, 抵消)
+  assert(hash.crc32("") == 0, "crc32 empty")
+  # 大小写敏感, 差一个字符就换一个值
+  assert(hash.crc32("a") != hash.crc32("A"), "crc32 is not case blind")
+  # 32 位无符号: 不会出现负数
+  assert(hash.crc32("x") >= 0, "crc32 is unsigned")
+
+  print("  crc32")
+
+# ================ sha256_file ================
+
+case_file() =
+  dir = fs.temp_dir()
+  path = dir + "/vela_goal_hash_fixture.txt"
+  empty_path = dir + "/vela_goal_hash_empty.txt"
+
+  assert(is_ok(*fs.write_file(path, "abc")), "write fixture")
+
+  got = unwrap(*hash.sha256_file(path))
+  assert(got == hash.sha256("abc"), "file digest == string digest")
+  assert(length(got) == 64, "file digest is 64 hex digits")
+
+  # 空文件也有摘要, 而且就是空串那个
+  assert(is_ok(*fs.write_file(empty_path, "")), "write empty fixture")
+  assert(unwrap(*hash.sha256_file(empty_path)) == hash.sha256(""), "empty file digest")
+
+  # 读不到就是 Err, 不是空串
+  miss = *hash.sha256_file(dir + "/vela_goal_no_such_file.bin")
+  assert(is_err(miss), "missing file -> Err")
+
+  _ = fs.remove_file(path)
+  _ = fs.remove_file(empty_path)
+
+  print("  file")
+
+main() =
+  *case_sha256()
+  *case_md5()
+  *case_crc32()
+  *case_file()
+  print("stdlib-hash ok")
+
+# --- 期望输出 ---
+#   sha256
+#   md5
+#   crc32
+#   file
+# stdlib-hash ok

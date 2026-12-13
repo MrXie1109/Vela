@@ -1,0 +1,24 @@
+# 69 range
+# `1..10` 不带方括号是**惰性区间**: 一个 Range 值, 不建表。
+# `[1..10]` 仍然是一张 List —— 方括号就是要具体的东西。
+
+main() =
+  r = 1..10
+  print(Str(r))
+  print(Str(type(r)))
+  print(Str(length(r)))
+  print(Str(r == 1..10))
+  print(Str(r == 1..9))
+
+  # 方括号还是 List
+  print(Str([1..5]))
+  print(Str(type([1..5])))
+
+  # 区间能直接迭代, 不物化
+  print(Str(for x in 1..4 => x * x))
+  print(Str(for x in 1..1000000, acc = 0 => if x > 3 then acc else acc + x))
+
+  # 空区间
+  print(Str(5..1))
+  print(Str(length(5..1)))
+  print(Str(for x in 5..1 => x))

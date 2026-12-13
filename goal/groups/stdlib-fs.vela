@@ -1,0 +1,200 @@
+# stdlib-fs: fs 的全部 20 个导出, 一个不漏
+#
+# 这一组真的碰磁盘, 所以每个 case 都自己收拾干净: 临时目录固定在
+# build/fsprobe/ 下, 用完删掉, 跑完之后那里什么都不该剩 —— 断言里带一条
+# "它没了", 不是靠人记得。
+#
+# 期望的形状(见 docs/stdlib.md 的 fs 一节):
+#   - 会失败的给 Ok(T) | Err(Str), 所以断言前先 unwrap; 只看成功/失败的地方
+#     用 is_ok, 不去碰 Err 里那条文本长什么样 —— 文本随平台变, 形状不变
+#   - 顺序: 写类内建按提交顺序落地, 写完再读一定看得见, 用例靠这一点串起来
+#   - walk 只列普通文件, 路径相对传入的目录, 字典序
+#   - metadata 的 size 只对文件有意义, 目录给 0; mtime_ms 是 epoch 毫秒
+#
+# 格式照 bigint.vela: 一个 case 一组断言, 末尾打印一个标记, 期望内联在文件尾。
+
+import std.fs
+import std.string
+
+# 临时树根。放在 build/ 下: 那是产物目录, 已经在 .gitignore 里。
+ROOT = "build/fsprobe"
+
+# Err 时把错误文本当值交出去 —— 后面的断言会立刻指出是哪一步,
+# 比悄悄拿一个空串好定位。和 io 组是同一个套路。
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => "ERR:" + e
+
+# 只想问"成没成"的时候用它: 不关心成功值, 也不想在成功分支上编一个值出来。
+is_ok(r) =
+  match r
+    Ok(_) => true
+    Err(_) => false
+
+
+# ---------------- 文件: 写、读、追加、复制、改名、删 ----------------
+
+case_files() =
+  base = ROOT + "/base"
+  file = base + "/a.txt"
+  lines = base + "/lines.txt"
+  copied = base + "/copied.txt"
+  moved = base + "/moved.txt"
+
+  _ = *fs.remove_dir_all(ROOT)
+  _ = *fs.mkdir_all(base)
+
+  # write_file: 整份写, 之前有什么都盖掉
+  _ = *fs.write_file(file, "alpha\nbeta\n")
+  assert(fs.exists(file), "write_file puts the file there")
+  assert(unwrap(*fs.read_file(file)) == "alpha\nbeta\n", "read_file round trip")
+
+  # append_file: 接在后面, 前面的字节不动
+  _ = *fs.append_file(file, "gamma\n")
+  assert(unwrap(*fs.read_file(file)) == "alpha\nbeta\ngamma\n", "append_file appends")
+
+  # read_lines: 行尾去掉, 末尾换行不额外产出一行
+  got = unwrap(*fs.read_lines(file))
+  assert(length(got) == 3, "read_lines counts three")
+  assert(got == ["alpha", "beta", "gamma"], "read_lines strips line ends")
+
+  # write_lines: 每行补一个换行, 写成空串的那行留一个空行
+  _ = *fs.write_lines(lines, ["x", "y", ""])
+  assert(unwrap(*fs.read_file(lines)) == "x\ny\n\n", "write_lines adds a newline")
+  assert(unwrap(*fs.read_lines(lines)) == ["x", "y", ""], "write_lines round trip")
+
+  # list_dir: 只列一层, 按名字典序
+  assert(unwrap(*fs.list_dir(base)) == ["a.txt", "lines.txt"], "list_dir")
+
+  # metadata: 文件
+  m = unwrap(*fs.metadata(lines))
+  assert(m.size == 5, "metadata size is bytes")
+  assert(m.is_file, "metadata says file")
+  assert(m.is_file == true && m.is_dir == false, "a file is not a directory")
+  assert(m.mtime_ms > 1577836800000, "metadata mtime is an epoch in ms")
+
+  # metadata: 目录 —— size 给 0, 目录的"大小"跟文件不是一个量
+  d = unwrap(*fs.metadata(base))
+  assert(d.is_dir == true && d.is_file == false, "metadata says directory")
+  assert(d.size == 0, "metadata size of a directory is 0")
+
+  # 不存在的东西是 Err, 不是"大小为 0 的文件"
+  assert(is_ok(*fs.metadata(base + "/nope.txt")) == false, "metadata on a missing path")
+
+  # copy: 内容一字节不差
+  _ = *fs.copy(file, copied)
+  assert(unwrap(*fs.read_file(copied)) == unwrap(*fs.read_file(file)), "copy keeps content")
+  # 目标已存在时覆盖, 不是追加
+  _ = *fs.copy(lines, copied)
+  assert(unwrap(*fs.read_file(copied)) == "x\ny\n\n", "copy overwrites")
+
+  # rename: 换个名字, 老名字不在了
+  _ = *fs.rename(copied, moved)
+  assert(fs.exists(moved), "rename creates the new name")
+  assert(fs.exists(copied) == false, "rename drops the old name")
+
+  # remove_file
+  _ = *fs.remove_file(moved)
+  assert(fs.exists(moved) == false, "remove_file")
+  assert(is_ok(*fs.remove_file(moved)) == false, "remove_file on a missing path")
+
+  _ = *fs.remove_dir_all(ROOT)
+  assert(fs.exists(ROOT) == false, "case_files cleaned up")
+  print("  fs-files")
+
+
+# ---------------- 目录: 建、遍历、删 ----------------
+
+case_dirs() =
+  x = ROOT + "/x"
+  deep = x + "/y/z"
+  top = ROOT + "/top.txt"
+
+  _ = *fs.remove_dir_all(ROOT)
+  _ = *fs.mkdir(ROOT)
+  assert(fs.exists(ROOT), "mkdir")
+  assert(is_ok(*fs.mkdir(ROOT)) == false, "mkdir on an existing directory is an Err")
+
+  # mkdir 只建一层: 父目录不存在就是 Err, 不替它建
+  assert(string.starts_with(unwrap(*fs.mkdir(x + "/y")), "ERR:"), "mkdir needs the parent")
+
+  # mkdir_all 一路建下去, 而且幂等
+  _ = *fs.mkdir_all(deep)
+  assert(fs.exists(deep), "mkdir_all")
+  assert(is_ok(*fs.mkdir_all(x + "/y")), "mkdir_all on an existing directory")
+
+  # walk: 递归, 相对路径, 只列文件, 字典序
+  _ = *fs.write_file(top, "3")
+  _ = *fs.write_file(x + "/one.txt", "1")
+  _ = *fs.write_file(deep + "/two.txt", "2")
+  walked = unwrap(*fs.walk(ROOT))
+  assert(walked == ["top.txt", "x/one.txt", "x/y/z/two.txt"], "walk")
+  assert(length(walked) == 3, "walk lists files only, not directories")
+  assert(string.starts_with(unwrap(*fs.walk(top)), "ERR:"), "walk needs a directory")
+
+  # remove_dir 只吃空目录
+  _ = *fs.mkdir(ROOT + "/empty")
+  assert(is_ok(*fs.remove_dir(ROOT + "/empty")), "remove_dir")
+  assert(fs.exists(ROOT + "/empty") == false, "remove_dir removed it")
+  assert(is_ok(*fs.remove_dir(deep)) == false, "remove_dir refuses a non-empty directory")
+  assert(fs.exists(deep), "the non-empty directory is still there")
+
+  # remove_dir_all: 整棵树
+  assert(is_ok(*fs.remove_dir_all(ROOT)), "remove_dir_all")
+  assert(fs.exists(ROOT) == false, "remove_dir_all took the whole tree")
+  # 已经不在了也算成功: 回答的是"它还在不在", 不是"我删了几样"
+  assert(is_ok(*fs.remove_dir_all(ROOT)), "remove_dir_all on a missing directory")
+  print("  fs-dirs")
+
+
+# ---------------- 位置: cwd、temp_dir、mkdtemp、canonicalize ----------------
+
+case_roots() =
+  # cwd: 绝对路径, 分隔符统一成 /
+  here = fs.cwd()
+  assert(length(here) > 1, "cwd is not empty")
+  assert(string.contains(here, "/"), "cwd uses /")
+  # 同一件事的两种问法必须给同一个答案
+  assert(unwrap(*fs.canonicalize(".")) == here, "canonicalize('.') equals cwd")
+
+  # temp_dir + mkdtemp
+  tmp = fs.temp_dir()
+  assert(length(tmp) > 0, "temp_dir is not empty")
+  made = unwrap(*fs.mkdtemp("vela-probe-"))
+  assert(fs.exists(made), "mkdtemp creates the directory")
+  assert(string.starts_with(made, tmp), "mkdtemp lives under temp_dir")
+  md = unwrap(*fs.metadata(made))
+  assert(md.is_dir, "mkdtemp result is a directory")
+  assert(is_ok(*fs.remove_dir(made)), "the directory mkdtemp made is empty")
+
+  # 两次不会给同一个名字
+  other = unwrap(*fs.mkdtemp("vela-probe-"))
+  assert(made != other, "mkdtemp names are unique")
+  _ = *fs.remove_dir(other)
+
+  # canonicalize: 相对变绝对, 去掉 . 和 ..
+  _ = *fs.remove_dir_all(ROOT)
+  _ = *fs.mkdir_all(ROOT + "/deep/er")
+  c1 = unwrap(*fs.canonicalize(ROOT + "/./deep/er"))
+  c2 = unwrap(*fs.canonicalize(ROOT + "/deep/er/../er"))
+  assert(c1 == c2, "canonicalize folds . and ..")
+  assert(string.ends_with(c1, "/build/fsprobe/deep/er"), "canonicalize is absolute")
+  assert(is_ok(*fs.canonicalize(ROOT + "/nope")) == false, "canonicalize needs the path")
+
+  _ = *fs.remove_dir_all(ROOT)
+  assert(fs.exists(ROOT) == false, "case_roots cleaned up")
+  print("  fs-roots")
+
+
+main() =
+  *case_files()
+  *case_dirs()
+  *case_roots()
+  print("stdlib-fs ok")
+
+# --- 期望输出 ---
+#   fs-files
+#   fs-dirs
+#   fs-roots
+# stdlib-fs ok

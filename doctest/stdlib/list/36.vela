@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.nth([1, 2], 5, 0)))

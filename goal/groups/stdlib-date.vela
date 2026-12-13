@@ -1,0 +1,199 @@
+# stdlib-date: date 的十三个导出 (doc/stdlib.md 的 date 一节)
+#
+# 全部用固定时间戳, 所以结果是确定的 —— 和机器、时区、当前时刻都无关。
+# 这一组守的边界:
+#   - epoch 本身: 1970-01-01T00:00:00.000Z 是周四, yday 是 1
+#   - 1970 以前的负时间戳: 这里才分得清向下取整和向零截断 (差一天)
+#   - 解析不给错值兜底: 13 月不是"明年的 1 月", 2 月 30 日也不归一化
+#   - 闰年规则: 100 年一跳、400 年又一跳
+#
+# weekday 以 0 = 周日 起算, yday 从 1 开始 —— 这两条是 Date 的约定, 钉在这里。
+
+import std.date
+import std.time
+
+show(d) = date.format(d, "YYYY-MM-DDTHH:mm:ss.SSSZ")
+
+peek(r) =
+  match r
+    Ok(d) => "ok:" + show(d)
+    Err(e) => "err:" + e
+
+# ---------------- epoch ----------------
+
+case_epoch() =
+  d = date.from_unix_ms(0)
+  assert(type(d) == Record, "a Date is a Record")
+  assert(d.year == 1970, "epoch year")
+  assert(d.month == 1, "epoch month")
+  assert(d.day == 1, "epoch day")
+  assert(d.hour == 0, "epoch hour")
+  assert(d.minute == 0, "epoch minute")
+  assert(d.second == 0, "epoch second")
+  assert(d.ms == 0, "epoch ms")
+  assert(d.weekday == 4, "1970-01-01 was a Thursday")
+  assert(d.yday == 1, "first day of the year")
+  assert(date.to_unix_ms(d) == 0, "roundtrip")
+  assert(date.iso(d) == "1970-01-01T00:00:00.000Z", "iso")
+  assert(date.weekday_name(d) == "Thursday", "weekday name")
+  assert(date.month_name(d) == "January", "month name")
+  print("  date-01")
+
+# ---------------- 固定时间戳 ----------------
+
+case_fixed() =
+  d = date.from_unix_ms(1700000000000)
+  assert(d.year == 2023, "year")
+  assert(d.month == 11, "month")
+  assert(d.day == 14, "day")
+  assert(d.hour == 22, "hour")
+  assert(d.minute == 13, "minute")
+  assert(d.second == 20, "second")
+  assert(d.ms == 0, "ms")
+  assert(d.weekday == 2, "2023-11-14 was a Tuesday")
+  assert(d.yday == 318, "the 318th day of 2023")
+  assert(show(d) == "2023-11-14T22:13:20.000Z", "iso")
+  assert(date.to_unix_ms(d) == 1700000000000, "roundtrip")
+  # 毫秒单独落在 ms 上, 不四舍五入进秒
+  c = date.from_unix_ms(1700000000123)
+  assert(c.second == 20, "seconds unchanged by ms")
+  assert(c.ms == 123, "ms kept")
+  print("  date-02")
+
+# ---------------- 1970 以前 ----------------
+
+# 负时间戳是向下取整和向零截断分家的地方: -1 / 86400000 用截断除法是 0,
+# 那 -1ms 就会被算成 1970-01-01 —— 差一整天的方向。用 floor 才是 1969-12-31。
+case_negative() =
+  b = date.from_unix_ms(-1)
+  assert(b.year == 1969, "year before epoch")
+  assert(b.month == 12, "month before epoch")
+  assert(b.day == 31, "day before epoch")
+  assert(b.hour == 23, "hour before epoch")
+  assert(b.minute == 59, "minute before epoch")
+  assert(b.second == 59, "second before epoch")
+  assert(b.ms == 999, "ms before epoch")
+  assert(show(b) == "1969-12-31T23:59:59.999Z", "iso before epoch")
+  assert(date.to_unix_ms(b) == -1, "roundtrip before epoch")
+  # 再往前二十年 (1950 是平年, 五亿多秒的负数)
+  old = date.from_unix_ms(-631152000000)
+  assert(show(old) == "1950-01-01T00:00:00.000Z", "1950")
+  assert(date.to_unix_ms(old) == -631152000000, "roundtrip 1950")
+  print("  date-03")
+
+# ---------------- 加减 ----------------
+
+case_arith() =
+  e = date.from_unix_ms(0)
+  assert(date.add_ms(e, 86400000).day == 2, "add one day in ms")
+  assert(date.add_days(e, 1).day == 2, "add one day")
+  back = date.add_days(e, -1)
+  assert(back.year == 1969, "one day back is 1969")
+  assert(back.month == 12, "one day back is December")
+  assert(back.day == 31, "one day back is the 31st")
+  assert(date.diff_ms(date.from_unix_ms(1000), e) == 1000, "diff")
+  assert(date.diff_ms(e, date.from_unix_ms(1000)) == -1000, "negative diff")
+  assert(date.diff_ms(date.from_unix_ms(1700000000000), e) == 1700000000000, "big diff")
+  # 跨闰日: 2024-02-28 + 1 天是 02-29, + 2 天才进三月
+  leap = date.from_unix_ms(1709078400000)
+  assert(show(leap) == "2024-02-28T00:00:00.000Z", "2024-02-28")
+  assert(date.add_days(leap, 1).day == 29, "leap day exists")
+  assert(date.add_days(leap, 1).month == 2, "still February")
+  assert(date.add_days(leap, 2).month == 3, "past the leap day")
+  assert(date.add_days(leap, 2).day == 1, "first of March")
+  print("  date-04")
+
+# ---------------- 日历规则 ----------------
+
+case_calendar() =
+  assert(date.is_leap(2024), "2024 is a leap year")
+  assert(date.is_leap(2023) == false, "2023 is not")
+  assert(date.is_leap(1900) == false, "1900 is not: 100 的倍数但不是 400 的倍数")
+  assert(date.is_leap(2000), "2000 is: 400 的倍数")
+  assert(date.days_in_month(2024, 2) == 29, "Feb 2024")
+  assert(date.days_in_month(2023, 2) == 28, "Feb 2023")
+  assert(date.days_in_month(1900, 2) == 28, "Feb 1900")
+  assert(date.days_in_month(2000, 2) == 29, "Feb 2000")
+  assert(date.days_in_month(2024, 1) == 31, "Jan")
+  assert(date.days_in_month(2024, 4) == 30, "Apr")
+  assert(date.days_in_month(2024, 12) == 31, "Dec")
+  print("  date-05")
+
+# ---------------- 解析 ----------------
+
+case_parse() =
+  # 解析和格式化共用一套占位符: 解析出来的 Date 再格式化回去, 串要一模一样。
+  # 没在格式串里出现的字段补零 (月日除外, 它们补 1)。
+  assert(peek(date.parse("2024-01-15", "YYYY-MM-DD")) == "ok:2024-01-15T00:00:00.000Z",
+    "date only, the rest is zero")
+  w = peek(date.parse("2024-01-15T13:05:09.007Z", "YYYY-MM-DDTHH:mm:ss.SSSZ"))
+  assert(w == "ok:2024-01-15T13:05:09.007Z", "the whole format")
+  # 字段顺序由格式串决定, 不是由位置决定
+  s = peek(date.parse("15/01/2024", "DD/MM/YYYY"))
+  assert(s == "ok:2024-01-15T00:00:00.000Z", "reordered fields")
+  # 解析出来的和直接换算出来的必须是同一个时刻
+  r = date.parse("2024-01-15", "YYYY-MM-DD")
+  match r
+    Ok(v) => assert(date.to_unix_ms(v) == 1705276800000, "parse roundtrip")
+    Err(_) => assert(false, "parse should have succeeded")
+  print("  date-06")
+
+# 不合法的不归一化: 13 月不是"明年的 1 月", 2 月 30 日也不会变成 3 月 1 日。
+# 打错的日期最该被拦住, 悄悄修好等于把错藏起来。
+case_parse_bad() =
+  assert(peek(date.parse("2024-13-01", "YYYY-MM-DD")) == "err:month out of range: 13",
+    "13th month")
+  assert(peek(date.parse("2024-01-32", "YYYY-MM-DD")) == "err:day out of range: 32",
+    "32nd day")
+  assert(peek(date.parse("2023-02-29", "YYYY-MM-DD")) == "err:day out of range: 29",
+    "Feb 29 in a common year")
+  late = peek(date.parse("2024-01-15T25:00:00.000Z", "YYYY-MM-DDTHH:mm:ss.SSSZ"))
+  assert(late == "err:hour out of range: 25", "25 o'clock")
+  # 分隔符对不上要说清在第几个字符上
+  assert(peek(date.parse("2024/01/15", "YYYY-MM-DD")) == "err:expected - at 4",
+    "separator mismatch")
+  # 尾巴上多出来的字符不能被忽略
+  assert(peek(date.parse("2024-01-15x", "YYYY-MM-DD")) == "err:trailing input: x",
+    "trailing garbage")
+  # 长度不够
+  short = peek(date.parse("2024-01", "YYYY-MM-DD"))
+  assert(short == "err:unexpected end of input at 7", "short input")
+  print("  date-07")
+
+# ---------------- now ----------------
+
+case_now() =
+  d = date.now()
+  assert(type(d) == Record, "now gives a Date")
+  # 不钉具体时刻: 只要求它和系统钟差得不多, 而且年份合理
+  clock = time.now_ms()
+  drift = clock - date.to_unix_ms(d)
+  assert(drift >= 0, "now is not in the future")
+  assert(drift < 5000, "now is within five seconds of the clock")
+  assert(d.year >= 2020, "a sane year")
+  # now() 拿到的就是同一份换算: 自己再算一遍要一致
+  assert(date.to_unix_ms(d) == date.to_unix_ms(date.from_unix_ms(date.to_unix_ms(d))),
+    "now roundtrips")
+  print("  date-08")
+
+main() =
+  *case_epoch()
+  *case_fixed()
+  *case_negative()
+  *case_arith()
+  *case_calendar()
+  *case_parse()
+  *case_parse_bad()
+  *case_now()
+  print("date ok")
+
+# --- 期望输出 ---
+#   date-01
+#   date-02
+#   date-03
+#   date-04
+#   date-05
+#   date-06
+#   date-07
+#   date-08
+# date ok

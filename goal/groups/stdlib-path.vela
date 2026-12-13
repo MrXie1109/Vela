@@ -1,0 +1,119 @@
+# stdlib-path: path 的全部 10 个导出, 纯字符串, 没有副作用
+#
+# 这一组不建文件也不读文件: path 回答的是"这条字符串怎么拼、怎么拆",
+# 不是"这个路径存不存在"。所以断言全是等式, 跑多少遍结果都一样,
+# 也不需要清理任何东西。
+#
+# 两条约定要一起过一遍:
+#   - `/` 和 `\` 都算分隔符 —— `a\b/c` 是两段, 不是一段
+#   - 输出统一成 `/` —— 反斜杠只出现在输入里
+#
+# 格式照 bigint.vela: 一个 case 一组断言, 末尾打印一个标记, 期望内联在文件尾。
+
+import std.os
+import std.path
+
+
+# ---------------- 拼 ----------------
+
+case_join() =
+  assert(path.join("a", "b.txt") == "a/b.txt", "join")
+  # 两边的多余分隔符都不会在接缝处堆成 //
+  assert(path.join("a/", "b") == "a/b", "join drops the trailing separator")
+  assert(path.join("a//", "b//c") == "a/b/c", "join drops separator runs")
+  # 右边是绝对路径时它说了算 —— 和 os.path.join 一样
+  assert(path.join("a", "/b") == "/b", "absolute right side wins")
+  assert(path.join("a", "") == "a", "empty right side")
+  assert(path.join("", "b") == "b", "empty left side")
+  assert(path.join("", "") == ".", "both empty is the current directory")
+  # 盘符路径拼完还是盘符路径
+  assert(path.join("C:/x", "y") == "C:/x/y", "drive root")
+  assert(path.join("C:\\x", "y") == "C:/x/y", "drive root written with backslashes")
+  # 反斜杠在左边肚子里: 出来一律是 /
+  assert(path.join("a\\b", "c\\d.txt") == "a/b/c/d.txt", "backslashes become /")
+  # 拼路径只拼, 不化简: "a/.." 是调用方自己写的, join 不替它决定
+  assert(path.join("a", "..") == "a/..", "join does not fold ..")
+  print("  path-join")
+
+
+# ---------------- 拆 ----------------
+
+case_parts() =
+  assert(path.split_parts("a/b/c") == ["a", "b", "c"], "split_parts")
+  assert(path.split_parts("a\\b/c") == ["a", "b", "c"], "both separators")
+  assert(path.split_parts("/a//b/") == ["a", "b"], "leading, doubled, trailing")
+  assert(path.split_parts("") == [], "an empty path has no parts")
+  assert(path.split_parts("/") == [], "the root has no parts")
+
+  assert(path.basename("a/b.txt") == "b.txt", "basename")
+  assert(path.basename("a\\b\\c.txt") == "c.txt", "basename with backslashes")
+  assert(path.basename("/a/b/") == "b", "trailing separator is not a segment")
+  assert(path.basename("/") == "", "the root has no basename")
+
+  assert(path.dirname("a/b.txt") == "a", "dirname")
+  assert(path.dirname("b.txt") == ".", "dirname of a bare name")
+  assert(path.dirname("/a/b") == "/a", "dirname of an absolute path")
+  assert(path.dirname("/b.txt") == "/", "dirname down to the root")
+  assert(path.dirname("C:/x/y") == "C:/x", "dirname with a drive")
+  # parent 就是 dirname 的别名, 两个名字都得能用
+  assert(path.parent("a/b.txt") == "a", "parent is dirname")
+  assert(path.parent("/b.txt") == "/", "parent down to the root")
+  print("  path-parts")
+
+
+# ---------------- 化简与绝对性 ----------------
+
+case_norm() =
+  assert(path.normalize("a/./b/../c") == "a/c", "normalize")
+  assert(path.normalize("./a/./b/") == "a/b", "normalize head and tail")
+  assert(path.normalize("a//b///c") == "a/b/c", "normalize separator runs")
+  assert(path.normalize("a/..") == ".", "everything cancels out")
+  assert(path.normalize("") == ".", "an empty path is the current directory")
+  # 相对路径的 .. 到不了上面, 只能留着 —— 抹掉就改了意思
+  assert(path.normalize("..\\..\\a") == "../../a", "relative .. stays")
+  assert(path.normalize("/a/../..") == "/", "absolute .. stops at the root")
+  assert(path.normalize("C:/x/../y") == "C:/y", "drive root")
+  assert(path.normalize("\\\\srv\\share\\..\\x") == "//srv/x", "UNC root survives")
+
+  assert(path.is_abs("/x"), "posix absolute")
+  assert(path.is_abs("\\x"), "windows absolute")
+  assert(path.is_abs("C:/x"), "drive absolute")
+  assert(path.is_abs("x") == false, "bare name is relative")
+  assert(path.is_abs("./x") == false, "dot is relative")
+  assert(path.is_abs("") == false, "an empty path is relative")
+  print("  path-norm")
+
+
+# ---------------- 扩展名 ----------------
+
+case_ext() =
+  assert(path.extension("a/b.txt") == ".txt", "extension")
+  assert(path.extension("a/b.tar.gz") == ".gz", "the last dot wins")
+  assert(path.extension("a/b") == "", "no dot, no extension")
+  assert(path.extension(".bashrc") == "", "a leading dot is not an extension")
+  assert(path.stem("a/b.txt") == "b", "stem")
+  assert(path.stem("a/b.tar.gz") == "b.tar", "stem keeps the other dots")
+  assert(path.stem(".bashrc") == ".bashrc", "a hidden name has no stem")
+
+  assert(path.set_extension("a.txt", ".md") == "a.md", "set_extension")
+  assert(path.set_extension("a.txt", "md") == "a.md", "a missing dot is added")
+  assert(path.set_extension("a/b.txt", ".md") == "a/b.md", "the directory is kept")
+  assert(path.set_extension("/a.txt", ".md") == "/a.md", "the root is kept")
+  assert(path.set_extension("C:\\a\\b.txt", ".md") == "C:/a/b.md", "drive is kept")
+  assert(path.set_extension("a.txt", "") == "a", "set_extension to nothing")
+  print("  path-ext")
+
+
+main() =
+  *case_join()
+  *case_parts()
+  *case_norm()
+  *case_ext()
+  print("stdlib-path ok")
+
+# --- 期望输出 ---
+#   path-join
+#   path-parts
+#   path-norm
+#   path-ext
+# stdlib-path ok

@@ -1,0 +1,8 @@
+# 57 generic_ret_bad
+# 返回位置同样按类型实参比: 声明 Result(Str) 却返回 Ok(Int)。
+
+type Result(T) = Ok(T) | Err(Str)
+
+wrap(x: Int) -> Result(Str) = Ok(x)
+
+main() = print(wrap(3))

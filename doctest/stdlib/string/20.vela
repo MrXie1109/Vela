@@ -1,0 +1,3 @@
+import std.string
+
+print(Str(string.ends_with("abc", "bc")))

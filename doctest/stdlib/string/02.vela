@@ -1,0 +1,3 @@
+import std.string
+
+print(Str(string.split_lines("a\nb\n")))

@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.filter([1, 2, 3, 4], fn(x) = x % 2 == 0)))

@@ -1,0 +1,3 @@
+import std.math
+
+print(Str(math.rad_to_deg(3.141592653589793)))

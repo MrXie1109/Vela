@@ -1,0 +1,6 @@
+type A = Dup(Int)
+type B = Dup(Str)
+g(a: A) -> A = a
+h(b: B) -> B = b
+g(Dup(1))
+h(Dup("x"))

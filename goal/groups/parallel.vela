@@ -1,0 +1,238 @@
+# parallel: 并行的形态、调度决策、缓存与回收、栈与池
+#
+# 八块放在一起, 因为它们测的是同一件事的两面 —— 值怎么被并发算出来, 以及
+# 算出来之后运行时靠什么保证答案不出错:
+#   - 并行不是语法: 独立的绑定天然重叠, 要不要等由值被用到的地方决定
+#   - for 在大集合上分片, 顺序语义不变; 小集合靠启动期的开销分析决定分不分
+#   - --explain 把调度决策打出来: 分了几片、哪些留在串行
+#   - 编译缓存不许改语义: 池里的段、AST 树、模块 export 都要能还原
+#   - 循环引用的闭包能被回收, 存活对象数回到基线附近
+#   - 块首和 * 汇合之后的 match, 尾位置也要清干净操作数栈
+#   - 池化分配器在复用压力下不能发出别人那一轮的值
+#
+# 规范: 8.11.3、9.6.2、12.1、12.4、12.5、12.6.2、12.7、12.8、13.1、13.6.1、13.6.2
+
+import std.time
+import std.list (map, sort_by)
+import "../programs/util" as u
+import "../programs/cache_deps_a" as deps
+
+# ================ 05 parallel: 没有任何并行语法 ================
+
+# 05: 不等, 就是并行。两条独立的绑定各自发射, 谁先完成谁先算完;
+# 只有值被用到的地方才形成汇合点。
+slow_square(x: Int) -> Int =
+  time.sleep_ms(200)
+  x * x
+
+case_implicit_par() =
+  t0 = *time.now_ms()
+  a = slow_square(3)
+  b = slow_square(4)
+  c = *a + b
+  t1 = *time.now_ms()
+  assert(c == 25, "value")
+  assert(t1 - t0 < 380, "two 200ms calls must overlap")
+
+  print("  par-05")
+
+# ================ 11 parallel-for: 集合并行, 顺序语义不变 ================
+
+# 11: for 在大集合上分片。64 个元素每轮 50ms, 串行是 3200ms, 分片之后
+# 结果仍按原顺序排列 —— 分片只影响谁去算, 不影响算出来的序列。
+heavy(x: Int) -> Int =
+  time.sleep_ms(50)
+  x * 2
+
+case_parallel_for() =
+  xs = [1..64]
+  t0 = *time.now_ms()
+  ys = for x in xs => heavy(x)
+  n = *length(ys)
+  t1 = *time.now_ms()
+  assert(n == 64, "count")
+  assert(ys[0] == 2, "first")
+  assert(ys[63] == 128, "last")
+  # 阈值是"明显快于串行"。串行 3200ms；8 核实测 640~1030ms。
+  # 卡 900 会让有背景负载的机器偶发失败，而它要证明的只是"重叠发生了"。
+  assert(t1 - t0 < 1600, "64 x 50ms serial is 3200ms, must overlap")
+
+  print("  par-11")
+
+# ================ 15 par: 隐式并行, 小集合也分片 ================
+
+# 15: 启动时分析出 slow 是慢函数, 所以只有 4 个元素也照样分片。
+# 判据不是"集合多大", 而是"每一轮要花多久"。
+slow(x: Int) -> Int =
+  time.sleep_ms(100)
+  x * 2
+
+case_cost_shard() =
+  xs = [1..4]
+  t0 = *time.now_ms()
+  ys = *for x in xs => slow(x)
+  t1 = *time.now_ms()
+  assert(length(ys) == 4, "count")
+  assert(ys == [2, 4, 6, 8], "order")
+  assert(t1 - t0 < 300, "4 x 100ms serial is 400ms, cost analysis must shard")
+
+  print("  par-15")
+
+# ================ 16 explain: 调度决策看得见 ================
+
+# 16: 这个 case 的写法本身就是 --explain 的观测对象 —— 一个 8 元素的
+# for 会分片, 一个 2 元素的 for 留在串行。字段的检查在
+# tools/check_explain_fields.py 里做, 这里只保证程序本身跑通。
+tick(x: Int) -> Int =
+  time.sleep_ms(20)
+  x
+
+case_explain() =
+  xs = [1..8]
+  ys = *for x in xs => tick(x)
+  assert(length(ys) == 8, "count")
+  small = for y in [1, 2] => y
+  assert(length(small) == 2, "small stays serial")
+
+  print("  par-16")
+
+# ================ 17 gc: 循环引用回收 ================
+
+# 17: 一万个闭包跑完, 存活对象数要回到基线附近。每轮的 f 捕获当轮的 n,
+# 出了 make_closure 就该被收掉, 攒不下来。
+make_closure(n: Int) -> Int =
+  f = fn(x) = x + n
+  f(1)
+
+case_gc() =
+  total = for i in [1..10000], acc = 0 =>
+    acc + make_closure(i)
+  assert(total == 50015000, "sum")
+
+  print("  par-17")
+
+# ================ 18 cache: 编译缓存不许改语义 ================
+
+# 18: 这个 case 专门去摸缓存要还原的三样东西:
+#   池里的段     —— for 分片、record 字段区间的下标
+#   AST 树       —— 闭包回调走树遍历 (list.map / sort_by)
+#   模块 export  —— ../programs/util 是另一份独立缓存条目,
+#                   ../programs/cache_deps_a 再往下拖一层依赖
+# 冷跑 (miss) 和热跑 (hit) 的输出必须逐字节一样, 所以这里只断言语义,
+# 不依赖缓存状态。
+classify(n: Int) -> Str =
+  match n
+    0 => "zero"
+    _ => if n < 0 then "neg" else "pos"
+
+case_cache() =
+  assert(u.double(21) == 42, "module")
+  assert(u.named("v") == "name:v", "module export")
+  assert(deps.doubled(21) == 42, "module dependency chain")
+
+  nums = [3, 1, -2, 0, 5]
+  squares = nums |> map(fn(x) = x * x)
+  assert(squares == [9, 1, 4, 0, 25], "callback closure")
+
+  ordered = sort_by(squares, fn(a) = 0 - a)
+  assert(ordered == [25, 9, 4, 1, 0], "sort_by")
+
+  tags = for n in nums => classify(n)
+  assert(tags == ["pos", "pos", "neg", "zero", "pos"], "match + for")
+
+  print("  par-18")
+
+# ================ 20 stack: 尾位置也要收干净操作数栈 ================
+
+# 20: match 的 scrutinee 会先落到栈上。分支体是尾位置, 直接 RET 走人,
+# 所以清栈的责任落在帧上 —— 帧记进入时的栈基线, RET 回到那里。
+# 两个形状都要走通: 块首的 match, 和 * 汇合之后的 match。
+type Shape = Circle(Float) | Empty
+
+area(s: Shape) -> Float =
+  match s
+    Circle(r) => r * r
+    Empty => 0.0
+
+case_stack() =
+  match 1
+    _ => print("first-stmt match")
+  n = *2
+  match n
+    _ => print("after-join match")
+  print(Str(area(Circle(3.0))))
+
+  print("  par-20")
+
+# ================ 46 pool: 池化分配器的生命周期压力 ================
+
+# 46: 池化最容易出的错是「释放了还在用的」和「重复释放」—— 这两种在普通
+# 用例里不一定暴露, 因为它们要等复用发生才看得见。这里专门制造复用:
+#
+# 1) 循环里创建闭包, 捕获当轮的循环变量, 出了循环再逐个调用 —— 环境节点在
+#    循环里分配, 在循环外还活着, 中途必然被池复用一轮又一轮
+# 2) 嵌套 for: 内外两层的环境节点同时活着
+# 3) 深递归: 每层一个参数节点, 栈式分配/释放
+# 4) 大量短命算术值: 让 Value 的块反复被复用
+#
+# 判据是**值全对**, 不是"跑完不崩": 复用出错最典型的表现是读到别人那一轮的值。
+cap_closure(x: Int) -> Int -> Int =
+  fn(y) = x * 1000 + y
+
+deep(n: Int) -> Int =
+  if n <= 0 then 0
+  else 1 + deep(n - 1)
+
+case_pool() =
+  # 1) 闭包捕获: 100 轮, 每轮一个捕获当时 x 的闭包
+  fs = for x in [1..100] => fn(y) = x * 1000 + y
+  assert(length(fs) == 100, "100 closures")
+  ok1 = for i in [0..99], acc = true =>
+    if fs[i](7) == (i + 1) * 1000 + 7 then acc else false
+  assert(ok1, "closure capture survives pooling")
+
+  # 2) 嵌套 for, 内层结果被外层收集
+  grid = for a in [1..40] => for b in [1..40] => a * 100 + b
+  assert(length(grid) == 40, "outer")
+  ok2 = for i in [0..39], acc = true =>
+    if length(grid[i]) == 40 && grid[i][39] == (i + 1) * 100 + 40 then acc else false
+  assert(ok2, "nested for values")
+
+  # 3) 深递归: 每层一个参数节点
+  assert(deep(20000) == 20000, "deep recursion")
+
+  # 4) 短命算术值: 400000 次, 让 Value 的块反复复用
+  s = for i in [1..400000], acc = 0 => (acc + i * 7 - i / 3) % 1000003
+  assert(s >= 0, "churn")
+
+  # 5) 结构值也走同一套: 大量 list/record 分配
+  recs = for i in [1..20000] => ( id: i, name: "n" + Str(i % 97) )
+  assert(length(recs) == 20000, "records")
+  assert(recs[19999].id == 20000, "record value")
+
+  print("  par-46")
+
+main() =
+  *case_implicit_par()
+  *case_parallel_for()
+  *case_cost_shard()
+  *case_explain()
+  *case_gc()
+  *case_cache()
+  *case_stack()
+  *case_pool()
+  print("parallel ok")
+
+# --- 期望输出 ---
+#   par-05
+#   par-11
+#   par-15
+#   par-16
+#   par-17
+#   par-18
+# first-stmt match
+# after-join match
+# 9.0
+#   par-20
+#   par-46
+# parallel ok

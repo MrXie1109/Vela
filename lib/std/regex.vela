@@ -1,0 +1,533 @@
+# regex: RE2 子集的解析 + 回溯匹配, 全用语言自己写。
+#
+# 契约 (docs/stdlib.md 的 regex 一节):
+#   is_match(p, s)        -> Ok(Bool) | Err(Str)     能不能找到匹配
+#   find(p, s)            -> Ok(Str)  | Err(Str)     第一处匹配, 没有给 ""
+#   find_all(p, s)        -> Ok([Str]) | Err(Str)    所有不重叠的匹配
+#   captures(p, s)        -> Ok([Str]) | Err(Str)    下标 0 是全文
+#   capture_all(p, s)     -> Ok([[Str]]) | Err(Str)
+#   replace(p, s, to)     -> Ok(Str) | Err(Str)      to 里 $1..$9 引用分组
+#   replace_all(p, s, to) -> Ok(Str) | Err(Str)
+#   split(p, s)           -> Ok([Str]) | Err(Str)
+#
+# 语法: 字面量, ".", "*" "+" "?" (三个都可加 "?" 变非贪婪), "[...]"
+# (含 "[^...]" 和 "[a-z]"), "(...)" 捕获分组, "(?:...)" 非捕获分组, "|",
+# "^" "$", "\d" "\w" "\s" 及其大写形式, "{n}" "{n,}" "{n,m}", 以及 "\." "\*"
+# 这类转义。'.' 不匹配 "\n"; "^" "$" 钉的是整个输入的两端。
+# 不实现: 反向引用 "\1"、前后瞻、命名分组、Unicode 属性。前两类在解析阶段
+# 直接报错 —— 让 "\1" 悄悄变成字面量 "1" 才是更坏的结果。
+#
+# 三层:
+#   1. 解析: pattern -> Re。递归下降, 每一步返回 (ok, 值, 下一个位置, 分组数)。
+#      分组按左括号出现的顺序编号, 所以计数器跟着返回值往下传。
+#   2. 匹配: 回溯 + 续延。Vela 一个函数只交回一个值, 于是 "所有候选" 用 List
+#      表示: 每一步交回 [状态...], 表里的顺序就是回溯的优先顺序。贪婪把 "少
+#      匹配一次" 的候选排在后面, 非贪婪排在前面 —— 同一套代码两种次序。
+#   3. 上层: 八个入口, 全部把失败包成 Err。
+#
+# 一处和文档例子对不上的地方: docs/stdlib.md 里 replace_all("\\d+", "a1b22", "#")
+# 写的期望值是 "a#b22", 和 replace 一模一样。按 "替换全部" 的语义应当是 "a##",
+# 这里按语义来 —— 两处都换掉。
+#
+# 步数上限: 回溯对 (a+)+$ 这类模式是指数的, 所以每进一个节点扣一格 fuel, 扣完
+# 交回空结果, 上层报 Err("regex: too many steps")。上限 10 万步。
+
+# 一个类型声明只能写一行, 而风格检查卡在 100 列, 所以字段统一收成单个 Any:
+# 分多个字段这一行就放不下。参数按下面的约定打包:
+#   Lit(文本) / Dot / Cls((区间表, 是否取反)) / Seq(节点表) / Alt((左, 右))
+#   Rep((节点, 种类, 是否贪婪))  种类: 0 = "*", 1 = "+", 2 = "?"
+#   Grp((内层, 分组号)) / Bol / Eol
+type Re = Lit(Any) | Dot | Cls(Any) | Seq(Any) | Alt(Any) | Rep(Any) | Grp(Any) | Bol | Eol
+
+type Result(T) = Ok(T) | Err(Str)
+
+export is_match, find, find_all, captures, capture_all, replace, replace_all,
+export split
+
+step_limit = 100000
+
+# ---------- 字符与子串 ----------
+
+ch_digit(c) = char_code(c) >= 48 && char_code(c) <= 57
+ch_num(c) = char_code(c) - 48
+
+# 按码点切 [a, b)。b <= a 时给空串, 所以调用处不用额外判边界。
+sub(s, a, b) = for k in [a..b - 1], acc = "" => acc + s[k]
+
+# s 的 off 处是不是 t。先判 k 再看下标, 越界读就不会发生。
+lit_at(s, t, off, k) =
+  if k >= length(t) then true
+  else if off + k >= length(s) then false
+  else if s[off + k] != t[k] then false
+  else lit_at(s, t, off, k + 1)
+
+esc_code(c) =
+  if c == "n" then 10
+  else if c == "t" then 9
+  else if c == "r" then 13
+  else if c == "f" then 12
+  else if c == "v" then 11
+  else if c == "0" then 0
+  else char_code(c)
+
+# ---------- 字符类的区间表 ----------
+# 类里的 \d \w \s 用正向区间, \D \W \S 用补集区间 —— 补集在码点空间上直接写出
+# 来, 比给每个元素挂一个取反标记省事, 也省掉 "多个取反项怎么或" 的问题。
+
+digit_ranges = [(48, 57)]
+word_ranges = [(48, 57), (65, 90), (95, 95), (97, 122)]
+space_ranges = [(9, 13), (32, 32)]
+not_digit_ranges = [(0, 47), (58, 1114111)]
+not_word_ranges = [(0, 47), (58, 64), (91, 94), (96, 96), (123, 1114111)]
+not_space_ranges = [(0, 8), (14, 31), (33, 1114111)]
+
+cls_in(ranges, code, i) =
+  if i >= length(ranges) then false
+  else if code >= ranges[i][0] && code <= ranges[i][1] then true
+  else cls_in(ranges, code, i + 1)
+
+cls_match(ranges, flip, c) =
+  inside = cls_in(ranges, char_code(c), 0)
+  if flip then !inside else inside
+
+# ---------- AST 的小拼装 ----------
+
+seq_of(xs) =
+  if length(xs) == 0 then Seq([])
+  else if length(xs) == 1 then xs[0]
+  else Seq(xs)
+
+# {n} / {n,m} 展开成 n 份本体 + (m-n) 个可选; {n,} 是 n 份 + 一个 Rep(0) (即 "*")。
+# 展开放在解析阶段: 匹配器里就只剩几种固定节点, 不用为一个 Repeat 单独写回溯。
+repeat_tail(node, lo, hi) =
+  if hi < 0 then [Rep((node, 0, true))]
+  else for k in [0..hi - lo - 1] => Rep((node, 2, true))
+
+re_repeat(node, lo, hi) =
+  head = for k in [0..lo - 1] => node
+  seq_of(append(head, repeat_tail(node, lo, hi)))
+
+# ---------- 解析 ----------
+# 四个槽: (ok, 值, 下一个位置, 已编号的分组数)。失败时第二个槽是消息。
+
+p_ok(v, i, g) = (true, v, i, g)
+p_diag(msg, i) = (false, msg + " at offset " + Str(i), i, 0)
+
+p_uint_walk(s, j, n, acc) =
+  if j < n && ch_digit(s[j]) then p_uint_walk(s, j + 1, n, acc * 10 + ch_num(s[j]))
+  else (true, acc, j)
+
+p_uint(s, j, n) =
+  if j < n && ch_digit(s[j]) then p_uint_walk(s, j, n, 0)
+  else (false, 0, j)
+
+# 量词后面紧跟 '?' 就是非贪婪。返回 (greedy, 下一个位置)。
+p_lazy(s, j, n) = if j < n && s[j] == "?" then (false, j + 1) else (true, j)
+
+p_braces(s, j, n, g, node) =
+  a = p_uint(s, j + 1, n)
+  if !a[0] then p_diag("regex: bad repeat count", j)
+  else if a[1] > 1000 then p_diag("regex: repeat count too large", j)
+  else if a[2] >= n then p_diag("regex: unclosed '{'", j)
+  else if s[a[2]] == "}" then
+    q = p_lazy(s, a[2] + 1, n)
+    (true, re_repeat(node, a[1], a[1]), q[1], g)
+  else if s[a[2]] != "," then p_diag("regex: bad repeat count", j)
+  else
+    b = p_uint(s, a[2] + 1, n)
+    if b[0] && b[1] > 1000 then p_diag("regex: repeat count too large", j)
+    else if !b[0] then
+      if a[2] + 1 < n && s[a[2] + 1] == "}" then
+        q = p_lazy(s, a[2] + 2, n)
+        (true, re_repeat(node, a[1], 0 - 1), q[1], g)
+      else p_diag("regex: bad repeat count", j)
+    else if b[2] >= n || s[b[2]] != "}" then p_diag("regex: unclosed '{'", j)
+    else if b[1] < a[1] then p_diag("regex: repeat max is less than min", j)
+    else
+      q = p_lazy(s, b[2] + 1, n)
+      (true, re_repeat(node, a[1], b[1]), q[1], g)
+
+p_quant(s, j, n, g, node) =
+  if j >= n then (true, node, j, g)
+  else if s[j] == "*" then
+    q = p_lazy(s, j + 1, n)
+    (true, Rep((node, 0, q[0])), q[1], g)
+  else if s[j] == "+" then
+    q = p_lazy(s, j + 1, n)
+    (true, Rep((node, 1, q[0])), q[1], g)
+  else if s[j] == "?" then
+    q = p_lazy(s, j + 1, n)
+    (true, Rep((node, 2, q[0])), q[1], g)
+  else if s[j] == "{" then p_braces(s, j, n, g, node)
+  else (true, node, j, g)
+
+# 类里的一个单元: (ok, 区间表, 下一个位置, 是不是单个字面量)。
+# 第四个槽只为一件事存在: "a-z" 里的 '-' 只有在左边是单个字面量时才是区间符,
+# "\d-x" 里的 '-' 是普通字符。
+p_class_unit(s, j, n) =
+  if s[j] == "\\" then
+    if j + 1 >= n then (false, "regex: trailing backslash", j, false)
+    else
+      c = s[j + 1]
+      if c == "d" then (true, digit_ranges, j + 2, false)
+      else if c == "D" then (true, not_digit_ranges, j + 2, false)
+      else if c == "w" then (true, word_ranges, j + 2, false)
+      else if c == "W" then (true, not_word_ranges, j + 2, false)
+      else if c == "s" then (true, space_ranges, j + 2, false)
+      else if c == "S" then (true, not_space_ranges, j + 2, false)
+      else if ch_digit(c) then (false, "regex: backreference is not supported", j, false)
+      else (true, [(esc_code(c), esc_code(c))], j + 2, true)
+  else (true, [(char_code(s[j]), char_code(s[j]))], j + 1, true)
+
+p_class_walk(s, j, n, g, neg, acc, first) =
+  if j >= n then (false, "regex: unclosed '[' at offset " + Str(j), n, g)
+  else if s[j] == "]" && !first then (true, Cls((acc, neg)), j + 1, g)
+  else
+    u = p_class_unit(s, j, n)
+    if !u[0] then (false, u[1] + " at offset " + Str(j), u[2], g)
+    else if u[3] && u[2] + 1 < n && s[u[2]] == "-" && s[u[2] + 1] != "]" then
+      hi = p_class_unit(s, u[2] + 1, n)
+      if !hi[0] then (false, hi[1] + " at offset " + Str(j), hi[2], g)
+      else if !hi[3] then (false, "regex: bad character range at offset " + Str(j), j, g)
+      else
+        lo = u[1][0][0]
+        hv = hi[1][0][0]
+        if hv < lo then (false, "regex: bad character range at offset " + Str(j), j, g)
+        else p_class_walk(s, hi[2], n, g, neg, append(acc, [(lo, hv)]), false)
+    else p_class_walk(s, u[2], n, g, neg, append(acc, u[1]), false)
+
+p_class(s, i, n, g) =
+  neg = i + 1 < n && s[i + 1] == "^"
+  j = if neg then i + 2 else i + 1
+  p_class_walk(s, j, n, g, neg, [], true)
+
+p_escape_atom(s, i, n, g) =
+  if i + 1 >= n then p_diag("regex: trailing backslash", i)
+  else
+    c = s[i + 1]
+    if c == "d" then p_ok(Cls((digit_ranges, false)), i + 2, g)
+    else if c == "D" then p_ok(Cls((not_digit_ranges, false)), i + 2, g)
+    else if c == "w" then p_ok(Cls((word_ranges, false)), i + 2, g)
+    else if c == "W" then p_ok(Cls((not_word_ranges, false)), i + 2, g)
+    else if c == "s" then p_ok(Cls((space_ranges, false)), i + 2, g)
+    else if c == "S" then p_ok(Cls((not_space_ranges, false)), i + 2, g)
+    else if ch_digit(c) then p_diag("regex: backreference is not supported", i)
+    else p_ok(Lit(char_from(esc_code(c))), i + 2, g)
+
+p_group(s, i, n, g) =
+  if i + 1 < n && s[i + 1] == "?" then
+    if i + 2 < n && s[i + 2] == ":" then
+      inner = p_alt(s, i + 3, n, g)
+      if !inner[0] then inner
+      else if inner[2] >= n || s[inner[2]] != ")" then p_diag("regex: unclosed '('", i)
+      else (true, inner[1], inner[2] + 1, inner[3])
+    else p_diag("regex: unsupported group syntax", i)
+  else
+    idx = g + 1
+    inner = p_alt(s, i + 1, n, g + 1)
+    if !inner[0] then inner
+    else if inner[2] >= n || s[inner[2]] != ")" then p_diag("regex: unclosed '('", i)
+    else (true, Grp((inner[1], idx)), inner[2] + 1, inner[3])
+
+p_atom(s, i, n, g) =
+  c = s[i]
+  if c == "(" then p_group(s, i, n, g)
+  else if c == "[" then p_class(s, i, n, g)
+  else if c == "." then p_ok(Dot, i + 1, g)
+  else if c == "^" then p_ok(Bol, i + 1, g)
+  else if c == "$" then p_ok(Eol, i + 1, g)
+  else if c == "\\" then p_escape_atom(s, i, n, g)
+  else if c == "*" || c == "+" || c == "?" then p_diag("regex: nothing to repeat", i)
+  else p_ok(Lit(c), i + 1, g)
+
+p_piece(s, i, n, g) =
+  a = p_atom(s, i, n, g)
+  if !a[0] then a else p_quant(s, a[2], n, a[3], a[1])
+
+# concat 收一堆 piece, 碰到 '|' 或 ')' 就停 —— 那两个符号由调用者收尾。
+p_concat_walk(s, i, n, g, acc) =
+  if i >= n then (true, acc, i, g)
+  else if s[i] == "|" || s[i] == ")" then (true, acc, i, g)
+  else
+    q = p_piece(s, i, n, g)
+    if !q[0] then (false, q[1], q[2], q[3])
+    else p_concat_walk(s, q[2], n, q[3], append(acc, [q[1]]))
+
+p_concat(s, i, n, g) = p_concat_walk(s, i, n, g, [])
+
+p_alt_rest(s, j, n, g, acc) =
+  if j < n && s[j] == "|" then
+    more = p_concat(s, j + 1, n, g)
+    if !more[0] then more
+    else p_alt_rest(s, more[2], n, more[3], Alt((acc, seq_of(more[1]))))
+  else (true, acc, j, g)
+
+p_alt(s, i, n, g) =
+  first = p_concat(s, i, n, g)
+  if !first[0] then first else p_alt_rest(s, first[2], n, first[3], seq_of(first[1]))
+
+compile(pattern) =
+  r = p_alt(pattern, 0, length(pattern), 0)
+  if !r[0] then Err(r[1])
+  else if r[2] != length(pattern) then Err("regex: unexpected ')' at offset " + Str(r[2]))
+  else Ok((r[1], r[3]))
+
+# ---------- 匹配 ----------
+# 状态 = (位置, 分组表), 分组表是 List((起点, 终点)), (-1, -1) 表示这组没参与。
+# 续延 k: (状态, fuel) -> ([状态], fuel)。它拿到的是 "后面全匹配上了" 之后该
+# 继续做的事, 回溯就发生在 "同一个位置有多个 k 调用结果" 这里。
+
+init_caps(ng) = for k in [1..ng] => (-1, -1)
+
+cap_set(caps, idx, a, b) =
+  for i in [0..length(caps) - 1] => if i == idx - 1 then (a, b) else caps[i]
+
+cap_text(s, caps, idx) =
+  if idx < 1 || idx > length(caps) then ""
+  else
+    sp = caps[idx - 1]
+    if sp[0] < 0 || sp[1] < 0 then "" else sub(s, sp[0], sp[1])
+
+k_accept(st, fuel) = ([st], fuel)
+
+m_lit(s, t, pos, caps, fuel, k) =
+  if lit_at(s, t, pos, 0) then k((pos + length(t), caps), fuel) else ([], fuel)
+
+m_dot(s, pos, caps, fuel, k) =
+  if pos < length(s) && s[pos] != "\n" then k((pos + 1, caps), fuel) else ([], fuel)
+
+m_class(s, pos, caps, fuel, k, ranges, flip) =
+  if pos < length(s) && cls_match(ranges, flip, s[pos]) then
+    k((pos + 1, caps), fuel)
+  else ([], fuel)
+
+m_seq(nodes, idx, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else if idx >= length(nodes) then k(st, fuel)
+  else
+    after = fn(st2, f2) = m_seq(nodes, idx + 1, s, st2, f2, k)
+    mb(nodes[idx], s, st[0], st[1], fuel - 1, after)
+
+m_alt(a, b, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else
+    left = mb(a, s, st[0], st[1], fuel, k)
+    right = mb(b, s, st[0], st[1], left[1], k)
+    (append(left[0], right[0]), right[1])
+
+# 贪婪: 先试 "再吃一次", 剩下的候选才是 "到此为止"; 非贪婪反过来。
+# 两个方向共用同一个 more 续延, 差别只在结果怎么拼。
+m_star(node, greedy, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else
+    more = fn(st2, f2) =
+      if st2[0] == st[0] then ([], f2)
+      else m_star(node, greedy, s, st2, f2, k)
+    if greedy then
+      r1 = mb(node, s, st[0], st[1], fuel - 1, more)
+      if r1[1] <= 0 then ([], 0)
+      else
+        r2 = k(st, r1[1])
+        (append(r1[0], r2[0]), r2[1])
+    else
+      r2 = k(st, fuel - 1)
+      if r2[1] <= 0 then ([], 0)
+      else
+        r1 = mb(node, s, st[0], st[1], r2[1], more)
+        (append(r2[0], r1[0]), r1[1])
+
+m_plus(node, greedy, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else
+    after = fn(st2, f2) =
+      if st2[0] == st[0] then k(st2, f2)
+      else m_star(node, greedy, s, st2, f2, k)
+    mb(node, s, st[0], st[1], fuel - 1, after)
+
+m_opt(node, greedy, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else if greedy then
+    r1 = mb(node, s, st[0], st[1], fuel - 1, k)
+    if r1[1] <= 0 then ([], 0)
+    else
+      r2 = k(st, r1[1])
+      (append(r1[0], r2[0]), r2[1])
+  else
+    r2 = k(st, fuel - 1)
+    if r2[1] <= 0 then ([], 0)
+    else
+      r1 = mb(node, s, st[0], st[1], r2[1], k)
+      (append(r2[0], r1[0]), r1[1])
+
+# 三种量词的代码几乎一样, 只差 "多一次" 和 "少一次" 的先后, 所以合成一个入口。
+m_rep(q, s, st, fuel, k) =
+  if q[1] == 0 then m_star(q[0], q[2], s, st, fuel, k)
+  else if q[1] == 1 then m_plus(q[0], q[2], s, st, fuel, k)
+  else m_opt(q[0], q[2], s, st, fuel, k)
+
+m_group(node, idx, s, st, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else
+    start = st[0]
+    after = fn(st2, f2) = k((st2[0], cap_set(st2[1], idx, start, st2[0])), f2)
+    mb(node, s, start, st[1], fuel - 1, after)
+
+mb(node, s, pos, caps, fuel, k) =
+  if fuel <= 0 then ([], 0)
+  else
+    st = (pos, caps)
+    f = fuel - 1
+    match node
+      Lit(t) => m_lit(s, t, pos, caps, f, k)
+      Dot => m_dot(s, pos, caps, f, k)
+      Cls(pr) => m_class(s, pos, caps, f, k, pr[0], pr[1])
+      Seq(ns) => m_seq(ns, 0, s, st, f, k)
+      Alt(ab) => m_alt(ab[0], ab[1], s, st, f, k)
+      Rep(q) => m_rep(q, s, st, f, k)
+      Grp(gi) => m_group(gi[0], gi[1], s, st, f, k)
+      Bol => if pos == 0 then k(st, f) else ([], f)
+      Eol => if pos == length(s) then k(st, f) else ([], f)
+
+# 从 i 起逐位试。命中就带 (起点, 终点, 分组表) 回来; "blow" 是步数用完。
+search_from(node, s, i, n, caps, fuel) =
+  if fuel <= 0 then ("blow", Nil, 0)
+  else if i > n then ("none", Nil, fuel)
+  else
+    r = mb(node, s, i, caps, fuel, k_accept)
+    if length(r[0]) > 0 then
+      st = r[0][0]
+      ("hit", (i, st[0], st[1]), r[1])
+    else if r[1] <= 0 then ("blow", Nil, 0)
+    else search_from(node, s, i + 1, n, caps, r[1])
+
+run_first(prog, s) =
+  (node, ng) = prog
+  search_from(node, s, 0, length(s), init_caps(ng), step_limit)
+
+# 不重叠地扫完。空匹配要把游标 +1 推走, 否则原地打转。
+scan_matches(prog, s, at, acc) =
+  (node, ng) = prog
+  r = search_from(node, s, at, length(s), init_caps(ng), step_limit)
+  if r[0] == "none" then (true, acc)
+  else if r[0] == "blow" then (false, "regex: too many steps")
+  else
+    m = r[1]
+    nxt = if m[1] > m[0] then m[1] else m[0] + 1
+    if nxt > length(s) then (true, append(acc, [m]))
+    else scan_matches(prog, s, nxt, append(acc, [m]))
+
+# ---------- 分组与替换 ----------
+
+# 要按下标取分组, 所以复制一份带下标的走一遍, 而不是 for 一遍就完。
+groups_at(s, caps, i, out) =
+  if i > length(caps) then out
+  else groups_at(s, caps, i + 1, append(out, [cap_text(s, caps, i)]))
+
+match_groups(s, m) = append([sub(s, m[0], m[1])], groups_at(s, m[2], 1, []))
+
+# $0 是全文, $1..$9 是分组, $$ 是字面的 $, 其它 $ 原样留下。
+expand_walk(to, s, m, i) =
+  if i >= length(to) then ""
+  else if to[i] == "$" && i + 1 < length(to) && ch_digit(to[i + 1]) then
+    d = ch_num(to[i + 1])
+    piece = if d == 0 then sub(s, m[0], m[1]) else cap_text(s, m[2], d)
+    piece + expand_walk(to, s, m, i + 2)
+  else if to[i] == "$" && i + 1 < length(to) && to[i + 1] == "$" then
+    "$" + expand_walk(to, s, m, i + 2)
+  else to[i] + expand_walk(to, s, m, i + 1)
+
+expand(to, s, m) = expand_walk(to, s, m, 0)
+
+replace_tail(s, ms, to, idx, prev) =
+  if idx >= length(ms) then sub(s, prev, length(s))
+  else
+    m = ms[idx]
+    expand(to, s, m) + replace_tail(s, ms, to, idx + 1, m[1])
+
+replace_build(s, ms, to) = sub(s, 0, ms[0][0]) + replace_tail(s, ms, to, 0, ms[0][0])
+
+split_build(s, ms, idx, prev, acc) =
+  if idx >= length(ms) then append(acc, [sub(s, prev, length(s))])
+  else
+    m = ms[idx]
+    split_build(s, ms, idx + 1, m[1], append(acc, [sub(s, prev, m[0])]))
+
+too_many() = Err("regex: too many steps")
+
+# ---------- 入口 ----------
+
+is_match(pattern: Str, s: Str) -> Ok(Bool) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => match_first(run_first(prog, s))
+
+match_first(r) =
+  if r[0] == "hit" then Ok(true)
+  else if r[0] == "none" then Ok(false)
+  else too_many()
+
+find(pattern: Str, s: Str) -> Ok(Str) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => first_text(run_first(prog, s), s)
+
+first_text(r, s) =
+  if r[0] == "hit" then Ok(sub(s, r[1][0], r[1][1]))
+  else if r[0] == "none" then Ok("")
+  else too_many()
+
+find_all(pattern: Str, s: Str) -> Ok(List(Str)) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => all_texts(scan_matches(prog, s, 0, []), s)
+
+all_texts(scan, s) =
+  if scan[0] then Ok(for m in scan[1] => sub(s, m[0], m[1])) else Err(scan[1])
+
+captures(pattern: Str, s: Str) -> Ok(List(Str)) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => first_groups(run_first(prog, s), s)
+
+first_groups(r, s) =
+  if r[0] == "hit" then Ok(match_groups(s, r[1]))
+  else if r[0] == "none" then Ok([])
+  else too_many()
+
+capture_all(pattern: Str, s: Str) -> Ok(List(List(Str))) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => all_groups(scan_matches(prog, s, 0, []), s)
+
+all_groups(scan, s) =
+  if scan[0] then Ok(for m in scan[1] => match_groups(s, m)) else Err(scan[1])
+
+replace(pattern: Str, s: Str, to: Str) -> Ok(Str) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => replace_first(run_first(prog, s), s, to)
+
+replace_first(r, s, to) =
+  if r[0] == "none" then Ok(s)
+  else if r[0] == "blow" then too_many()
+  else
+    m = r[1]
+    Ok(sub(s, 0, m[0]) + expand(to, s, m) + sub(s, m[1], length(s)))
+
+replace_all(pattern: Str, s: Str, to: Str) -> Ok(Str) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => replace_every(scan_matches(prog, s, 0, []), s, to)
+
+replace_every(scan, s, to) =
+  if scan[0] then
+    if length(scan[1]) == 0 then Ok(s) else Ok(replace_build(s, scan[1], to))
+  else Err(scan[1])
+
+split(pattern: Str, s: Str) -> Ok(List(Str)) | Err(Str) =
+  match compile(pattern)
+    Err(e) => Err(e)
+    Ok(prog) => split_every(scan_matches(prog, s, 0, []), s)
+
+split_every(scan, s) =
+  if scan[0] then Ok(split_build(s, scan[1], 0, 0, [])) else Err(scan[1])

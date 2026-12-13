@@ -1,0 +1,107 @@
+# yield: 提前交出剩下的时间片
+#
+# 只有一件事: 一个语句, 谁的块里写了它, 谁就在那个点上把当前切片剩下
+# 的部分还回去。它不是协程, 不带值, 不跳转, 后面的代码照常跑。
+#
+# 四块放在一起:
+#   - 它是语句: 块里能单独一行, 不改变控制流, 也不吞后面的代码
+#   - 值: 交出去的那一下"没有值", 所以块交回 Nil
+#   - 代价: 空队列时 yield 不能退化成"真挂起再回来"(1ms/次)
+#   - 让位: 别的 navis 在排队时, yield 必须真的把它们放进来跑
+#
+# 规范: 8.11、9.6.2、12.7
+
+import std.time
+
+# ================ 01 它是语句 ================
+
+# 01: yield 是语句, 不是表达式。放在块中间, 它前后的东西都还在。
+after_yield(x: Int) -> Int =
+  yield
+  x + 1
+
+nested_yield() -> Int =
+  for i in [0..2] =>
+    yield
+  7
+
+tail_after_yield() -> Str =
+  yield
+  "tail"
+
+case_syntax() =
+  assert(*after_yield(41) == 42, "yield 不吞后面的代码")
+
+  # for 体里也照常: 每个元素都交一次, 结果还是每个元素一项
+  ys = for i in [0..3] => yield
+  assert(*length(ys) == 4, "for 体里 yield 不改变元素个数")
+
+  assert(*nested_yield() == 7, "嵌套块里 yield")
+
+  print("  yield-01")
+
+# ================ 02 交出去的那一下没有值 ================
+
+# 02: yield 的值是 Nil —— 语句块是表达式块, 它得交一个东西回去。
+case_value() =
+  ys = for i in [0..2] => yield
+  assert(ys[0] == Nil, "yield 的值是 Nil")
+  assert(ys[2] == Nil, "每一项都是 Nil")
+
+  # 块里 yield 之后又写了表达式: 交回去的是后面那个
+  assert(*tail_after_yield() == "tail", "yield 之后的值才是块的值")
+
+  print("  yield-02")
+
+# ================ 03 空队列时不能退化成空转 ================
+
+# 03: 只有一支在跑时, 把时间片还回去就是把计数器清零重开 —— 不是"挂起,
+# 排队, 被捡起来, 再装回去"。后者每次约 1ms, 这个循环要 200 秒。
+# 实测 20 万次 150~200ms。卡 5 秒: 退化了一定超, 正常时留了 25 倍余量。
+case_cost() =
+  n = 200000
+  t0 = *time.monotonic_ms()
+  xs = for i in [0..n] => yield
+  t1 = *time.monotonic_ms()
+  assert(*length(xs) == n + 1, "大循环要跑完")
+  assert(t1 - t0 < 5000, "20 万次 yield 不许退化成每次 1ms 的挂起")
+
+  print("  yield-03")
+
+# ================ 04 有活在排队时真的让位 ================
+
+slow(x: Int) -> Int =
+  time.sleep_ms(200)
+  x * x
+
+# 04: 四个 200ms 的活同时开着, 主线程用 yield 烧掉 1e6 次的时间片 (~950ms)。
+# 让位的话总耗时 ≈ 空转那一份 (950ms); 不让位就是 800 + 950 = 1750ms。
+# 卡 1400: 两边都留了余量, 但仍然区分得开。
+case_lets_others_run() =
+  t0 = *time.monotonic_ms()
+  a = slow(3)
+  b = slow(4)
+  c = slow(5)
+  d = slow(6)
+  xs = for i in [0..1000000] => yield
+  s = *a + *b + *c + *d
+  t1 = *time.monotonic_ms()
+  assert(s == 86, "四条活的结果")
+  assert(*length(xs) == 1000001, "空转循环跑完了")
+  assert(t1 - t0 < 1400, "yield 期间四条活必须同时在跑")
+
+  print("  yield-04")
+
+main() =
+  *case_syntax()
+  *case_value()
+  *case_cost()
+  *case_lets_others_run()
+  print("yield ok")
+
+# --- 期望输出 ---
+#   yield-01
+#   yield-02
+#   yield-03
+#   yield-04
+# yield ok

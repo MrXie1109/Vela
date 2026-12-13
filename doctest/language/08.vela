@@ -1,0 +1,4 @@
+make(t: Type) -> List(t) = []
+maybe(t: Type) -> t | Nil = Nil
+box(t: Type) -> ( v: t ) = ( v: 1 )
+type(make(Int))

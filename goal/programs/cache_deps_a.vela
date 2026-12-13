@@ -1,0 +1,6 @@
+import "./cache_deps_b" as b
+
+doubled(x: Int) -> Int =
+  b.twice(x)
+
+export doubled

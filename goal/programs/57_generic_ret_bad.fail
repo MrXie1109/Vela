@@ -1,0 +1,1 @@
+declares return type Result(Str), body returns Result(Int)

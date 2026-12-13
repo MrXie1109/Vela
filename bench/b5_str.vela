@@ -1,0 +1,20 @@
+# b5 str: 取字符 (utf8_char_at) 与拼接。
+# 元素数 = SCAN_N + SCAN_L + CAT_N
+import std.time
+
+CAT_N = 20000
+SCAN_L = 4000
+SCAN_N = 200000
+
+main() =
+  base = for i in [0..SCAN_L - 1], acc from "" => acc + "a"
+  t0 = *time.now_ms()
+  tot = for i in [0..SCAN_L - 1], acc from 0 => acc + length(base[i])
+  tot2 = for i in [1..SCAN_N], acc from 0 => acc + length(base[i % SCAN_L])
+  t1 = *time.now_ms()
+  print("b5_str ms=" + str(t1 - t0) + " chk=" + str(tot + tot2))
+
+  t2 = *time.now_ms()
+  s = for i in [1..CAT_N], acc from "" => acc + "x"
+  t3 = *time.now_ms()
+  print("b5_str_concat ms=" + str(t3 - t2) + " chk=" + str(length(s)))

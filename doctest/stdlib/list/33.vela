@@ -1,0 +1,3 @@
+import std.list
+
+print(Str(list.last([1, 2], 0)))
