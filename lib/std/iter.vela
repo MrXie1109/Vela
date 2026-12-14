@@ -1,0 +1,247 @@
+# iter: 惰性迭代器库。
+#
+# 设计:
+#   - `IterKind` 是迭代器的状态机 (ADT), 每次 `step` 只走一步, 返回
+#     `(新状态, Ok(值) | Err(结束))`。组合子只是把上游状态包一层, 不物化。
+#   - `Iterator` 是具名 record 包装, 方法 (`map` / `filter` / ...) 定义在它上面。
+#     方法返回 `(当前对象, 新迭代器)` —— 接收者不被改动, 表达式值是新迭代器,
+#     所以 `it.map(f).filter(g).take(5)` 可以一路链下去。
+#   - 模块级函数 `iter.map(it, f)` 等与同名方法共存: 构造器与方法返回匿名
+#     record, 模块函数用 `Any` 第一参接收它 (可重载点在这里)。
+#   - `Iterator` 定义了 `__iter__` / `__next__`, 所以 `for x in it` 直接可用,
+#     并且 `take` 作用在无限序列上会停下。
+import std.core (Result)
+
+type IterKind = Done | ListK(Any, Int) | RangeK(Int, Int, Int) | OnceK(Any, Bool) | RepeatK(Any) | CycleK(Any, Int, Int) | MapK(IterKind, Any) | FilterK(IterKind, Any) | TakeK(IterKind, Int) | TakeWhileK(IterKind, Any) | SkipK(IterKind, Int) | ZipK(IterKind, IterKind) | EnumK(IterKind, Int) | ChainK(IterKind, IterKind, Bool)
+
+type Iterator = ( k: IterKind )
+
+export Iterator, IterKind, empty, from_list, range, once, repeat, cycle,
+export map, filter, take, take_while, skip, zip, enumerate, chain,
+export fold, collect, count, any, all, find, last
+
+# 推进一步。结束统一返回 Err("iter: exhausted")。
+step(k: IterKind) -> (IterKind, Any) =
+  match k
+    Done => (Done, Err("iter: exhausted"))
+    ListK(xs, i) =>
+      if i >= length(xs) then (Done, Err("iter: exhausted"))
+      else (ListK(xs, i + 1), Ok(xs[i]))
+    RangeK(cur, stop, st) =>
+      if st == 0 then (Done, Err("iter: exhausted"))
+      else if st > 0 then
+        if cur >= stop then (Done, Err("iter: exhausted"))
+        else (RangeK(cur + st, stop, st), Ok(cur))
+      else
+        if cur <= stop then (Done, Err("iter: exhausted"))
+        else (RangeK(cur + st, stop, st), Ok(cur))
+    OnceK(x, used) =>
+      if used then (Done, Err("iter: exhausted"))
+      else (OnceK(x, true), Ok(x))
+    RepeatK(x) => (RepeatK(x), Ok(x))
+    CycleK(xs, i, n) =>
+      if n == 0 then (Done, Err("iter: exhausted"))
+      else (CycleK(xs, (i + 1) % n, n), Ok(xs[i % n]))
+    MapK(src, f) =>
+      (ns, r) = step(src)
+      match r
+        Ok(v) => (MapK(ns, f), Ok(f(v)))
+        Err(e) => (Done, Err(e))
+    FilterK(src, f) =>
+      (ns, r) = step(src)
+      match r
+        Ok(v) =>
+          if f(v) then (FilterK(ns, f), Ok(v))
+          else step(FilterK(ns, f))
+        Err(e) => (Done, Err(e))
+    TakeK(src, n) =>
+      if n <= 0 then (Done, Err("iter: exhausted"))
+      else
+        (ns, r) = step(src)
+        match r
+          Ok(v) => (TakeK(ns, n - 1), Ok(v))
+          Err(e) => (Done, Err(e))
+    TakeWhileK(src, f) =>
+      (ns, r) = step(src)
+      match r
+        Ok(v) =>
+          if f(v) then (TakeWhileK(ns, f), Ok(v))
+          else (Done, Err("iter: exhausted"))
+        Err(e) => (Done, Err(e))
+    SkipK(src, n) =>
+      if n <= 0 then step(src)
+      else
+        (ns, r) = step(src)
+        match r
+          Ok(_) => step(SkipK(ns, n - 1))
+          Err(e) => (Done, Err(e))
+    ZipK(a, b) =>
+      (na, ra) = step(a)
+      match ra
+        Err(e) => (Done, Err(e))
+        Ok(va) =>
+          (nb, rb) = step(b)
+          match rb
+            Err(e) => (Done, Err(e))
+            Ok(vb) => (ZipK(na, nb), Ok((va, vb)))
+    EnumK(src, i) =>
+      (ns, r) = step(src)
+      match r
+        Ok(v) => (EnumK(ns, i + 1), Ok((i, v)))
+        Err(e) => (Done, Err(e))
+    ChainK(a, b, second) =>
+      if second then step(b)
+      else
+        (na, ra) = step(a)
+        match ra
+          Ok(v) => (ChainK(na, b, false), Ok(v))
+          Err(_) => step(ChainK(Done, b, true))
+
+# 模块函数与成员方法共用的类型入口: List 包成 ListK, 迭代器直接取状态。
+kind_of(x: Any) -> IterKind =
+  if type(x) == List then ListK(x, 0)
+  else x.k
+
+# 把 List 或迭代器都收成具名 Iterator, 给模块级终结函数用。
+iter_of(x: Any) -> Iterator = ( k: kind_of(x) )
+
+# ================ 构造器 ================
+
+# 空迭代器。
+empty() = ( k: Done )
+
+# 从 List 取出元素。
+from_list(xs) = ( k: ListK(xs, 0) )
+
+# 半开区间 [start, stop), 步长可负; step_size 为 0 时立即结束。
+range(start: Int, stop: Int, step_size: Int = 1) = ( k: RangeK(start, stop, step_size) )
+
+# 只含一个元素的迭代器。
+once(x) = ( k: OnceK(x, false) )
+
+# 无限重复同一个值。
+repeat(x) = ( k: RepeatK(x) )
+
+# 有限序列无限循环; 空序列立即结束。参数可以是 List 或任意迭代器。
+cycle(xs) =
+  items = if type(xs) == List then xs else for x in xs => x
+  ( k: CycleK(items, 0, length(items)) )
+
+# ================ 特殊方法 ================
+
+__iter__(this: Iterator) -> (Iterator, Iterator) = (this, this)
+
+__next__(this: Iterator) -> (Iterator, Any) =
+  (nk, r) = step(this.k)
+  ((this with k: nk), r)
+
+# ================ 变换方法 (惰性) ================
+
+map(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: MapK(this.k, f) ))
+
+filter(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: FilterK(this.k, f) ))
+
+take(this: Iterator, n: Int) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: TakeK(this.k, n) ))
+
+take_while(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: TakeWhileK(this.k, f) ))
+
+skip(this: Iterator, n: Int) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: SkipK(this.k, n) ))
+
+zip(this: Iterator, other: Any) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: ZipK(this.k, kind_of(other)) ))
+
+enumerate(this: Iterator) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: EnumK(this.k, 0) ))
+
+chain(this: Iterator, other: Any) -> (Iterator, ( k: IterKind )) =
+  (this, ( k: ChainK(this.k, kind_of(other), false) ))
+
+# ================ 终结方法 (消费迭代器) ================
+
+# 折叠。f 的参数顺序是 (累积值, 元素)。
+fold(this: Iterator, init: 'U, f: Fn('U, Any) -> 'U) -> (Iterator, 'U) =
+  (this, for x in this, acc = init => f(acc, x))
+
+# 收集成 List。
+collect(this: Iterator) -> (Iterator, List(Any)) =
+  (this, for x in this => x)
+
+# 元素个数 (无限序列上不要调)。
+count(this: Iterator) -> (Iterator, Int) =
+  (this, for x in this, acc = 0 => acc + 1)
+
+# 是否存在满足 f 的元素; 找到即停。
+any(this: Iterator, f: Any) -> (Iterator, Bool) =
+  (nk, r) = step(this.k)
+  match r
+    Ok(v) =>
+      if f(v) then (this, true)
+      else
+        rest = ( k: nk )
+        (this, rest.any(f))
+    Err(_) => (this, false)
+
+# 是否所有元素都满足 f; 空迭代器为 true, 不满足即停。
+all(this: Iterator, f: Any) -> (Iterator, Bool) =
+  (nk, r) = step(this.k)
+  match r
+    Ok(v) =>
+      if f(v) then
+        rest = ( k: nk )
+        (this, rest.all(f))
+      else (this, false)
+    Err(_) => (this, true)
+
+# 第一个满足 f 的元素; 没有给 Err("iter: not found")。
+find(this: Iterator, f: Any) -> (Iterator, Any) =
+  (nk, r) = step(this.k)
+  match r
+    Ok(v) =>
+      if f(v) then (this, Ok(v))
+      else
+        rest = ( k: nk )
+        (this, rest.find(f))
+    Err(_) => (this, Err("iter: not found"))
+
+# 最后一个元素; 空迭代器给 Err("iter: empty")。
+last(this: Iterator) -> (Iterator, Any) =
+  st = for x in this, acc = (false, Nil) => (true, x)
+  if st[0] then (this, Ok(st[1]))
+  else (this, Err("iter: empty"))
+
+# ================ 模块级函数 (可重载入口) ================
+
+map(it: Any, f: Any) = ( k: MapK(kind_of(it), f) )
+
+filter(it: Any, f: Any) = ( k: FilterK(kind_of(it), f) )
+
+take(it: Any, n: Int) = ( k: TakeK(kind_of(it), n) )
+
+take_while(it: Any, f: Any) = ( k: TakeWhileK(kind_of(it), f) )
+
+skip(it: Any, n: Int) = ( k: SkipK(kind_of(it), n) )
+
+zip(a: Any, b: Any) = ( k: ZipK(kind_of(a), kind_of(b)) )
+
+enumerate(it: Any) = ( k: EnumK(kind_of(it), 0) )
+
+chain(a: Any, b: Any) = ( k: ChainK(kind_of(a), kind_of(b), false) )
+
+fold(it: Any, init: Any, f: Any) -> Any = iter_of(it).fold(init, f)
+
+collect(it: Any) -> Any = iter_of(it).collect()
+
+count(it: Any) -> Int = iter_of(it).count()
+
+any(it: Any, f: Any) -> Bool = iter_of(it).any(f)
+
+all(it: Any, f: Any) -> Bool = iter_of(it).all(f)
+
+find(it: Any, f: Any) -> Any = iter_of(it).find(f)
+
+last(it: Any) -> Any = iter_of(it).last()

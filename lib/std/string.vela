@@ -7,7 +7,7 @@
 # 以下 2, U+FFFF 以下 3, 其余 4) —— 那就是 UTF-8 的编码规则本身。
 
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export split, split_lines, split_whitespace, split_at, join
 export trim, trim_start, trim_end, upper, lower, capitalize
@@ -21,7 +21,7 @@ export to_snake, to_camel, to_kebab
 
 # parse_float 是内建: 大数解析要宿主的最短往返算法, 用 Vela 手拼会双舍入。
 # 包一层, 保证 import std.string 之后它还在。
-parse_float: (Str) -> Ok(Float) | Err(Str) = extern "vela:libvela"
+parse_float: Fn(Str) -> Ok(Float) | Err(Str) = extern "vela:libvela"
 
 chars(s: Str) -> List(Str) = for i in [0..length(s) - 1] => s[i]
 
@@ -199,15 +199,18 @@ split_step(acc, s, sep, i) =
 # 空分隔符是调用错误, 不是数据: 每个位置都命中的切分没有意义, 而且会退化成
 # 逐字符展开。消息和原来 C++ 版一字不差。
 # 收尾那段单独补: 空串的 [0..-1] 是空区间, 折叠不出来, 但结果必须是 [""]。
-split(s: Str, sep: Str) -> List(Str) =
-  assert(length(sep) > 0, "string.split: second argument must be a non-empty Str delimiter")
+split_raw(s: Str, sep: Str) -> List(Str) =
   st = for i in [0..length(s) - 1], acc = ([], "", 0) => split_step(acc, s, sep, i)
   append(st[0], [st[1]])
+
+split(s: Str, sep: Str) -> Result(List(Str)) =
+  if length(sep) == 0 then Err("string.split: second argument must be a non-empty Str delimiter")
+  else Ok(split_raw(s, sep))
 
 # 按换行切, 去掉末尾空行。中间的空行是数据, 留着 —— "a\n\nb" 有三段。
 # 分隔符只有 "\n": "\r\n" 的 \r 会留在段尾, 这里不替调用方猜编码。
 split_lines(s: Str) -> List(Str) =
-  parts = split(s, "\n")
+  parts = split_raw(s, "\n")
   n = for i in [0..length(parts) - 1], acc = 0 =>
     if parts[i] != "" then i + 1 else acc
   for i in [0..n - 1] => parts[i]
@@ -232,9 +235,10 @@ split_at(s: Str, i: Int) -> (Str, Str) =
 # ---- 码点单位 ----
 # 第 i 个码点。越界是调用错误, 不是数据: 下标是调用方算出来的, 算错了就该立刻
 # 停下, 而不是交一个空串让错误往下游漂。assert 之后的 s[i] 只是取值。
-char_at(s: Str, i: Int) -> Str =
-  assert(i >= 0 && i < length(s), "char_at: index out of range")
-  s[i]
+char_at(s: Str, i: Int) -> Result(Str) =
+  if i < 0 then Err("char_at: index out of range")
+  else if i >= length(s) then Err("char_at: index out of range")
+  else Ok(s[i])
 
 substring(s: Str, start: Int, stop: Int) -> Str = slice_chars(s, start, stop)
 
@@ -263,15 +267,17 @@ truncate(s: Str, n: Int) -> Str =
   else slice_chars(s, 0, n)
 
 # 补到 n 个码点。填充物必须是一个字符, 否则结果长度不等于 n, 那是调用错误。
-pad_start(s: Str, n: Int, c: Str) -> Str =
-  assert(length(c) == 1, "pad_start: pad must be a single character")
-  need = n - length(s)
-  if need <= 0 then s else repeat(c, need) + s
+pad_start(s: Str, n: Int, c: Str) -> Result(Str) =
+  if length(c) != 1 then Err("pad_start: pad must be a single character")
+  else
+    need = n - length(s)
+    if need <= 0 then Ok(s) else Ok(repeat(c, need) + s)
 
-pad_end(s: Str, n: Int, c: Str) -> Str =
-  assert(length(c) == 1, "pad_end: pad must be a single character")
-  need = n - length(s)
-  if need <= 0 then s else s + repeat(c, need)
+pad_end(s: Str, n: Int, c: Str) -> Result(Str) =
+  if length(c) != 1 then Err("pad_end: pad must be a single character")
+  else
+    need = n - length(s)
+    if need <= 0 then Ok(s) else Ok(s + repeat(c, need))
 
 # ---- parse_int ----
 # 一律按负数累加: INT64_MIN 比 INT64_MAX 多一格, 负数侧正好装得下, 正数侧

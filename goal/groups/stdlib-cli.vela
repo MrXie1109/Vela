@@ -1,0 +1,126 @@
+# stdlib-cli: 参数解析 (std.cli)
+#
+# 覆盖: 布尔 flag、短选项、值选项 (--out file / --out=file / -o file)、
+# 默认值、位置参数、-- 终止选项、help 文本、错误分支, 以及成员函数 /
+# 模块函数两种入口。
+
+import std.cli
+import std.string
+
+type_demo() =
+  p = cli.parser("demo", "demo tool")
+  p.flag("verbose", "v", "verbose output")
+  p.option("out", "o", "out.txt", "output file")
+  p.option("level", "", "info", "log level")
+  p
+
+case_basic() =
+  p = type_demo()
+  r = p.parse(["-v", "--out=res.txt", "in1", "--level", "debug", "in2"])
+  match r
+    Ok(v) =>
+      assert(v.get_flag("verbose") == true, "short flag set")
+      assert(v.get_flag("missing") == false, "unknown flag reads false")
+      assert(v.get_option("out") == "res.txt", "--opt=val")
+      assert(v.get_option("level") == "debug", "--opt val")
+      assert(v.get_option("missing") == "", "unknown option reads empty")
+      assert(v.args == ["in1", "in2"], "positionals keep order")
+      assert(v.wants_help() == false, "no help")
+      assert(cli.parsed_flag(v, "verbose") == true, "module parsed_flag")
+      assert(cli.parsed_option(v, "out") == "res.txt", "module parsed_option")
+      assert(v.positionals() == ["in1", "in2"], "positionals method")
+    Err(e) => assert(false, "parse failed: " + e)
+  print("  cli-01")
+
+case_defaults() =
+  p = type_demo()
+  r = p.parse([])
+  match r
+    Ok(v) =>
+      assert(v.get_flag("verbose") == false, "flag defaults false")
+      assert(v.get_option("out") == "out.txt", "option default")
+      assert(v.get_option("level") == "info", "option default 2")
+      assert(v.args == [], "no positionals")
+    Err(e) => assert(false, "parse failed: " + e)
+  # 模块函数入口: with_flag / with_option / parse_argv
+  q = cli.parser("mod")
+  q2 = cli.with_flag(q, "dry", "n", "dry run")
+  q3 = cli.with_option(q2, "dir", "", "src", "directory")
+  assert(length(q.flags) == 0, "q untouched")
+  assert(length(q3.flags) == 1 && length(q3.opts) == 1, "builder shape")
+  rr = cli.parse_argv(q3, ["-n", "--dir", "lib"])
+  match rr
+    Ok(v) =>
+      assert(v.get_flag("dry") == true, "module flag")
+      assert(v.get_option("dir") == "lib", "module option")
+    Err(e) => assert(false, "module parse failed: " + e)
+  print("  cli-02")
+
+case_forms() =
+  p = type_demo()
+  match p.parse(["--out", "a.txt", "-o", "b.txt"])
+    Ok(v) => assert(v.get_option("out") == "b.txt", "last value wins")
+    Err(e) => assert(false, "long/short value: " + e)
+  match p.parse(["-o=c.txt"])
+    Ok(v) => assert(v.get_option("out") == "c.txt", "-o=val")
+    Err(e) => assert(false, "-o=val: " + e)
+  match p.parse(["--", "-v", "--out", "z"])
+    Ok(v) =>
+      assert(v.get_flag("verbose") == false, "after -- no flag")
+      assert(v.get_option("out") == "out.txt", "after -- no option")
+      assert(v.args == ["-v", "--out", "z"], "after -- all positional")
+    Err(e) => assert(false, "-- terminator: " + e)
+  match p.parse(["-"])
+    Ok(v) => assert(v.args == ["-"], "bare dash is positional")
+    Err(e) => assert(false, "bare dash: " + e)
+  print("  cli-03")
+
+case_errors_help() =
+  p = type_demo()
+  match p.parse(["--out"])
+    Ok(_) => assert(false, "missing value must fail")
+    Err(e) => assert(e == "option --out requires a value", "missing value msg")
+  match p.parse(["--verbose=1"])
+    Ok(_) => assert(false, "flag with value must fail")
+    Err(e) => assert(e == "flag --verbose does not take a value", "flag value msg")
+  match p.parse(["--nope"])
+    Ok(_) => assert(false, "unknown long must fail")
+    Err(e) => assert(e == "unknown option: --nope", "unknown long msg")
+  match p.parse(["-z"])
+    Ok(_) => assert(false, "unknown short must fail")
+    Err(e) => assert(e == "unknown option: -z", "unknown short msg")
+  match p.parse(["-h", "--nope"])
+    Ok(v) => assert(v.wants_help() == true, "-h sets help")
+    Err(e) => assert(false, "help should parse: " + e)
+  h = cli.format_help(p)
+  assert(string.contains(h, "Usage: demo [options] [args]"), "usage line")
+  assert(string.contains(h, "demo tool"), "description")
+  assert(string.contains(h, "-v, --verbose"), "flag in help")
+  assert(string.contains(h, "--out <v>"), "option in help")
+  assert(string.contains(h, "(default: out.txt)"), "default in help")
+  assert(string.contains(h, "--help"), "built-in help line")
+  print("  cli-04")
+
+case_os_args() =
+  p = type_demo()
+  r = cli.parse_env(p)
+  match r
+    Ok(v) => assert(v.args == [] && v.get_flag("verbose") == false, "os args empty")
+    Err(e) => assert(false, "parse_env failed: " + e)
+  print("  cli-05")
+
+main() =
+  *case_basic()
+  *case_defaults()
+  *case_forms()
+  *case_errors_help()
+  *case_os_args()
+  print("cli ok")
+
+# --- 期望输出 ---
+#   cli-01
+#   cli-02
+#   cli-03
+#   cli-04
+#   cli-05
+# cli ok

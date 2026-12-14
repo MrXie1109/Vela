@@ -24,7 +24,7 @@
 
 # ---------- 基础小工具 ----------
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export parse, stringify, parse_with
 

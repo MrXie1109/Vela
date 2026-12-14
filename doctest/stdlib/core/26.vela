@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.intersperse([1, 2, 3], 0)))

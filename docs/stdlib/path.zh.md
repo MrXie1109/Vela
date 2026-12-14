@@ -87,4 +87,24 @@ vela> print(Str(path.set_extension("a.txt", ".md")))
 a.md
 ```
 
+### relative(base: Str, target: Str) -> Str
+从 `base` 走到 `target` 的相对路径。两边先 normalize，再逐段吃掉公共前缀，
+`base` 剩下的段换成 `..`，接上 `target` 剩下的段；完全重合给 `"."`。给不出
+相对路径的两种情况直接返回 `normalize(target)`：根不同（绝对对相对，或盘符 /
+UNC 根不一样），或任一方 normalize 之后还留着开头的 `..`。
+
+    path.relative("a/b/c", "a/b/d/e.txt")   # "../d/e.txt"
+    path.relative("a/b", "a/b")             # "."
+
+### match_glob(path: Str, pattern: Str) -> Bool
+整条路径的通配符匹配，纯字面判定，不碰文件系统，也不解析 `.`/`..`。分隔符
+两侧都统一成 `/`，根必须一致。按段比较，所以 `*`、`?`、`[...]` 不跨 `/`：
+`*` 零个或多个字符，`?` 恰好一个字符，`[abc]` / `[a-z]` / `[!0-9]`（或
+`[^0-9]`）是字符集合（可取反）。`**` 单独成段时匹配零个或多个整段；段内连续
+的 `*` 当普通 `*`。`*` 也能匹配以点开头的名字，没闭合的 `[` 按普通字符处理。
+
+    path.match_glob("a/b.txt", "a/*.txt")   # true
+    path.match_glob("a/b/c.txt", "a/**/*.txt") # true
+    path.match_glob("a/b/c.txt", "a/*.txt") # false
+
 ---

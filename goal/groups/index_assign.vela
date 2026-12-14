@@ -1,0 +1,21 @@
+# index assignment: a[i] = v 对 Map/List/Tuple 都是重绑定糖（旧值不变）。
+main() =
+  xs = [1, 2, 3]
+  old = xs
+  xs[1] = 20
+  assert(xs == [1, 20, 3], "list assign")
+  assert(old == [1, 2, 3], "list old unchanged")
+  t = (1, "a")
+  t[1] = "b"
+  assert(t == (1, "b"), "tuple assign")
+  m = {"a": 1}
+  m["b"] = 2
+  assert(m["b"] == 2, "map assign")
+  assert(__builtins.index.set([1, 2], 0, 9) == [9, 2], "index.set primitive")
+  a = ( x: 1 )
+  a.x = a
+  assert(a == ( x: ( x: 1 ) ), "field update is immutable, no cycle")
+  print("index assign ok")
+
+# --- 期望输出 ---
+# index assign ok

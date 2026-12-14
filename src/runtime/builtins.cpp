@@ -88,6 +88,13 @@ void want_map(const char* f, const VP& v, size_t pos) {
   }
 }
 
+void want_set(const char* f, const VP& v, size_t pos) {
+  if (!v || v->tag != Tag::Set) {
+    fail(std::string(f) + ": " + nth(pos) + "argument must be Set, got " + tag_name(v) +
+         " (" + repr(v) + ")");
+  }
+}
+
 void want_int(const char* f, const VP& v, size_t pos) {
   if (!v || (v->tag != Tag::Int && v->tag != Tag::Float && v->tag != Tag::Bool)) {
     fail(std::string(f) + ": " + nth(pos) + "argument must be Int, got " + tag_name(v) +
@@ -155,10 +162,12 @@ static VP fn_length(const std::vector<VP>& a) {
   want_arity("length", a, 1);
   const VP& v = a[0];
   if (v && v->tag == Tag::Str) return mk_int((int64_t)utf8_length(v->s));
+  if (v && v->tag == Tag::Bytes) return mk_int((int64_t)v->s.size());
   if (v && v->tag == Tag::List) return mk_int((int64_t)v->items.size());
   if (v && v->tag == Tag::Tuple) return mk_int((int64_t)v->items.size());
   // Map 收: 键数。没有第二种读法 —— Map 的大小就是有几个键。
   if (v && v->tag == Tag::Map) return mk_int((int64_t)map_entries(v).size());
+  if (v && v->tag == Tag::Set) return mk_int((int64_t)map_entries(v).size());
   // 区间的长度是算出来的, 不用先物化成 List。
   if (v && v->tag == Tag::Range && v->items.size() == 2) {
     int64_t lo = as_int(v->items[0]);
@@ -169,7 +178,7 @@ static VP fn_length(const std::vector<VP>& a) {
   // (遍历字段应该用 record.entries)。
   const char* hint = "";
   if (v && v->tag == Tag::Record) hint = "; use record.entries(r) then length(...)";
-  fail("length: argument must be List, Tuple, Map or Str, got " +
+  fail("length: argument must be List, Tuple, Map, Set or Str, got " +
        std::string(tag_name(v)) + " (" + repr(v) + ")" + hint);
 }
 
@@ -184,6 +193,9 @@ static VP fn_append(const std::vector<VP>& a) {
   }
   if (x && y && x->tag == Tag::Str && y->tag == Tag::Str) {
     return mk_str(x->s + y->s);
+  }
+  if (x && y && x->tag == Tag::Bytes && y->tag == Tag::Bytes) {
+    return mk_bytes(x->s + y->s);
   }
   fail("append: both arguments must be List or both Str, got " + std::string(tag_name(x)) +
        " and " + tag_name(y));
@@ -201,10 +213,12 @@ static VP fn_type_of(const std::vector<VP>& a) {
     case Tag::Float:   return mk_str("Float");
     case Tag::Bool:    return mk_str("Bool");
     case Tag::Str:     return mk_str("Str");
+    case Tag::Bytes:   return mk_str("Bytes");
     case Tag::List:    return mk_str("List");
     case Tag::Tuple:   return mk_str("Tuple");
     case Tag::Record:  return mk_str("Record");
     case Tag::Map:     return mk_str("Map");
+    case Tag::Set:     return mk_str("Set");
     case Tag::Adt:     return mk_str("Adt");
     case Tag::Fn:      return mk_str("Fn");
     case Tag::Builtin: return mk_str("Builtin");
@@ -647,6 +661,14 @@ static VP fn_assert(const std::vector<VP>& a) {
   return mk_nil();
 }
 
+// panic(msg) 等价于 assert(false, msg): 无条件中止并打印消息。
+static VP fn_panic(const std::vector<VP>& a) {
+  want_arity("panic", a, 1);
+  want_str("panic", a[0], 1);
+  fail(a[0]->s);
+  return mk_nil();
+}
+
 // ---------------------------------------------------------------------------
 // list
 // ---------------------------------------------------------------------------
@@ -658,9 +680,9 @@ static VP fn_assert(const std::vector<VP>& a) {
 // (VM::step 的 Op::Call 里) 调它是安全的, 见 bc_vm.cpp。
 
 static VP fn_list_sort_by(const std::vector<VP>& a) {
-  want_arity("list.sort_by", a, 2);
-  want_list("list.sort_by", a[0], 1);
-  want_fn("list.sort_by", a[1], 2);
+  want_arity("core.sort_by", a, 2);
+  want_list("core.sort_by", a[0], 1);
+  want_fn("core.sort_by", a[1], 2);
 
   std::vector<SortRow> rows;
   rows.reserve(a[0]->items.size());
@@ -668,7 +690,7 @@ static VP fn_list_sort_by(const std::vector<VP>& a) {
     VP v = a[0]->items[k];
     VP key = bc_call_value(a[1], std::vector<VP>{v});
     if (!key_is_number(key) && !key_is_string(key)) {
-      fail("list.sort_by: sort key must be number or string, got " + nth(k + 1) + " element returned " +
+      fail("core.sort_by: sort key must be number or string, got " + nth(k + 1) + " element returned " +
            std::string(tag_name(key)) + " (" + repr(key) + ")");
     }
     rows.push_back(SortRow{key, k, v});
@@ -681,7 +703,7 @@ static VP fn_list_sort_by(const std::vector<VP>& a) {
     if (key_is_string(r.key)) any_str = true;
   }
   if (any_num && any_str) {
-    fail("list.sort_by: sort keys mix numbers and strings");
+    fail("core.sort_by: sort keys mix numbers and strings");
   }
 
   std::stable_sort(rows.begin(), rows.end(), [](const SortRow& l, const SortRow& r) {
@@ -710,6 +732,59 @@ static VP fn_map_set(const std::vector<VP>& a) {
   want_arity("map.set", a, 3);
   want_map("map.set", a[0], 1);
   return map_set(a[0], a[1], a[2]);
+}
+
+// `a[i] = v` 的统一落点: Map 是持久化 set, List/Tuple 是复制后替换元素,
+// 最后外层再由绑定把新容器绑回变量。没有原地修改。
+static VP fn_index_set(const std::vector<VP>& a) {
+  want_arity("index.set", a, 3);
+  const VP& c = a[0];
+  const VP& idx = a[1];
+  const VP& val = a[2];
+  if (c && c->tag == Tag::Map) return map_set(c, idx, val);
+  if (c && (c->tag == Tag::List || c->tag == Tag::Tuple)) {
+    const char* kind = c->tag == Tag::List ? "list" : "tuple";
+    if (!idx || idx->tag != Tag::Int)
+      fail(std::string("index.set: ") + kind + " index must be Int, got " +
+           tag_name(idx));
+    int64_t k = as_int(idx);
+    if (k < 0 || (size_t)k >= c->items.size())
+      fail("index " + std::to_string(k) + " out of range (length " +
+           std::to_string(c->items.size()) + ")");
+    std::vector<VP> out = c->items;
+    out[(size_t)k] = val;
+    return c->tag == Tag::List ? mk_list(std::move(out)) : mk_tuple(std::move(out));
+  }
+  fail("index.set: first argument must be List, Tuple or Map, got " +
+       std::string(tag_name(c)));
+}
+
+// ---------------------------------------------------------------------------
+// set (内建 Set 类型的原语; std.set 在 Vela 层做组合)
+// ---------------------------------------------------------------------------
+
+static VP fn_set_has(const std::vector<VP>& a) {
+  want_arity("set.has", a, 2);
+  want_set("set.has", a[0], 1);
+  return mk_bool(set_has(a[0], a[1]));
+}
+
+static VP fn_set_add(const std::vector<VP>& a) {
+  want_arity("set.add", a, 2);
+  want_set("set.add", a[0], 1);
+  return set_add(a[0], a[1]);
+}
+
+static VP fn_set_remove(const std::vector<VP>& a) {
+  want_arity("set.remove", a, 2);
+  want_set("set.remove", a[0], 1);
+  return set_remove(a[0], a[1]);
+}
+
+static VP fn_set_from_list(const std::vector<VP>& a) {
+  want_arity("set.from_list", a, 1);
+  want_list("set.from_list", a[0], 1);
+  return mk_set(a[0]->items);
 }
 
 // ---------------------------------------------------------------------------
@@ -961,6 +1036,7 @@ const std::vector<BuiltinEntry>& builtin_table() {
       // 写缓冲区本身是快的; 要的是顺序, 不是阻塞
       {"print", 1, fn_print, Cost::Fast, true, "Any -> Nil"},
       {"assert", 2, fn_assert, Cost::Fast, false, "Bool, Str -> Any"},
+      {"panic", 1, fn_panic, Cost::Fast, false, "Str -> Any"},
       // list
 
 
@@ -980,6 +1056,12 @@ const std::vector<BuiltinEntry>& builtin_table() {
       {"char_code", 1, fn_char_code, Cost::Fast, false, "Str -> Int"},
       {"char_from", 1, fn_char_from, Cost::Fast, false, "Int -> Str"},
       {"map.set", 3, fn_map_set, Cost::Linear, false, "Map(K, V), K, V -> Map(K, V)"},
+      {"index.set", 3, fn_index_set, Cost::Linear, false, "List(T) | Tuple | Map(K, V), Int | K, T | V -> same"},
+
+      {"set.has", 2, fn_set_has, Cost::Fast, false, "Set(T), T -> Bool"},
+      {"set.add", 2, fn_set_add, Cost::Linear, false, "Set(T), T -> Set(T)"},
+      {"set.remove", 2, fn_set_remove, Cost::Linear, false, "Set(T), T -> Set(T)"},
+      {"set.from_list", 1, fn_set_from_list, Cost::Linear, false, "List(T) -> Set(T)"},
       // string
 
       // fs
@@ -1062,6 +1144,6 @@ void install_builtins(std::map<std::string, VP>& globals) {
   globals["Int"]   = mk_typeval("Int", conv_id("Int"));
   globals["Float"] = mk_typeval("Float", conv_id("Float"));
   globals["Bool"]  = mk_typeval("Bool", conv_id("Bool"));
-  for (const char* n : {"Nil", "List", "Tuple", "Record", "Map", "Adt", "Fn", "Type", "Any"})
+  for (const char* n : {"Nil", "List", "Tuple", "Record", "Map", "Set", "Adt", "Fn", "Type", "Any", "Bytes"})
     globals[n] = mk_typeval(n);
 }

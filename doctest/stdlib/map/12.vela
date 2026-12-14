@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.map_keys({"a": 1}, fn(k) = k + "!")))

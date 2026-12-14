@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.each({"a": 1}, fn(k, v) = print(k))))

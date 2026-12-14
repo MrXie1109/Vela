@@ -1,0 +1,93 @@
+# stdlib-log: 分级日志 (std.log)
+#
+# 只验证确定性的部分: 等级过滤、固定时间戳的格式化、模板替换、stdout/stderr
+# 目标路由。不写依赖真实时钟的精确断言 —— 时间戳用 clock 固定为 0。
+# 发往 stderr 的行不进 stdout 比较, 只要不打断 stdout 的顺序即可。
+
+import std.log
+import std.string
+
+case_levels() =
+  assert(log.level_name(log.DEBUG) == "DEBUG", "debug name")
+  assert(log.level_name(log.INFO) == "INFO", "info name")
+  assert(log.level_name(log.WARN) == "WARN", "warn name")
+  assert(log.level_name(log.ERROR) == "ERROR", "error name")
+  assert(log.should_log(log.DEBUG, log.INFO) == false, "debug filtered at info")
+  assert(log.should_log(log.INFO, log.INFO) == true, "info passes at info")
+  assert(log.should_log(log.ERROR, log.WARN) == true, "error passes at warn")
+  match log.parse_level("  WaRn ")
+    Ok(n) => assert(n == log.WARN, "parse_level case/space insensitive")
+    Err(e) => assert(false, "parse_level warn: " + e)
+  match log.parse_level("bogus")
+    Ok(_) => assert(false, "bad level must fail")
+    Err(e) => assert(string.contains(e, "unknown log level"), "bad level msg")
+  print("  log-01")
+
+case_render() =
+  l = log.logger(log.DEBUG, "stdout")
+  assert(log.render_line(l, log.INFO, "hello", 0) == "[INFO] hello", "default fmt")
+  l2 = log.set_template(l, "{level}: {message}")
+  assert(log.render_line(l2, log.WARN, "careful", 0) == "WARN: careful", "template")
+  assert(log.render_line(l, log.ERROR, "x", 0) == "[ERROR] x", "immutable config")
+  l3 = log.set_time(l2, true)
+  l4 = log.set_clock(l3, 0)
+  got = log.render_line(l4, log.INFO, "x", 0)
+  assert(got == "1970-01-01 00:00:00.000 INFO: x", "fixed clock format")
+  # 成员函数入口: 链式重绑定
+  l5 = l
+  l5.with_time(true)
+  l5.with_clock(0)
+  l5.with_template("{time} {level} {message}")
+  assert(l5.render(log.WARN, "y", 0) == "1970-01-01 00:00:00.000 " +
+    "1970-01-01 00:00:00.000 WARN y", "member render replaces {time}")
+  # 固定 clock 覆盖传入的 at_ms
+  assert(log.render_line(l4, log.INFO, "x", 999999) ==
+    "1970-01-01 00:00:00.000 INFO: x", "fixed clock wins")
+  print("  log-02")
+
+case_emit() =
+  l = log.logger(log.INFO, "stdout")
+  wrote = l.debug("hidden")
+  assert(wrote == false, "debug filtered")
+  wrote = l.info("hello")
+  assert(wrote == true, "info emitted")
+  wrote = l.warn("careful")
+  assert(wrote == true, "warn emitted to stdout target")
+  l2 = log.set_template(l, "{level}: {message}")
+  wrote = l2.error("boom")
+  assert(wrote == true, "error emitted")
+  # auto 目标: 低于 min_level 丢掉; WARN 走 stderr (不进期望输出)
+  a = log.logger(log.WARN)
+  wrote = a.info("auto hidden")
+  assert(wrote == false, "info filtered at WARN")
+  wrote = a.warn("auto stderr")
+  assert(wrote == true, "warn emitted to auto stderr")
+  print("  log-03")
+
+case_targets() =
+  s = log.logger(log.DEBUG, "stderr")
+  wrote = s.warn("only stderr")
+  assert(wrote == true, "stderr target emitted")
+  # 模块函数入口 emit 返回新 Logger; logger 本身不可变
+  base = log.logger(log.WARN, "stdout")
+  base2 = log.emit(base, log.INFO, "dropped")
+  assert(base2.min_level == log.WARN, "emit keeps config")
+  assert(log.render_line(base2, log.INFO, "no", 0) == "[INFO] no", "pure render")
+  print("  log-04")
+
+main() =
+  *case_levels()
+  *case_render()
+  *case_emit()
+  *case_targets()
+  print("log ok")
+
+# --- 期望输出 ---
+#   log-01
+#   log-02
+# [INFO] hello
+# [WARN] careful
+# ERROR: boom
+#   log-03
+#   log-04
+# log ok

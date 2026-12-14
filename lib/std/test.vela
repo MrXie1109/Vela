@@ -1,0 +1,78 @@
+# test: 测试断言。配合 `vela test` 用。
+#
+# 约定 (不是新语法):
+#   * 测试文件叫 *_test.vela, 默认放在项目根的 tests/ 下 (递归找);
+#   * 文件当普通模块加载, 顶层定义里名字以 test_ 开头的零参函数就是用例,
+#     按定义顺序执行; main 不跑。
+#
+#   # tests/add_test.vela
+#   import std.test
+#
+#   export test_add, test_strings
+#
+#   test_add() =
+#     test.eq(1 + 2, 3)
+#
+#   test_strings() =
+#     test.eq("a" + "b", "ab", "字符串拼接")
+#
+# 下面的助手最后都走 assert: 失败时 `vela test` 把这条用例记成失败, 后面的
+# 用例照跑。
+
+import std.math
+
+# 值的展示: Str 加引号 ("a" 和 a 分得清), 其余就是 Str。
+show(v: Any) -> Str =
+  if type(v) == Str then "\"" + v + "\"" else Str(v)
+
+say(msg: Str, tail: Str) -> Str =
+  if msg == "" then tail else msg + ": " + tail
+
+# eq(actual, expected, msg = "") -> Nil
+# 相等判断用 ==。不等时断言失败, 消息里有期望值与实际值。
+eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
+  if actual == expected then
+    Nil
+  else
+    assert(false, say(msg, "expected " + show(expected) + ", got " + show(actual)))
+    Nil
+
+# neq(actual, expected, msg = "") -> Nil
+neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
+  if actual != expected then
+    Nil
+  else
+    assert(false, say(msg, "expected anything but " + show(expected)))
+    Nil
+
+# approx(actual, expected, eps, msg = "") -> Nil
+# 浮点/整数都可: |actual - expected| <= eps 算通过。
+approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
+  if math.abs(actual - expected) <= eps then
+    Nil
+  else
+    assert(false, say(msg, "expected " + show(expected) + " +- " + Str(eps) + ", got " + show(actual)))
+    Nil
+
+# is_true(cond, msg = "") -> Nil
+is_true(cond: Bool, msg: Str = "") -> Nil =
+  if cond then
+    Nil
+  else
+    assert(false, say(msg, "expected true, got false"))
+    Nil
+
+# is_false(cond, msg = "") -> Nil
+is_false(cond: Bool, msg: Str = "") -> Nil =
+  if cond then
+    assert(false, say(msg, "expected false, got true"))
+    Nil
+  else
+    Nil
+
+# fail(msg) -> Nil: 直接让这条用例失败。
+fail(msg: Str) -> Nil =
+  assert(false, msg)
+  Nil
+
+export eq, neq, approx, is_true, is_false, fail

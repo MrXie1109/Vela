@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.partition([1, 2, 3], fn(x) = x % 2 == 0)))

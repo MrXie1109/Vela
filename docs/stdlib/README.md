@@ -4,7 +4,7 @@ One signature, one sentence, one example per function.
 
 Conventions:
 
-- **The collection is the first argument**: `list.map(xs, f)`, `map.get(m, k, d)`
+- **The collection is the first argument**: `core.map(xs, f)`, `core.has(m, k)`
 - **A function that cannot fail returns `T`; a function that can fail returns `Ok(T) | Err(Str)`**
 - **Type parameters are written `'T`**: `List('T)`, `Map('K, 'V)`
 - `1..10` is a lazy `Range`; `[1..10]` is a `List`
@@ -15,27 +15,40 @@ Chinese version: [README.zh.md](README.zh.md)
 
 ## Modules
 
-| Module | Functions | Contents |
+| Module | Exports | Contents |
 |---|---|---|
-| [list](list.md) | 45 | Lists: map, filter, fold, slice, sort |
+| [core](core.md) | 74 | Core collections: the single `Result(T)` definition and its combinators, List functions, Map functions, and the overloads between them |
 | [string](string.md) | 40 | Strings: split, find, case, pad, parse |
-| [map](map.md) | 17 | Maps: read, write, merge, transform |
+| [iter](iter.md) | 23 | Lazy iterators: constructors, transforms, terminals (methods and module functions) |
+| [set](set.md) | 17 | Set operations over the built-in `Set`: add, remove, union, intersect, fold |
 | [math](math.md) | 35 | Math: trig, log, rounding, number theory |
 | [random](random.md) | 5 | Random numbers (thread-local generator, no seed) |
-| [fs](fs.md) | 20 | File system: read, write, directories, walk |
-| [path](path.md) | 10 | Path string operations (no file system access) |
+| [fs](fs.md) | 24 | File system: read, write, directories, walk, glob |
+| [path](path.md) | 12 | Path string operations (no file system access), including relative and match_glob |
 | [io](io.md) | 6 | Standard input and output |
 | [json](json.md) | 6 | JSON parsing and generation |
 | [csv](csv.md) | 3 | CSV parsing and generation (RFC 4180) |
 | [time](time.md) | 8 | Clock and elapsed time |
 | [date](date.md) | 13 | Dates (UTC) |
-| [os](os.md) | 9 | Process and environment |
+| [os](os.md) | 10 | Process and environment |
 | [hash](hash.md) | 4 | Hashes: SHA-256, MD5, CRC-32 |
+| [crypto](crypto.md) | 4 | SHA-512, HMAC-SHA256, constant-time compare, secure random bytes |
 | [net](net.md) | 9 | HTTP and URL encoding |
+| [url](url.md) | 13 | URL parsing, rebuilding and query helpers |
 | [regex](regex.md) | 8 | Regular expressions (RE2 subset) |
+| [encoding](encoding.md) | 6 | Hex, base64 and UTF-8 encoding/decoding |
+| [memory](memory.md) | 7 | Mutable atomic cells on the host heap (pointer is an `Int`) |
+| [serialize](serialize.md) | 2 | Encode values to `Bytes` and decode them back |
+| [stats](stats.md) | 15 | Descriptive statistics and `Dataset`/`Summary` records |
+| [cli](cli.md) | 21 | Command-line argument parsing: flags, options, help |
+| [log](log.md) | 30 | Leveled logging with immutable `Logger` configuration |
+| [process](process.md) | 9 | Run external commands and capture status/stdout/stderr |
+| [test](test.md) | 6 | Test assertions: equality, approximate, booleans (for `vela test`) |
+| [bench](bench.md) | 1 | Timing helper: `measure` returns min/median/max nanoseconds |
 
-16 modules, **238 exported functions**; plus 86 builtins (host primitives, 71 of
-them module-prefixed).
+28 modules, **411 exported names** (counted from `export` declarations in
+`lib/std/*.vela`, including types and constructors); host builtins are listed
+under Globals below and in the language reference.
 
 ---
 

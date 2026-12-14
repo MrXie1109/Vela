@@ -133,6 +133,8 @@ void diag_set_stack(std::vector<DiagFrame> fs) {
 
 bool diag_has_stack() { return !g_stack.empty(); }
 
+void diag_clear_stack() { g_stack.clear(); }
+
 void diag_set_source(const std::string& file, std::vector<std::string> lines) {
   g_lines[file] = std::move(lines);
 }

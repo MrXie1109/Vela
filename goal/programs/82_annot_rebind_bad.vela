@@ -1,0 +1,4 @@
+main() =
+  a: Int = 5
+  a = "str"
+  print(Str(a))

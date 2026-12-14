@@ -3,7 +3,7 @@
 # 考的是: 数值计算 + 并行。Vela 的卖点是"写起来像串行, 跑起来是并行" ——
 # 这个程序就是用来看它到底兑现了多少。
 
-import std.list (sort, sum, fold, take)
+import std.core (sort, sum, fold, take)
 import std.math
 import std.time
 

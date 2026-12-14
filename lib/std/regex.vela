@@ -39,7 +39,7 @@
 #   Grp((内层, 分组号)) / Bol / Eol
 type Re = Lit(Any) | Dot | Cls(Any) | Seq(Any) | Alt(Any) | Rep(Any) | Grp(Any) | Bol | Eol
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export is_match, find, find_all, captures, capture_all, replace, replace_all,
 export split
@@ -274,7 +274,7 @@ compile(pattern) =
 
 # ---------- 匹配 ----------
 # 状态 = (位置, 分组表), 分组表是 List((起点, 终点)), (-1, -1) 表示这组没参与。
-# 续延 k: (状态, fuel) -> ([状态], fuel)。它拿到的是 "后面全匹配上了" 之后该
+# 续延 k: Fn(状态, fuel) -> ([状态], fuel)。它拿到的是 "后面全匹配上了" 之后该
 # 继续做的事, 回溯就发生在 "同一个位置有多个 k 调用结果" 这里。
 
 init_caps(ng) = for k in [1..ng] => (-1, -1)

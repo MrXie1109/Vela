@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.merge({"a": 1}, {"a": 2})))

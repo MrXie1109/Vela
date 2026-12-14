@@ -214,6 +214,12 @@ struct Lexer {
         lex_string(true);
         continue;
       }
+      // b"..." 是字节串字面量。
+      if (c == 'b' && at(1) == '"') {
+        i += 1;
+        lex_bytes();
+        continue;
+      }
       if (c == '"') {
         lex_string(false);
         continue;
@@ -298,6 +304,55 @@ struct Lexer {
       }
     }
     emit(is_float ? Token::K::Float : Token::K::Int, src.substr(start, i - start));
+  }
+
+  // 字节串字面量 `b"..."`: 内容按字节收, 只做转义。
+  // 额外支持 \xHH (两位十六进制); 不做插值。
+  void lex_bytes() {
+    i += 1;  // 开头的 "
+    std::string val;
+    for (;;) {
+      if (eof()) err("unterminated escape in bytes literal");
+      char c = src[i];
+      if (c == '"') {
+        i += 1;
+        break;
+      }
+      if (c == '\n' || c == '\r') err("bytes literal cannot span lines");
+      if (c != '\\') {
+        val += c;
+        i += 1;
+        continue;
+      }
+      i += 1;
+      if (eof()) err("escape at end of input");
+      char e = src[i];
+      i += 1;
+      switch (e) {
+        case 'n': val += '\n'; break;
+        case 't': val += '\t'; break;
+        case 'r': val += '\r'; break;
+        case '0': val += '\0'; break;
+        case '\\': val += '\\'; break;
+        case '"': val += '"'; break;
+        case '\'': val += '\''; break;
+        case 'x': {
+          if (i + 1 >= src.size() || hex_val(src[i]) < 0 || hex_val(src[i + 1]) < 0)
+            err("\\x needs exactly two hex digits");
+          int hi = hex_val(src[i]);
+          int lo = hex_val(src[i + 1]);
+          val += static_cast<char>((hi << 4) | lo);
+          i += 2;
+          break;
+        }
+        default: {
+          std::string m = "unknown escape \\";
+          m += e;
+          err(m);
+        }
+      }
+    }
+    emit(Token::K::Bytes, val);
   }
 
   void lex_string(bool interp = false) {

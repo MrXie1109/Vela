@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.intersperse([1, 2, 3], 0)))

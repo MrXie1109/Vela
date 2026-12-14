@@ -120,6 +120,54 @@ struct Compiler {
     return (int)b->funcs.size() - 1;
   }
 
+  // 把形参的默认值表达式编成子代码, 连同 *args / **kw 的名字写进函数元信息。
+  void set_params_meta(int f, const std::vector<ExprPtr>& defaults,
+                       const std::string& vararg, const std::string& kwarg) {
+    std::vector<int> ds;
+    ds.reserve(defaults.size());
+    for (size_t k = 0; k < defaults.size(); ++k) {
+      if (!defaults[k]) { ds.push_back(-1); continue; }
+      ds.push_back(subexpr(defaults[k], defaults[k]->line));
+    }
+    b->funcs[(size_t)f].param_defaults = std::move(ds);
+    b->funcs[(size_t)f].vararg = vararg;
+    b->funcs[(size_t)f].kwarg = kwarg;
+  }
+
+  void compile_call_kw(const ExprPtr& e, bool tail) {
+    const int npos = (int)e->args.size();
+    const bool has_star = (bool)e->star_arg;
+    const bool has_dstar = (bool)e->dstar_arg;
+    const bool fork = npos >= 2;
+    for (size_t k = 0; k < e->args.size(); ++k) {
+      if (fork) {
+        int sub = subexpr(e->args[k], e->args[k] ? e->args[k]->line : 0);
+        emit(Op::ArgFork, sub);
+      } else {
+        compile_expr(e->args[k], false);
+      }
+    }
+    if (has_star) compile_expr(e->star_arg, false);
+    for (size_t k = 0; k < e->kw_args.size(); ++k)
+      compile_expr(e->kw_args[k].second, false);
+    if (has_dstar) compile_expr(e->dstar_arg, false);
+    std::string names;
+    for (size_t k = 0; k < e->kw_args.size(); ++k) {
+      if (k) names += ",";
+      names += e->kw_args[k].first;
+    }
+    const int kwi = names.empty() ? -1 : add_name(names);
+    int64_t imm = (int64_t)e->kw_args.size();
+    if (has_star) imm |= ((int64_t)1 << 32);
+    if (has_dstar) imm |= ((int64_t)1 << 33);
+    if (e->lhs && e->lhs->kind == NK::Var) {
+      emit(tail ? Op::TailCallConstKw : Op::CallConstKw, add_name(e->lhs->s), npos, kwi, imm);
+    } else {
+      compile_expr(e->lhs, false);
+      emit(tail ? Op::TailCallKw : Op::CallKw, 0, npos, kwi, imm);
+    }
+  }
+
   // 一个表达式包成 0 元代码对象 (绑定的右值、guard 都要能单独跑)。
   int subexpr(const ExprPtr& e, int line) {
     int sub = new_func("", {}, nullptr, line);
@@ -212,6 +260,12 @@ struct Compiler {
         emit(Op::PushS, add_name(e->s));
         break;
 
+      case NK::Bytes: {
+        b->consts.push_back(mk_bytes(e->s));
+        emit(Op::PushF, (int)b->consts.size() - 1);
+        break;
+      }
+
       case NK::Bool:
         emit(e->b ? Op::True : Op::False);
         break;
@@ -221,6 +275,21 @@ struct Compiler {
         break;
 
       case NK::Call: {
+        if (!e->kw_args.empty() || e->star_arg || e->dstar_arg) {
+          compile_call_kw(e, tail);
+          break;
+        }
+        // `recv.name(args...)` 统一走 MethodCall: 运行时先看 recv 有没有
+        // 字段 name (模块函数/函数字段就是普通字段调用), 没有再按方法解析。
+        if (e->lhs && e->lhs->kind == NK::Field && e->lhs->lhs) {
+          const ExprPtr& recv = e->lhs->lhs;
+          compile_expr(recv, false);
+          for (size_t k = 0; k < e->args.size(); ++k) compile_expr(e->args[k], false);
+          int name_idx = add_name(e->lhs->s);
+          int var_idx = recv->kind == NK::Var ? add_name(recv->s) : -1;
+          emit(Op::MethodCall, (int)e->args.size(), name_idx, var_idx);
+          break;
+        }
         // 类型是**一等对象**: `Int` 本身就是个值, 所以 `Int()` 是合法的零参数
         // 调用, 得到这个类型的零值。在编译期就折成常量 —— 运行期再走一次
         // 转换内建的调用只是绕远路。
@@ -233,6 +302,7 @@ struct Compiler {
           if (n == "Nil")   { emit(Op::Nil); break; }
           if (n == "List")  { emit(Op::MkList, 0); break; }
           if (n == "Map")   { emit(Op::MkMap0); break; }
+          if (n == "Set")   { emit(Op::MkSet0); break; }
         }
         int argc = (int)e->args.size();
         // 求值顺序: 实参先, 被调者后 —— 沿用求值器定下的顺序。
@@ -282,15 +352,20 @@ struct Compiler {
           patch(je, here());
           break;
         }
-        compile_expr(e->lhs, false);
-        compile_expr(e->rhs, false);
-        emit(Op::Bin, add_name(e->s), e->line);
+        {
+          int lv = (e->lhs && e->lhs->kind == NK::Var) ? add_name(e->lhs->s) : -1;
+          int rv = (e->rhs && e->rhs->kind == NK::Var) ? add_name(e->rhs->s) : -1;
+          compile_expr(e->lhs, false);
+          compile_expr(e->rhs, false);
+          emit(Op::Bin, add_name(e->s), e->line, lv, rv);
+        }
         break;
       }
 
       case NK::Un: {
+        int v = (e->lhs && e->lhs->kind == NK::Var) ? add_name(e->lhs->s) : -1;
         compile_expr(e->lhs, false);
-        emit(Op::Un, add_name(e->s), e->line);
+        emit(Op::Un, add_name(e->s), e->line, v);
         break;
       }
 
@@ -350,6 +425,7 @@ struct Compiler {
 
       case NK::Lambda: {
         int f = new_func("", e->params, e->body, e->line);
+        set_params_meta(f, e->param_defaults, e->vararg, e->kwarg);
         if (e->body) compile_block(*e->body, f);
         else {
           int save = cur;
@@ -482,6 +558,13 @@ struct Compiler {
         break;
       }
 
+      case NK::SetLit: {
+        if (e->args.empty()) { emit(Op::MkSet0); break; }
+        for (auto& a : e->args) compile_expr(a, false);
+        emit(Op::MkSet, (int)e->args.size());
+        break;
+      }
+
       case NK::Record: {
         if (e->fields.empty()) {
           emit(Op::MkMap0);   // 防御: parse_paren 不允许空 record
@@ -529,9 +612,10 @@ struct Compiler {
       }
 
       case NK::Index: {
+        int v = (e->lhs && e->lhs->kind == NK::Var) ? add_name(e->lhs->s) : -1;
         compile_expr(e->lhs, false);
         compile_expr(e->rhs, false);
-        emit(Op::Index);
+        emit(Op::Index, 0, 0, v);
         break;
       }
 
@@ -578,15 +662,25 @@ struct Compiler {
       td.name = def.name;
       td.is_fn = def.is_fn;
       // 体就是 `extern "path"`: 不编字节码, 记下路径交运行期处理。
-      if (def.is_fn && def.body && def.body->kind == NK::Extern) {
+      //
+      // 换行写法 (`f(a) =` 然后缩进的 `extern ...`) 会被解析成只有一个尾
+      // 表达式的 BlockLit。那和同一行写的是同一个东西, 这里剥掉那层壳 ——
+      // 否则函数会正常编译, 然后返回一个"extern 函数值", 调用方看到的是
+      // <fn> 而不是结果。
+      ExprPtr extern_body = def.body;
+      if (extern_body && extern_body->kind == NK::BlockLit && extern_body->body &&
+          extern_body->body->binds.empty() && extern_body->body->tail &&
+          extern_body->body->tail->kind == NK::Extern)
+        extern_body = extern_body->body->tail;
+      if (def.is_fn && extern_body && extern_body->kind == NK::Extern) {
         int f = new_func(def.name, def.params, nullptr, def.line, def.param_types,
                          def.return_type);
-        b->funcs[f].extern_path = def.body->s;
+        b->funcs[f].extern_path = extern_body->s;
         b->funcs[f].extern_symbol =
-            (!def.body->args.empty() && def.body->args[0]->kind == NK::Str)
-                ? def.body->args[0]->s
+            (!extern_body->args.empty() && extern_body->args[0]->kind == NK::Str)
+                ? extern_body->args[0]->s
                 : def.name;
-        for (auto& arg : def.body->args)
+        for (auto& arg : extern_body->args)
           if (arg && arg->kind == NK::Bool && arg->b) b->funcs[f].extern_slow = true;
         td.func = f;
         defs.push_back(td);
@@ -601,6 +695,7 @@ struct Compiler {
         }
         int f = new_func(def.name, def.params, blk, def.line, def.param_types,
                          def.return_type);
+        set_params_meta(f, def.param_defaults, def.vararg, def.kwarg);
         cur_fn_name = def.name;
         compile_block(*blk, f);
         cur_fn_name.clear();
@@ -609,7 +704,7 @@ struct Compiler {
         // 非尾调用: 这一帧是顶层代码本身 (REPL 的裸表达式), 报错时它就是
         // 调用栈的第一层 <module>。尾调用会把它换成被调函数, 顶层那一行就
         // 从栈里消失, 用户看不出"这句话是从哪儿开始的"。
-        int f = new_func("", {}, nullptr, def.line);
+        int f = new_func("", {}, nullptr, def.line, {}, def.return_type);
         int save = cur;
         cur = f;
         // 值位置上的 extern 也要知道这条定义叫什么 —— 符号名默认就取它。
@@ -659,7 +754,13 @@ BcCompiled bc_compile_into(const Program& prog,
     }
   }
   for (const TypeDef& td : prog.types) {
-    if (td.is_record) continue;
+    if (td.is_record) {
+      BcModule::RecordInfo ri;
+      ri.name = td.name;
+      ri.fields = td.variants;   // record 解析时把字段名也填在 variants 里
+      out.records.push_back(std::move(ri));
+      continue;
+    }
     BcModule::TypeInfo ti;
     ti.name = td.name;
     ti.variants = td.variants;
@@ -680,6 +781,7 @@ std::shared_ptr<BcModule> bc_compile(const Program& prog, const std::string& fil
   auto m = std::make_shared<BcModule>();
   m->base = g_base;
   m->types = c.types;
+  m->records = c.records;
   m->defs = c.defs;
   m->imports = prog.imports;
   m->first_func = c.first_func;
@@ -721,9 +823,12 @@ const char* op_name(Op op) {
     case Op::MkRange: return "MKRANGE";
     case Op::MkMap0: return "MKMAP0";
     case Op::MkMap:  return "MKMAP";
+    case Op::MkSet0: return "MKSET0";
+    case Op::MkSet:  return "MKSET";
     case Op::MkRec: return "MKREC";
     case Op::MkUpd: return "MKUPD";
     case Op::Field: return "FIELD";
+    case Op::MethodCall: return "METHODCALL";
     case Op::TryModField: return "TRYMODFIELD";
     case Op::Index: return "INDEX";
     case Op::MakeFn: return "MAKEFN";
@@ -753,6 +858,10 @@ const char* op_name(Op op) {
     case Op::MkRangeObj: return "MKRANGEOBJ";
     case Op::Break: return "BREAK";
     case Op::Continue: return "CONTINUE";
+    case Op::CallKw: return "CALLKW";
+    case Op::TailCallKw: return "TAILCALLKW";
+    case Op::CallConstKw: return "CALLCONSTKW";
+    case Op::TailCallConstKw: return "TAILCALLCONSTKW";
   }
   // 走到这里说明 Op 加了新成员而这里没跟着加。别返回 '?' 就完事 ——
   // 反汇编是排查字节码的唯一窗口, 名字对不上等于看不见那条指令。
@@ -797,6 +906,12 @@ std::string bc_disasm(const std::shared_ptr<BcModule>& m) {
         case Op::CallConst:
         case Op::TailCallConst:
           out << " " << m->base->names[(size_t)in.a] << " argc=" << in.b;
+          break;
+        case Op::CallKw:
+        case Op::TailCallKw:
+        case Op::CallConstKw:
+        case Op::TailCallConstKw:
+          out << " pos=" << in.b << " kw=" << in.c;
           break;
         case Op::Jmp:
         case Op::JmpF:

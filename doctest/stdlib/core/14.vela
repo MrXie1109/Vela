@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.all([1, 2], fn(x) = x > 0)))

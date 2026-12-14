@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.dedup([1, 1, 2, 2, 1])))

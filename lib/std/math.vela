@@ -17,6 +17,8 @@
 
 
 # export 一行是一个声明 (逗号后面换行就截断了), 所以分成四行写。
+import std.core (Result)
+
 export pi, e, abs, min, max, clamp, sign, floor, ceil, round, trunc
 export sqrt, cbrt, pow, isqrt, exp, log, log2, log10
 export sin, cos, tan, asin, acos, atan, atan2, hypot
@@ -89,9 +91,9 @@ isqrt_go(n, x) =
   y = (x + n / x) / 2
   if y >= x then x else isqrt_go(n, y)
 
-isqrt(n: Int) -> Int =
-  assert(n >= 0, "isqrt: negative input")
-  if n < 2 then n else isqrt_go(n, n)
+isqrt(n: Int) -> Result(Int) =
+  if n < 0 then Err("isqrt: negative input")
+  else Ok(if n < 2 then n else isqrt_go(n, n))
 
 # ---- sqrt: 牛顿迭代, 次数写死 ----
 # Vela 没有 break, 也不该靠"收敛了没"来退出: 固定次数最简单也最可预测。
@@ -232,9 +234,9 @@ gcd(a: Int, b: Int) -> Int = if b == 0 then abs(a) else gcd(b, a % b)
 lcm(a: Int, b: Int) -> Int = if a == 0 || b == 0 then 0 else abs(a / gcd(a, b) * b)
 
 # 累乘。溢出自动转大整数, 所以 25! 是精确的, 不用在这里判上界。
-factorial(n: Int) -> Int =
-  assert(n >= 0, "factorial: negative input")
-  for i in [1..n], acc = 1 => acc * i
+factorial(n: Int) -> Result(Int) =
+  if n < 0 then Err("factorial: negative input")
+  else Ok(for i in [1..n], acc = 1 => acc * i)
 
 # ---- 浮点判定 ----
 # 两个都不需要内建: NaN 的定义就是"和自己不相等"; Inf 的定义是"减自己得 NaN"。

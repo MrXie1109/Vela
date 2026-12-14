@@ -6,43 +6,43 @@
 #   - shuffle 是排列
 
 import std.random
-import std.list
-import std.map
+import std.core
 
 # 统计每个值出现几次
 tally(xs) =
   for x in xs, acc = {} =>
-    map.set(acc, Str(x), map.get(acc, Str(x), 0) + 1)
+    acc[Str(x)] = if core.has(acc, Str(x)) then acc[Str(x)] + 1 else 1
+    acc
 
 case_range() =
   # int: [lo, hi)
   xs = for i in [0..2000] => random.int(1, 7)
-  assert(list.all(xs, fn(x) = x >= 1 && x <= 6), "int in [1, 7)")
+  assert(core.all(xs, fn(x) = x >= 1 && x <= 6), "int in [1, 7)")
   # 2000 次里六个值都该出现
   counts = tally(xs)
   for v in [1, 2, 3, 4, 5, 6] =>
-    assert(map.get(counts, Str(v), 0) > 0, "value " + Str(v) + " appears")
+    assert(core.get(counts, Str(v), 0) > 0, "value " + Str(v) + " appears")
 
   # lo == hi: 只有一个值
   assert(random.int(5, 5) == 5, "empty range gives lo")
 
   # float: [0.0, 1.0)
   fs = for i in [0..500] => random.float()
-  assert(list.all(fs, fn(x) = x >= 0.0 && x < 1.0), "float in [0, 1)")
+  assert(core.all(fs, fn(x) = x >= 0.0 && x < 1.0), "float in [0, 1)")
 
   print("  range")
 
 case_values() =
   # bool 两边都出现过
   bs = for i in [0..200] => random.bool()
-  assert(list.any(bs, fn(b) = b), "bool gives true")
-  assert(list.any(bs, fn(b) = !b), "bool gives false")
+  assert(core.any(bs, fn(b) = b), "bool gives true")
+  assert(core.any(bs, fn(b) = !b), "bool gives false")
 
   # choice 只给表里的元素
   xs = [10, 20, 30]
   cs = for i in [0..300] => random.choice(xs)
-  assert(list.all(cs, fn(x) = list.contains(xs, x)), "choice picks from list")
-  assert(length(list.unique(cs)) > 1, "choice varies")
+  assert(core.all(cs, fn(x) = core.contains(xs, x)), "choice picks from list")
+  assert(length(core.unique(cs)) > 1, "choice varies")
 
   print("  values")
 
@@ -51,7 +51,7 @@ case_shuffle() =
   ys = random.shuffle(xs)
   # 是排列: 长度一样, 排序后一样
   assert(length(ys) == length(xs), "shuffle keeps length")
-  assert(list.sort(ys) == list.sort(xs), "shuffle is a permutation")
+  assert(core.sort(ys) == core.sort(xs), "shuffle is a permutation")
   # 原表不动
   assert(xs == [1, 2, 3, 4, 5], "shuffle leaves the input alone")
 
@@ -67,11 +67,11 @@ case_varies() =
     a = random.int(0, 1000000)
     b = random.int(0, 1000000)
     a != b
-  assert(list.any(hits, fn(x) = x), "consecutive draws differ")
+  assert(core.any(hits, fn(x) = x), "consecutive draws differ")
 
   # for 里直接调就行 —— 内建用的是线程局部状态, 不经过 Vela 的值
   seq = for i in [0..50] => random.int(0, 1000000)
-  assert(length(list.unique(seq)) > 40, "sequence in for varies")
+  assert(length(core.unique(seq)) > 40, "sequence in for varies")
 
   print("  varies")
 

@@ -14,7 +14,7 @@
 # **删掉**这个变量 (之后再 env() 它是 Err, 不是 Ok("")), 而 POSIX 的 setenv
 # 会留下一个空串。写可移植的脚本时别拿空串当"清空值"用。
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export args, env, set_env, exit, platform, hostname, pid, cwd, chdir, system
 
@@ -27,7 +27,7 @@ set_env(name: Str, value: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "ve
 # exit 留在内建里: 它要做的是"排空输出队列 -> 让 VM 正常收摊 -> 退进程"。
 # 外部函数只会 exit(3), 那时 worker 线程还在跑, 队列还没排空, 退出阶段直接
 # 抛 std::system_error。
-exit: (Int) -> Nil = __builtins.os.exit
+exit: Fn(Int) -> Nil = __builtins.os.exit
 
 platform() -> Str = extern "vela:libvela" "vela_os_platform"
 

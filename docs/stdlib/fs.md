@@ -88,4 +88,17 @@ Creates a unique temporary directory and returns its path.
 
     fs.mkdtemp("vela")              # Ok("C:/temp/vela1234-0")
 
+### glob(pattern: Str) -> Ok(List(Str)) | Err(Str)
+Finds paths matching a wildcard pattern. `*` matches any run of characters
+within one segment, `?` one character, `[...]` a character class, and `**` (as
+a whole segment) zero or more directories. Both `/` and `\` are accepted in the
+pattern; results use `/`, are normalized, and are ordered depth-first with each
+directory sorted by name. Files and directories below the static prefix are
+returned (the prefix itself is not). A pattern without wildcards is an
+existence check: `Ok([normalized])` when it exists, otherwise `Ok([])`; a
+missing static prefix also gives `Ok([])`.
+
+    fs.glob("src/**/*.vela")        # Ok(["src/a.vela", "src/std/iter.vela", …])
+    fs.glob("docs/*.md")            # Ok(["docs/ffi.md", "docs/language.md", …])
+
 ---

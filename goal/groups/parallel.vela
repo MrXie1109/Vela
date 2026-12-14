@@ -13,7 +13,7 @@
 # 规范: 8.11.3、9.6.2、12.1、12.4、12.5、12.6.2、12.7、12.8、13.1、13.6.1、13.6.2
 
 import std.time
-import std.list (map, sort_by)
+import std.core (map, sort_by)
 import "../programs/util" as u
 import "../programs/cache_deps_a" as deps
 
@@ -115,7 +115,7 @@ case_gc() =
 
 # 18: 这个 case 专门去摸缓存要还原的三样东西:
 #   池里的段     —— for 分片、record 字段区间的下标
-#   AST 树       —— 闭包回调走树遍历 (list.map / sort_by)
+#   AST 树       —— 闭包回调走树遍历 (core.map / sort_by)
 #   模块 export  —— ../programs/util 是另一份独立缓存条目,
 #                   ../programs/cache_deps_a 再往下拖一层依赖
 # 冷跑 (miss) 和热跑 (hit) 的输出必须逐字节一样, 所以这里只断言语义,
@@ -176,7 +176,7 @@ case_stack() =
 # 4) 大量短命算术值: 让 Value 的块反复被复用
 #
 # 判据是**值全对**, 不是"跑完不崩": 复用出错最典型的表现是读到别人那一轮的值。
-cap_closure(x: Int) -> Int -> Int =
+cap_closure(x: Int) -> Fn(Int) -> Int =
   fn(y) = x * 1000 + y
 
 deep(n: Int) -> Int =

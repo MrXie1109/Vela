@@ -3,7 +3,7 @@
 ```console
 vela> import std.string
 vela> print(Str(string.split("a,b", ",")))
-["a", "b"]
+Ok(["a", "b"])
 ```
 
 ### split_lines(s: Str) -> List(Str)
@@ -96,13 +96,13 @@ vela> print(Str(string.capitalize("hello")))
 Hello
 ```
 
-### char_at(s: Str, i: Int) -> Str
+### char_at(s: Str, i: Int) -> Ok(Str) | Err(Str)
 The code point at index `i`. Out of range is an error.
 
 ```console
 vela> import std.string
 vela> print(Str(string.char_at("abc", 1)))
-b
+Ok("b")
 ```
 
 ### substring(s: Str, start: Int, stop: Int) -> Str
@@ -276,22 +276,22 @@ vela> print(Str(string.is_space(" ")))
 true
 ```
 
-### pad_start(s: Str, n: Int, c: Str) -> Str
+### pad_start(s: Str, n: Int, c: Str) -> Ok(Str) | Err(Str)
 Pads on the left up to length `n`.
 
 ```console
 vela> import std.string
 vela> print(Str(string.pad_start("7", 3, "0")))
-007
+Ok("007")
 ```
 
-### pad_end(s: Str, n: Int, c: Str) -> Str
+### pad_end(s: Str, n: Int, c: Str) -> Ok(Str) | Err(Str)
 Pads on the right up to length `n`.
 
 ```console
 vela> import std.string
 vela> print(Str(string.pad_end("7", 3, "0")))
-700
+Ok("700")
 ```
 
 ### truncate(s: Str, n: Int) -> Str

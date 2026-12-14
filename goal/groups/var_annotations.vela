@@ -1,0 +1,16 @@
+# 局部变量类型标注与重绑定检查
+main() =
+  a: Int = 5
+  a = 6
+  b: Str = "s"
+  b: Int = 2
+  b = 3
+  c = 5
+  c = "str"
+  d: Any = 1
+  d = true
+  assert(a == 6 && b == 3 && c == "str" && d == true, "annotations")
+  print("var annotations ok")
+
+# --- 期望输出 ---
+# var annotations ok

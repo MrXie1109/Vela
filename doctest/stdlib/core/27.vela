@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.scan([1, 2, 3], 0, fn(a, x) = a + x)))

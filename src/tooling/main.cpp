@@ -24,6 +24,7 @@
 #include "pkg_cmd.h"
 #include "repl.h"
 #include "runtime.h"
+#include "tool_cmd.h"
 #include "value.h"
 
 // ---------------------------- 双引擎 ----------------------------
@@ -50,14 +51,18 @@ extern int bc_run_file(const std::string& path) VELA_WEAK;
 
 namespace {
 
-const char* const kVersion = "vela 0.1.0";
+const char* const kVersion = "vela 0.2.0";
 
 const char* const kUsage =
     "usage:\n"
     "  vela                                 interactive session (bytecode)\n"
     "  vela <file.vela>                     run a file (bytecode engine by default)\n"
     "  vela lex <file.vela>                 dump the token stream (debug)\n"
-    "  vela env [-w KEY=VALUE | -u KEY]     show or change the environment\n"
+    "  vela check [FILE...] [--json]        compile without running; report diagnostics\n"
+    "  vela test [PATH...] [-k SUBSTR] [--list] [--json]\n"
+    "                                       run test_* functions in *_test.vela\n"
+    "  vela env [DIR]                       create a virtual environment\n"
+    "  vela env --show                      show the effective settings\n"
     "  vela init [import-path]              write vela.json for a new package\n"
     "  vela add <path>[@constraint] [--path DIR]  add a dependency\n"
     "  vela remove <path>                   drop a dependency\n"
@@ -67,6 +72,15 @@ const char* const kUsage =
     "  vela tree                            print the dependency tree\n"
     "  vela vendor                          install and mark vela_modules/ as vendored\n"
     "  vela verify                          check the project against the spec\n"
+    "  vela why <import-path>               explain which constraints pulled a package in\n"
+    "  vela outdated [--json]               list git packages newer than vela.lock pins\n"
+    "  vela doctor [--json] [--strict]      check the toolchain, directories and vela.lock\n"
+    "  vela cache list|prune|verify [...]   inspect, prune or verify the caches\n"
+    "  vela doc [PATH...] [--json]          export signatures and comments (text or symbol index)\n"
+    "  vela bench [PATH...] [-k SUBSTR] [--reps N] [--warmup N] [--json]\n"
+    "                                       time bench_* functions in *_bench.vela\n"
+    "  vela fmt [PATH...] [--check] [--json]\n"
+    "                                       whitespace-hygiene formatting (--check: report only)\n"
     "  vela --version                       print version\n"
     "\n"
     "  --explain    may appear anywhere; writes scheduling stats to stderr\n"
@@ -113,6 +127,7 @@ const char* kind_name(Token::K k) {
     case Token::K::Int:     return "INT";
     case Token::K::Float:   return "FLOAT";
     case Token::K::Str:     return "STR";
+    case Token::K::Bytes:   return "BYTES";
     case Token::K::Ident:   return "IDENT";
     case Token::K::TypeName: return "TYPE";
     case Token::K::TypeVar: return "TYPEVAR";
@@ -193,6 +208,8 @@ int dispatch(int argc, char** argv, Engine engine) {
     if (argc != 3) return usage("`lex` takes exactly one file argument");
     return cmd_lex(argv[2]);
   }
+  if (cmd == "check") return vela::tooling::cmd_check(argc, argv);
+  if (cmd == "test") return vela::tooling::cmd_test(argc, argv);
   if (cmd == "env") return vela::pkg::cmd_env(argc, argv);
   if (cmd == "add") return vela::pkg::cmd_add(argc, argv);
   if (cmd == "remove") {
@@ -227,6 +244,13 @@ int dispatch(int argc, char** argv, Engine engine) {
     if (argc > 3) return usage("`init` takes at most one import path");
     return vela::pkg::cmd_init(argc, argv);
   }
+  if (cmd == "why") return vela::tooling::cmd_why(argc, argv);
+  if (cmd == "outdated") return vela::tooling::cmd_outdated(argc, argv);
+  if (cmd == "doctor") return vela::tooling::cmd_doctor(argc, argv);
+  if (cmd == "cache") return vela::tooling::cmd_cache(argc, argv);
+  if (cmd == "doc") return vela::tooling::cmd_doc(argc, argv);
+  if (cmd == "bench") return vela::tooling::cmd_bench(argc, argv);
+  if (cmd == "fmt") return vela::tooling::cmd_fmt(argc, argv);
   // run 没了: 解释器的常规习惯是文件名直接跟在命令后面 (同 python / node)。
   // 还写 `vela run x.vela` 的脚本会在这里拿到一句明确的话, 而不是"打不开 run"。
   if (cmd == "run")

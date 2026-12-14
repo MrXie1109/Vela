@@ -66,11 +66,38 @@ std::string pick(const Json& settings, const char* key, const std::string& fallb
   return fallback;
 }
 
+// 虚拟环境的标记文件。一个目录里有它，就是 vela 环境。
+const char* const kEnvMarker = "vela-env.json";
+
+// 从 dir 往上找当前生效的虚拟环境：
+//   - dir 本身带标记 -> 就是它
+//   - dir 下有 .vela-env 且带标记 -> 那个
+// 找不到返回空串。
+std::string find_env_dir(const std::string& dir) {
+  std::string cur = normalize(absolute(dir));
+  for (;;) {
+    if (is_file(path_join(cur, kEnvMarker))) return cur;
+    const std::string nested = path_join(cur, ".vela-env");
+    if (is_file(path_join(nested, kEnvMarker))) return nested;
+    const std::string up = dir_name(cur);
+    if (up.empty() || up == cur) return std::string();
+    cur = normalize(up);
+  }
+}
+
+// VELA_HOME 的取值顺序: 环境变量 > 当前虚拟环境 > ~/.vela。
+std::string effective_home() {
+  const std::string env = getenv_str("VELA_HOME");
+  if (!env.empty()) return env;
+  const std::string found = find_env_dir(".");
+  if (!found.empty()) return found;
+  return path_join(home_dir(), ".vela");
+}
+
 }  // namespace
 
 Env Env::load() {
-  const std::string raw_home = getenv_str("VELA_HOME");
-  const std::string home = raw_home.empty() ? path_join(home_dir(), ".vela") : raw_home;
+  const std::string home = effective_home();
   const Json settings = read_settings(home);
 
   Env e;
@@ -184,9 +211,7 @@ std::vector<std::pair<std::string, std::string>> Env::listing() const {
 
 void Env::write_setting(const std::string& key, const std::string& value) {
   if (!known_key(key)) pkg_fail("unknown setting \"" + key + "\"");
-  const std::string home = getenv_str("VELA_HOME").empty()
-                               ? path_join(home_dir(), ".vela")
-                               : getenv_str("VELA_HOME");
+  const std::string home = effective_home();
   mkdir_p(home);
   Json j = read_settings(home);
   j.set(key, Json::string(value));
@@ -195,9 +220,7 @@ void Env::write_setting(const std::string& key, const std::string& value) {
 
 void Env::unset_setting(const std::string& key) {
   if (!known_key(key)) pkg_fail("unknown setting \"" + key + "\"");
-  const std::string home = getenv_str("VELA_HOME").empty()
-                               ? path_join(home_dir(), ".vela")
-                               : getenv_str("VELA_HOME");
+  const std::string home = effective_home();
   Json j = read_settings(home);
   Json next = Json::object();
   for (size_t i = 0; i < j.entries().size(); ++i)

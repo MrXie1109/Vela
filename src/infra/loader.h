@@ -42,7 +42,7 @@ std::string module_dir_of(const std::string& file);
 /// 但 REPL / 批量跑文件时得能重来。
 void loader_reset();
 
-/// 标准库目录: 里面放的是普通 .vela 文件(std/list.vela 之类)。
+/// 标准库目录: 里面放的是普通 .vela 文件(std/core.vela 之类)。
 /// 编译器不认识它们的内容, 只是按搜索路径找文件 —— 和 C++ 找 \<vector\> 一样。
 /// 搜索顺序: VELA_STDLIB 环境变量 -> 可执行文件同级 lib/ -> 上级 lib/ -> 编译期默认。
 std::string stdlib_dir();

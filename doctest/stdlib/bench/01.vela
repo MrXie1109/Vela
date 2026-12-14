@@ -1,0 +1,5 @@
+import std.bench
+
+match bench.measure(fn() = 1 + 1, 5, 1)
+  Ok((lo, med, hi)) => print(Str(lo <= med && med <= hi))
+  Err(m) => print(m)

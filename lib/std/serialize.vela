@@ -1,0 +1,11 @@
+# serialize: 把值编码成 Bytes / 从 Bytes 解码回来。
+# 允许: Nil, Bool, Int, Float, Str, Bytes, List, Tuple, Record, Map。
+# 其余 (Fn / Builtin / Type / Adt / Range / 未就绪值) 编码时是运行时诊断。
+# encode 返回 Bytes; decode 返回 Ok(v) | Err(msg)。
+# 格式见 src/ext/serialize.c 顶部注释; 小端, 自描述。
+
+encode(v: Any) -> Bytes = extern "vela:libvela" "vela_serialize_encode"
+
+decode(b: Bytes) -> Ok(Any) | Err(Str) = extern "vela:libvela" "vela_serialize_decode"
+
+export encode, decode

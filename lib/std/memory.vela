@@ -1,0 +1,20 @@
+# memory: 可变状态。指针就是一个 Int (宿主内存地址)。
+# 单元是 malloc 出来的, 不用了要调 free 释放 (没有 GC)。
+# read/write 用松弛原子; 带 a 的 (aread / awrite / aexchange) 用顺序一致原子。
+# 单元里放的是 Bytes。
+
+alloc(b: Bytes) -> Int = extern "vela:libvela" "vela_memory_alloc"
+
+free(p: Int) -> Nil = extern "vela:libvela" "vela_memory_free"
+
+read(p: Int) -> Bytes = extern "vela:libvela" "vela_memory_read"
+
+write(p: Int, b: Bytes) -> Nil = extern "vela:libvela" "vela_memory_write"
+
+aread(p: Int) -> Bytes = extern "vela:libvela" "vela_memory_aread"
+
+awrite(p: Int, b: Bytes) -> Nil = extern "vela:libvela" "vela_memory_awrite"
+
+aexchange(p: Int, b: Bytes) -> Bytes = extern "vela:libvela" "vela_memory_aexchange"
+
+export alloc, free, read, write, aread, awrite, aexchange

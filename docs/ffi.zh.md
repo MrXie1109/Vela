@@ -19,7 +19,7 @@ add(a: Int, b: Int) -> Int = extern "build/libdemo.so"
 add(a: Int, b: Int) -> Int = extern "build/libdemo.so"
 
 # 2. 值绑定 —— 同一件事，写成一个带类型的值
-take: (List('T), Int) -> List('T) = extern "build/libdemo.so" "take"
+take: Fn(List('T), Int) -> List('T) = extern "build/libdemo.so" "take"
 ```
 
 第二种要显式写符号名；第一种默认用定义自己的名字。
@@ -176,9 +176,9 @@ extern "vela:libvela"            # 可执行文件旁边，扩展名自动补
 
 整个项目只产出这一个动态库。`net.*` 底下的 libcurl 是**静态链进去**的，所以使用方仍然只面对一个文件，没有额外的运行时依赖。
 
-其余都是 Vela 写的。`list.take`、`list.zip`、`string.lower`、`list.filter` 就是普通 Vela 源码——它们本来就短，写在 Vela 里还能保住类型参数之间的对应关系。看起来不该留在 C++ 的只有两个：
+其余都是 Vela 写的。`core.take`、`core.zip`、`string.lower`、`core.filter` 就是普通 Vela 源码——它们本来就短，写在 Vela 里还能保住类型参数之间的对应关系。看起来不该留在 C++ 的只有两个：
 
-- `map.get` / `map.set`——持久哈希字典是解释器自己的数据结构，语言层没有能碰到它的原语。
-- `list.sort_by`——用 Vela 写会慢一个量级。
+- `core.get` / `core.set`——持久哈希字典是解释器自己的数据结构，语言层没有能碰到它的原语。
+- `core.sort_by`——用 Vela 写会慢一个量级。
 
 规则是：**C 用来换速度和碰宿主，不用来图省事。**

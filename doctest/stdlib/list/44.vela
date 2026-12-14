@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.sort([3, 1, 2])))

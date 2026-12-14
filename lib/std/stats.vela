@@ -1,0 +1,202 @@
+# stats: 描述统计。纯 Vela, 输入是 List(Int) 或 List(Float), 输出统一是 Float。
+#
+# 两种入口并存:
+#   - 模块函数: stats.mean([1, 2, 3])、stats.median([...])、stats.percentile(xs, 90)
+#     签名统一写 List(Float): Int 是 Float 的子类型, List(Int) 可以直接传进来,
+#     不需要两份重载 (两份反而会让 `mean(xs)` 在检查器里撞成 ambiguous)
+#   - Dataset record: ds = stats.dataset(xs); ds.mean(); ds.percentile(90)
+#     方法返回 (新对象, 返回值), 和 std.url 的 Url 方法同一个约定
+#
+# 口径 (写清楚, 免得猜):
+#   - 空列表: mean / median / mode / modes / variance / stddev / percentile /
+#     min / max / range / summary 都是 Err; sum 对空列表给 0.0
+#   - variance / stddev 是**总体**口径 (除以 n), 不是样本口径 (除以 n-1)
+#   - median 偶数个取中间两个的算术平均
+#   - mode 在并列时取最小的那个值; modes 返回全部并列众数 (升序)
+#   - percentile 用线性插值 (R-7 / numpy 默认): rank = p/100 * (n-1),
+#     相邻两个样本按小数部分插值; p 必须在 [0, 100], 否则 Err
+#   - NaN / Inf 不做特殊清洗, 按 IEEE 运算自然传播
+
+import std.core (Result)
+import std.math
+
+type Dataset = ( xs: List(Float) )
+
+type Summary = (
+  count: Int,
+  sum: Float,
+  mean: Float,
+  min: Float,
+  max: Float,
+)
+
+export Dataset, Summary, dataset, summary
+export sum, min, max, range, mean, median, mode, modes, variance, stddev, percentile
+
+# ---------------- 内部辅助 ----------------
+
+# 稳定插入排序。不用 core.sort: 那是宿主内建 (耗时调用), 在函数里拿到结果后
+# 再用变量下标取元素会卡在调度上; 统计的输入规模不大, 自己排更省心。
+tail_f(xs: List(Float)) -> List(Float) =
+  for i in [1..length(xs) - 1] => xs[i]
+
+insert_sorted(xs: List(Float), x: Float) -> List(Float) =
+  if length(xs) == 0 then [x]
+  else if x < xs[0] then append([x], xs)
+  else append([xs[0]], insert_sorted(tail_f(xs), x))
+
+sorted_copy(xs: List(Float)) -> List(Float) =
+  for x in xs, acc = [] => insert_sorted(acc, x)
+
+sum_f(xs: List(Float)) -> Float =
+  for x in xs, acc = 0.0 => acc + x
+
+min_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.min: empty list")
+  else
+    Ok(for x in xs, acc = xs[0] => if x < acc then x else acc)
+
+max_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.max: empty list")
+  else
+    Ok(for x in xs, acc = xs[0] => if x > acc then x else acc)
+
+mean_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.mean: empty list")
+  else Ok(sum_f(xs) / float_of_int(length(xs)))
+
+median_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.median: empty list")
+  else
+    s = sorted_copy(xs)
+    n = length(s)
+    if n % 2 == 1 then Ok(s[n / 2])
+    else Ok((s[n / 2 - 1] + s[n / 2]) / 2.0)
+
+count_value(xs: List(Float), v: Float) -> Int =
+  for x in xs, acc = 0 => if x == v then acc + 1 else acc
+
+unique_sorted(xs: List(Float)) -> List(Float) =
+  for x in xs, acc = [] =>
+    if length(acc) == 0 then [x]
+    else if acc[length(acc) - 1] == x then acc
+    else append(acc, [x])
+
+modes_f(xs: List(Float)) -> Result(List(Float)) =
+  if length(xs) == 0 then Err("stats.mode: empty list")
+  else
+    s = sorted_copy(xs)
+    u = unique_sorted(s)
+    counts = for v in u => count_value(s, v)
+    best = for c in counts, acc = 0 => if c > acc then c else acc
+    Ok(for i in [0..length(u) - 1] if counts[i] == best => u[i])
+
+variance_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.variance: empty list")
+  else
+    n = length(xs)
+    m = sum_f(xs) / float_of_int(n)
+    sq = for x in xs, acc = 0.0 => acc + (x - m) * (x - m)
+    Ok(sq / float_of_int(n))
+
+stddev_f(xs: List(Float)) -> Result(Float) =
+  match variance_f(xs)
+    Ok(v) => Ok(math.sqrt(v))
+    Err(e) => Err(e)
+
+percentile_f(xs: List(Float), p: Float) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.percentile: empty list")
+  else if p != p then Err("stats.percentile: percentile must be in [0, 100]")
+  else if p < 0.0 || p > 100.0 then
+    Err("stats.percentile: percentile must be in [0, 100]")
+  else
+    s = sorted_copy(xs)
+    n = length(s)
+    rank = p / 100.0 * float_of_int(n - 1)
+    lo = int_of_float(rank)
+    frac = rank - float_of_int(lo)
+    hi = if lo + 1 < n then lo + 1 else n - 1
+    Ok(s[lo] + (s[hi] - s[lo]) * frac)
+
+range_f(xs: List(Float)) -> Result(Float) =
+  if length(xs) == 0 then Err("stats.range: empty list")
+  else
+    lo = min_f(xs)?
+    hi = max_f(xs)?
+    Ok(hi - lo)
+
+summary_f(xs: List(Float)) -> Result(Summary) =
+  if length(xs) == 0 then Err("stats.summary: empty list")
+  else
+    lo = min_f(xs)?
+    hi = max_f(xs)?
+    tot = sum_f(xs)
+    m = tot / float_of_int(length(xs))
+    Ok(( count: length(xs), sum: tot, mean: m, min: lo, max: hi ))
+
+# ---------------- 模块函数 ----------------
+
+sum(xs: List(Float)) -> Float = sum_f(xs)
+
+min(xs: List(Float)) -> Result(Float) = min_f(xs)
+
+max(xs: List(Float)) -> Result(Float) = max_f(xs)
+
+range(xs: List(Float)) -> Result(Float) = range_f(xs)
+
+mean(xs: List(Float)) -> Result(Float) = mean_f(xs)
+
+median(xs: List(Float)) -> Result(Float) = median_f(xs)
+
+mode(xs: List(Float)) -> Result(Float) =
+  match modes_f(xs)
+    Ok(ms) => Ok(ms[0])
+    Err(e) => Err(e)
+
+modes(xs: List(Float)) -> Result(List(Float)) = modes_f(xs)
+
+variance(xs: List(Float)) -> Result(Float) = variance_f(xs)
+
+stddev(xs: List(Float)) -> Result(Float) = stddev_f(xs)
+
+percentile(xs: List(Float), p: Float) -> Result(Float) =
+  percentile_f(xs, p)
+
+summary(xs: List(Float)) -> Result(Summary) = summary_f(xs)
+
+# ---------------- Dataset: 具名 record + 方法 ----------------
+
+dataset(xs: List(Float)) -> Dataset = ( xs: xs )
+
+sum(this: Dataset) -> (Dataset, Float) = (this, sum_f(this.xs))
+
+min(this: Dataset) -> (Dataset, Result(Float)) = (this, min_f(this.xs))
+
+max(this: Dataset) -> (Dataset, Result(Float)) = (this, max_f(this.xs))
+
+range(this: Dataset) -> (Dataset, Result(Float)) =
+  (this, range_f(this.xs))
+
+mean(this: Dataset) -> (Dataset, Result(Float)) = (this, mean_f(this.xs))
+
+median(this: Dataset) -> (Dataset, Result(Float)) = (this, median_f(this.xs))
+
+mode(this: Dataset) -> (Dataset, Result(Float)) =
+  match modes_f(this.xs)
+    Ok(ms) => (this, Ok(ms[0]))
+    Err(e) => (this, Err(e))
+
+modes(this: Dataset) -> (Dataset, Result(List(Float))) =
+  (this, modes_f(this.xs))
+
+variance(this: Dataset) -> (Dataset, Result(Float)) =
+  (this, variance_f(this.xs))
+
+stddev(this: Dataset) -> (Dataset, Result(Float)) =
+  (this, stddev_f(this.xs))
+
+percentile(this: Dataset, p: Float) -> (Dataset, Result(Float)) =
+  (this, percentile_f(this.xs, p))
+
+summary(this: Dataset) -> (Dataset, Result(Summary)) =
+  (this, summary_f(this.xs))

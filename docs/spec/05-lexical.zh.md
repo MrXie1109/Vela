@@ -183,6 +183,19 @@ f"literal {{x}}"   # 内容是 literal {x}
 
 5.6.4.2 `Nil` 是 `Nil` 类型的唯一值。
 
+### 5.6.5 字节串字面量
+
+5.6.5.1 字节串字面量写作 `b"..."`，类型是 `Bytes`。内容按字节收，不做插值，
+**不得**跨行（否则诊断 `bytes literal cannot span lines`）。
+
+5.6.5.2 可用的转义：`\n` `\t` `\r` `\0` `\\` `\"` `\'`，以及十六进制
+转义 `\xHH`（恰好两位十六进制数字，`HH` 为一个字节）。`\x` 缺 digits 是诊断
+`\\x needs exactly two hex digits`；其它转义是诊断 `unknown escape \q`。
+
+```vela
+b"AB\x00\xff"   # 字节 A B 00 FF
+```
+
 ## 5.7 缩进与换行
 
 5.7.1 Vela 用缩进表达块结构。词法层把它转换成三类记号：

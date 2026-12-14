@@ -49,8 +49,8 @@
 长到会被分片的 `for` 仍然给出串行的那个和：
 
 ```console
-vela> import std.list
-vela> list.sum(for i in [1..10000] => i * i)
+vela> import std.core
+vela> core.sum(for i in [1..10000] => i * i)
 = 333383335000
 ```
 

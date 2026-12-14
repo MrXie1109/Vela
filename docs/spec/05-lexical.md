@@ -205,6 +205,20 @@ f"literal {{x}}"   # content is literal {x}
 
 5.6.4.2 `Nil` is the only value of type `Nil`.
 
+### 5.6.5 Bytes literals
+
+5.6.5.1 A bytes literal is written `b"..."` and has type `Bytes`. Its content is
+raw bytes; no interpolation; it **MUST NOT** span lines (diagnostic
+`bytes literal cannot span lines`).
+
+5.6.5.2 Allowed escapes: `\n` `\t` `\r` `\0` `\\` `\"` `\'`, and the hex
+escape `\xHH` (exactly two hex digits, one byte). A short or non-hex `\x` is a
+diagnostic; other escapes are `unknown escape \q`.
+
+```vela
+b"AB\x00\xff"   # bytes A B 00 FF
+```
+
 ## 5.7 Indentation and Line Breaks
 
 5.7.1 Vela uses indentation to express block structure. The lexer turns it into

@@ -1,9 +1,9 @@
 # 36 split_bad
-# 空分隔符是调用错误, 不是数据: 每个位置都命中, 结果没有意义。
-# 消息和原来 C++ 版一字不差。
+# 空分隔符是调用错误, 不是数据: 现在返回 Err 而不是中止。
 
 import std.string
 
 main() =
-  parts = string.split("a,b", "")
-  print(length(parts))
+  match string.split("a,b", "")
+    Ok(parts) => print("unexpected Ok")
+    Err(e) => print(e)

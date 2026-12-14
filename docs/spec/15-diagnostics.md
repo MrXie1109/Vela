@@ -95,10 +95,12 @@ wants to know who broke, not who touched it:
 ```
 Traceback (most recent call last):
   File "demo.vela", line 3, in main
-    print(Str(list.chunks([1, 2, 3], 0)))
-  File "lib/std/list.vela", line 137, in chunks
-    assert(n > 0, "chunks: chunk size must be positive")
-RuntimeError: chunks: chunk size must be positive
+    print(json.stringify({1: 2}))
+  File "lib/std/json.vela", line 372, in jemit_object
+  ...
+  File "lib/std/json.vela", line 342, in jdiag
+    jdiag(msg) = panic(msg)
+RuntimeError: stringify: object key must be Str, got 1
 ```
 
 15.2.9 Code objects that the compiler synthesises for "blocks with bindings" and

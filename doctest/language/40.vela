@@ -1,0 +1,8 @@
+type Point = ( x: Float, y: Float )
+shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+get_x(this: Point) -> (Point, Float) = (this, this.x)
+demo(p) =
+  r = p.get_x()
+  p.shift(1.0, 2.0)
+  (r, p.x, p.y)
+demo(( x: 1.0, y: 2.0 ))

@@ -1,2 +1,2 @@
-import std.list
-list.zip([1, 2], ["a"])
+import std.core
+core.zip([1, 2], ["a"])

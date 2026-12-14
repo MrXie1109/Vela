@@ -7,8 +7,8 @@ import std.fs
 import std.os
 import std.string
 import std.regex
-import std.map
-import std.list (sort_by, filter, fold)
+import std.core
+import std.core (sort_by, filter, fold)
 import std.math
 
 # 从一行里抠出 (方法, 路径, 状态码, 耗时)。不匹配给 Nil。
@@ -40,18 +40,19 @@ main() =
   # 按状态码分组
   by_code = for r in parsed, acc = {} =>
     c = r.code
-    map.set(acc, c, map.get(acc, c, 0) + 1)
+    acc[c] = if core.has(acc, c) then acc[c] + 1 else 1
+    acc
 
   total = length(parsed)
-  codes = sort_by(map.keys(by_code), fn(c) = c)
+  codes = sort_by(core.keys(by_code), fn(c) = c)
 
-  print(string.pad_end("code", 8, " ") + string.pad_end("count", 8, " ") + "pct")
+  print(core.unwrap(string.pad_end("code", 8, " ")) + core.unwrap(string.pad_end("count", 8, " ")) + "pct")
   for c in codes =>
-    n = map.get(by_code, c, 0)
+    n = if core.has(by_code, c) then by_code[c] else 0
     pct = float_of_int(n) * 100.0 / float_of_int(total)
     # 拆成中间变量: 跨行拼接时运算符必须在行尾, 分行写反而更清楚
-    col1 = string.pad_end(c, 8, " ")
-    col2 = string.pad_end(Str(n), 8, " ")
+    col1 = core.unwrap(string.pad_end(c, 8, " "))
+    col2 = core.unwrap(string.pad_end(Str(n), 8, " "))
     col3 = Str(math.round(pct * 10.0) / 10.0) + "%"
     print(col1 + col2 + col3)
 

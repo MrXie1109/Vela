@@ -1,0 +1,61 @@
+# oop: 模仿 OOP —— this 方法、成员调用、二元组返回、具名 record 的 tag。
+#
+# 普通调用 foo(p, ...) 拿到整个 (新对象, 返回值)；成员调用 p.foo(...) 把接收者
+# 重绑定为第一项、表达式值是第二项。具名 record 同构也是不同类型，匿名 record
+# 可以按上下文转换成具名类型。
+
+type Point = ( x: Float, y: Float )
+
+shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) =
+  ((this with x: this.x + dx, y: this.y + dy), Nil)
+
+get_x(this: Point) -> (Point, Float) =
+  (this, this.x)
+
+type A = ( n: Int )
+type B = ( n: Int )
+
+pick(this: A) -> (A, Int) = (this, 1)
+pick(this: B) -> (B, Int) = (this, 2)
+
+type C = ( n: Int )
+
+bump(this: C) -> (C, Int) = ((this with n: this.n + 1), this.n + 1)
+
+make_a() -> A = ( n: 10 )
+make_b() -> B = ( n: 20 )
+
+case_methods() =
+  p = ( x: 1.0, y: 2.0 )
+  r = p.get_x()
+  assert(r == 1.0, "get_x return")
+  assert(p.x == 1.0 && p.y == 2.0, "get_x keeps p")
+  p.shift(1.0, 2.0)
+  assert(p.x == 2.0 && p.y == 4.0, "shift rebinds p")
+  assert(get_x(p) == (p, 2.0), "normal call returns tuple")
+  print("methods ok")
+
+case_named() =
+  a = make_a()
+  b = make_b()
+  assert(a.pick() == 1, "A method")
+  assert(b.pick() == 2, "B method")
+  print("named ok")
+
+case_anonymous_conversion() =
+  c = ( n: 5 )
+  assert(c.bump() == 6, "anonymous record converts to C")
+  assert(c.n == 6, "converted receiver keeps fields")
+  print("anon ok")
+
+main() =
+  case_methods()
+  case_named()
+  case_anonymous_conversion()
+  print("oop ok")
+
+# --- 期望输出 ---
+# methods ok
+# named ok
+# anon ok
+# oop ok

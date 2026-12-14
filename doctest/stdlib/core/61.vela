@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.update({"a": 1}, "a", fn(v) = v + 1)))

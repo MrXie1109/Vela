@@ -1,0 +1,238 @@
+# cli: 命令行参数解析。
+#
+# 设计成不可变配置: Parser 只描述"认哪些开关", 每次加 flag/option 都返回
+# 一个新的 Parser (成员函数同时把新 Parser 作为第二项交回去, 方便链式绑定)。
+# parse 不改 Parser, 只交出一份 Parsed 结果; 失败是 Err(Str), 不抛异常。
+#
+# 支持的语法:
+#   --flag / -v             布尔开关
+#   --out file / --out=file 值选项
+#   -o file / -o=file       值选项的短写法
+#   --                      其后的全部算位置参数
+#   -h / --help             命中后 help 置 true, 由调用方决定打印与否
+#   位置参数按出现顺序保留; 不认识的选项给 Err, 不悄悄忽略。
+
+import std.core (Result)
+import std.core
+import std.string
+import std.string (substring)
+import std.os
+
+type FlagSpec = ( name: Str, alias: Str, help: Str )
+type OptionSpec = ( name: Str, alias: Str, default: Str, help: Str )
+type Parser = ( prog: Str, desc: Str, flags: List(FlagSpec), opts: List(OptionSpec) )
+type Parsed = ( flags: Map(Str, Bool), opts: Map(Str, Str), args: List(Str), help: Bool )
+type ParseState = (
+  flags: Map(Str, Bool),
+  opts: Map(Str, Str),
+  args: List(Str),
+  help: Bool,
+  error: Str
+)
+
+# ---------- 构造与查找 ----------
+
+parser(prog: Str, desc: Str = "") -> Parser =
+  ( prog: prog, desc: desc, flags: [], opts: [] )
+
+find_flag_long(specs: List(FlagSpec), name: Str) -> Int =
+  for i in [0..length(specs) - 1], acc = -1 =>
+    if acc >= 0 then acc
+    else if specs[i].name == name then i
+    else acc
+
+find_flag_short(specs: List(FlagSpec), alias: Str) -> Int =
+  for i in [0..length(specs) - 1], acc = -1 =>
+    if acc >= 0 then acc
+    else if specs[i].alias == alias && alias != "" then i
+    else acc
+
+find_opt_long(specs: List(OptionSpec), name: Str) -> Int =
+  for i in [0..length(specs) - 1], acc = -1 =>
+    if acc >= 0 then acc
+    else if specs[i].name == name then i
+    else acc
+
+find_opt_short(specs: List(OptionSpec), alias: Str) -> Int =
+  for i in [0..length(specs) - 1], acc = -1 =>
+    if acc >= 0 then acc
+    else if specs[i].alias == alias && alias != "" then i
+    else acc
+
+empty_state(p: Parser) -> ParseState =
+  ( flags: core.from_entries(for f in p.flags => (f.name, false)),
+    opts: core.from_entries(for o in p.opts => (o.name, o.default)),
+    args: [],
+    help: false,
+    error: "" )
+
+finish_parse(st: ParseState) -> Result(Parsed) =
+  if st.error != "" then Err(st.error)
+  else Ok(( flags: st.flags, opts: st.opts, args: st.args, help: st.help ))
+
+# ---------- 解析步 ----------
+
+consume_long(p: Parser, st: ParseState, argv: List(Str), i: Int, name: Str,
+            hasv: Bool, val: Str) -> ParseState =
+  oi = find_opt_long(p.opts, name)
+  if oi >= 0 then
+    if hasv then
+      nst = (st with opts: core.set(st.opts, p.opts[oi].name, val))
+      parse_step(p, nst, argv, i + 1)
+    else if i + 1 >= length(argv) then
+      (st with error: "option --" + name + " requires a value")
+    else
+      nst = (st with opts: core.set(st.opts, p.opts[oi].name, argv[i + 1]))
+      parse_step(p, nst, argv, i + 2)
+  else
+    fi = find_flag_long(p.flags, name)
+    if fi >= 0 then
+      if hasv then
+        (st with error: "flag --" + name + " does not take a value")
+      else
+        nst = (st with flags: core.set(st.flags, p.flags[fi].name, true))
+        parse_step(p, nst, argv, i + 1)
+    else
+      (st with error: "unknown option: --" + name)
+
+consume_short(p: Parser, st: ParseState, argv: List(Str), i: Int,
+              body: Str) -> ParseState =
+  eq = string.index_of(body, "=")
+  alias = if eq >= 0 then substring(body, 0, eq) else body
+  val = if eq >= 0 then substring(body, eq + 1, length(body)) else ""
+  hasv = eq >= 0
+  oi = find_opt_short(p.opts, alias)
+  if oi >= 0 then
+    if hasv then
+      nst = (st with opts: core.set(st.opts, p.opts[oi].name, val))
+      parse_step(p, nst, argv, i + 1)
+    else if i + 1 >= length(argv) then
+      (st with error: "option -" + alias + " requires a value")
+    else
+      nst = (st with opts: core.set(st.opts, p.opts[oi].name, argv[i + 1]))
+      parse_step(p, nst, argv, i + 2)
+  else
+    fi = find_flag_short(p.flags, alias)
+    if fi >= 0 then
+      if hasv then
+        (st with error: "flag -" + alias + " does not take a value")
+      else
+        nst = (st with flags: core.set(st.flags, p.flags[fi].name, true))
+        parse_step(p, nst, argv, i + 1)
+    else
+      (st with error: "unknown option: -" + alias)
+
+parse_step(p: Parser, st: ParseState, argv: List(Str), i: Int) -> ParseState =
+  if i >= length(argv) then st
+  else if st.error != "" then st
+  else
+    tok = argv[i]
+    if tok == "--" then
+      nst = (st with args: append(st.args, core.slice(argv, i + 1, length(argv))))
+      parse_step(p, nst, argv, length(argv))
+    else if tok == "--help" || tok == "-h" then
+      parse_step(p, (st with help: true), argv, length(argv))
+    else if length(tok) > 2 && string.starts_with(tok, "--") then
+      body = substring(tok, 2, length(tok))
+      eq = string.index_of(body, "=")
+      name = if eq >= 0 then substring(body, 0, eq) else body
+      val = if eq >= 0 then substring(body, eq + 1, length(body)) else ""
+      consume_long(p, st, argv, i, name, eq >= 0, val)
+    else if length(tok) > 1 && tok[0] == "-" && tok != "-" then
+      consume_short(p, st, argv, i, substring(tok, 1, length(tok)))
+    else
+      parse_step(p, (st with args: append(st.args, [tok])), argv, i + 1)
+
+# ---------- Parser 方法 ----------
+
+flag(this: Parser, name: Str, alias: Str, help: Str) -> (Parser, Parser) =
+  np = (this with flags: append(this.flags, [( name: name, alias: alias, help: help )]))
+  (np, np)
+
+option(this: Parser, name: Str, alias: Str, default: Str,
+      help: Str) -> (Parser, Parser) =
+  no = ( name: name, alias: alias, default: default, help: help )
+  np = (this with opts: append(this.opts, [no]))
+  (np, np)
+
+parse(this: Parser, argv: List(Str)) -> (Parser, Result(Parsed)) =
+  st = parse_step(this, empty_state(this), argv, 0)
+  (this, finish_parse(st))
+
+parse_args(this: Parser) -> (Parser, Result(Parsed)) =
+  st = parse_step(this, empty_state(this), os.args(), 0)
+  (this, finish_parse(st))
+
+# ---------- 帮助文本 ----------
+
+pad_right(s: Str, n: Int) -> Str =
+  if length(s) >= n then s + " "
+  else s + string.repeat(" ", n - length(s))
+
+flag_left(f: FlagSpec) -> Str =
+  if f.alias != "" then "-" + f.alias + ", --" + f.name else "    --" + f.name
+
+opt_left(o: OptionSpec) -> Str =
+  if o.alias != "" then "-" + o.alias + " <v>, --" + o.name + " <v>"
+  else "    --" + o.name + " <v>"
+
+help_text(this: Parser) -> (Parser, Str) =
+  header = "Usage: " + this.prog + " [options] [args]"
+  descpart = if this.desc != "" then "\n\n" + this.desc else ""
+  flines = for f in this.flags => "  " + pad_right(flag_left(f), 28) + f.help
+  olines = for o in this.opts =>
+    "  " + pad_right(opt_left(o), 28) + o.help
+      + (if o.default != "" then " (default: " + o.default + ")" else "")
+  hline = "  " + pad_right("-h, --help", 28) + "Show this help and exit"
+  body = string.join(append(append(flines, olines), [hline]), "\n")
+  (this, header + descpart + "\n\nOptions:\n" + body)
+
+# ---------- Parsed 方法 ----------
+
+get_flag(this: Parsed, name: Str) -> (Parsed, Bool) =
+  v = if core.has(this.flags, name) then this.flags[name] else false
+  (this, v)
+
+get_option(this: Parsed, name: Str) -> (Parsed, Str) =
+  v = if core.has(this.opts, name) then this.opts[name] else ""
+  (this, v)
+
+positionals(this: Parsed) -> (Parsed, List(Str)) = (this, this.args)
+
+wants_help(this: Parsed) -> (Parsed, Bool) = (this, this.help)
+
+# ---------- 模块函数入口 ----------
+
+with_flag(p: Parser, name: Str, alias: Str, help: Str) -> Parser =
+  (_, np) = flag(p, name, alias, help)
+  np
+
+with_option(p: Parser, name: Str, alias: Str, default: Str, help: Str) -> Parser =
+  (_, np) = option(p, name, alias, default, help)
+  np
+
+parse_argv(p: Parser, argv: List(Str)) -> Result(Parsed) =
+  (_, r) = parse(p, argv)
+  r
+
+parse_env(p: Parser) -> Result(Parsed) =
+  (_, r) = parse_args(p)
+  r
+
+format_help(p: Parser) -> Str =
+  (_, s) = help_text(p)
+  s
+
+parsed_flag(p: Parsed, name: Str) -> Bool =
+  (_, b) = get_flag(p, name)
+  b
+
+parsed_option(p: Parsed, name: Str) -> Str =
+  (_, s) = get_option(p, name)
+  s
+
+export FlagSpec, OptionSpec, Parser, Parsed, parser,
+export flag, option, parse, parse_args, help_text,
+export get_flag, get_option, positionals, wants_help,
+export with_flag, with_option, parse_argv, parse_env, format_help,
+export parsed_flag, parsed_option

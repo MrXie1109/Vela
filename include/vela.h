@@ -89,7 +89,9 @@ typedef enum {
   VELA_TAG_FN,
   VELA_TAG_BUILTIN,
   VELA_TAG_TYPE,
-  VELA_TAG_BIGINT
+  VELA_TAG_BIGINT,
+  VELA_TAG_BYTES,
+  VELA_TAG_SET
 } vela_tag;
 
 /* Every entry of the table. Same set as the functions below — the table exists
@@ -161,6 +163,18 @@ typedef struct vela_api {
   void        (*set_error)(const char* msg);
   const char* (*last_error)(void);
   void        (*str_free)(char* s);
+  /* Release a value handle the library owns (from copy / mk_*). Never call it
+   * on a borrowed handle (argv[i], vela_at, vela_field ...): those point into
+   * the interpreter's own storage. */
+  void        (*drop)(vela_value* v);
+
+  /* Bytes (std.memory / serialization). data is borrowed and lives as long
+   * as the value. mk_bytes copies the buffer. */
+  size_t      (*bytes_len)(const vela_value*);
+  const char* (*bytes_data)(const vela_value*);
+  vela_value* (*mk_bytes)(const char* data, size_t n);
+  /* Build a Map from parallel key/value arrays; both are borrowed. */
+  vela_value* (*mk_map)(const vela_value** keys, const vela_value** vals, size_t n);
 } vela_api;
 
 /* Put this once in one translation unit of your library. */
@@ -209,6 +223,11 @@ VELA_EXPORT extern const vela_api* vela_api_table;
 #define vela_set_error(m)       (vela_api_table->set_error(m))
 #define vela_last_error()       (vela_api_table->last_error())
 #define vela_str_free(s)        (vela_api_table->str_free(s))
+#define vela_drop(v)            (vela_api_table->drop((v)))
+#define vela_bytes_len(v)       (vela_api_table->bytes_len((v)))
+#define vela_bytes_data(v)      (vela_api_table->bytes_data((v)))
+#define vela_mk_bytes(d, n)     (vela_api_table->mk_bytes((d), (n)))
+#define vela_mk_map(k, v, n)    (vela_api_table->mk_map((k), (v), (n)))
 
 /* Shorter spellings for the common direction. */
 #define vela_as_int   vela_int

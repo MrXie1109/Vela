@@ -1,0 +1,124 @@
+# stdlib-process: 执行外部命令并捕获结果 (std.process)
+#
+# 验证: stdout/stderr 捕获、退出码、cwd、env 覆盖、shell 入口、方法入口,
+# 以及超时分支 (短超时, 子进程会被杀掉)。命令按平台选 cmd /C 或 sh -c。
+
+import std.process
+import std.os
+import std.string
+
+echo_hi() =
+  if os.platform() == "windows" then ["cmd", "/C", "echo hi"]
+  else ["echo", "hi"]
+
+exit_seven() =
+  if os.platform() == "windows" then ["cmd", "/C", "exit 7"]
+  else ["sh", "-c", "exit 7"]
+
+print_env() =
+  if os.platform() == "windows" then ["cmd", "/C", "echo %VELA_PROC_ENV%"]
+  else ["sh", "-c", "echo $VELA_PROC_ENV"]
+
+show_cwd() =
+  if os.platform() == "windows" then ["cmd", "/C", "cd"]
+  else ["pwd"]
+
+sleep_cmd() =
+  if os.platform() == "windows" then
+    ["cmd", "/C", "ping -n 4 127.0.0.1 > nul"]
+  else ["sleep", "5"]
+
+case_echo() =
+  r = process.run_argv(echo_hi())
+  match r
+    Ok(v) =>
+      assert(v.status == 0, "echo status")
+      assert(string.trim(v.stdout) == "hi", "echo stdout")
+      assert(string.trim(v.stderr) == "", "echo stderr empty")
+      assert(process.is_success(v) == true, "is_success")
+      assert(v.success() == true, "success method")
+      match process.require_ok(v)
+        Ok(_) => assert(true, "require_ok ok")
+        Err(e) => assert(false, "require_ok failed: " + e)
+    Err(e) => assert(false, "echo failed: " + e)
+  print("  proc-01")
+
+case_exit() =
+  r = process.run_argv(exit_seven())
+  match r
+    Ok(v) =>
+      assert(v.status == 7, "exit status is 7")
+      assert(process.is_success(v) == false, "is_success false")
+      assert(v.success() == false, "success method false")
+      match process.require_ok(v)
+        Ok(_) => assert(false, "require_ok must fail")
+        Err(e) => assert(string.contains(e, "exit code 7"), "require_ok msg")
+    Err(e) => assert(false, "exit cmd failed: " + e)
+  print("  proc-02")
+
+case_shell_stderr() =
+  r = process.shell("echo oops 1>&2")
+  match r
+    Ok(v) =>
+      assert(v.status == 0, "shell status")
+      assert(string.trim(v.stdout) == "", "shell stdout empty")
+      assert(string.trim(v.stderr) == "oops", "shell stderr captured")
+    Err(e) => assert(false, "shell failed: " + e)
+  print("  proc-03")
+
+case_cwd() =
+  r = process.run(show_cwd(), cwd = "build")
+  match r
+    Ok(v) =>
+      assert(v.status == 0, "cwd status")
+      assert(string.contains(string.trim(v.stdout), "build"), "cwd landed in build")
+    Err(e) => assert(false, "cwd failed: " + e)
+  print("  proc-04")
+
+case_env() =
+  r = process.run_argv(print_env(), "", {"VELA_PROC_ENV": "hello"})
+  match r
+    Ok(v) =>
+      assert(v.status == 0, "env status")
+      assert(string.trim(v.stdout) == "hello", "env override visible")
+    Err(e) => assert(false, "env failed: " + e)
+  print("  proc-05")
+
+case_spawn_error() =
+  r = process.run_argv(["__vela_no_such_program__"])
+  if os.platform() == "windows" then
+    match r
+      Ok(_) => assert(false, "missing program must fail")
+      Err(e) => assert(string.contains(e, "spawn failed"), "spawn error msg")
+  else
+    match r
+      Ok(v) => assert(v.status == 127, "posix exec failure is 127")
+      Err(e) => assert(false, "posix missing program: " + e)
+  print("  proc-06")
+
+case_timeout() =
+  r = process.run_argv(sleep_cmd(), "", {}, 100)
+  match r
+    Ok(_) => assert(false, "timeout must fail")
+    Err(e) => assert(string.contains(e, "timeout"), "timeout msg")
+  print("  proc-07")
+
+main() =
+  *case_echo()
+  *case_exit()
+  *case_shell_stderr()
+  *case_cwd()
+  *case_env()
+  *case_spawn_error()
+  *case_timeout()
+  print("process ok")
+
+# --- 期望输出 ---
+#   proc-01
+#   proc-02
+#   proc-03
+#   proc-04
+#   proc-05
+#   proc-06
+#   proc-07
+# process ok

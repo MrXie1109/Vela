@@ -7,6 +7,7 @@
 #define VELA_PKG_RESOLVE_H
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pkg/lockfile.h"
@@ -23,6 +24,10 @@ struct ResolvedPackage {
   std::string commit;      // git 才有
   std::string dir;         // path 来源的源目录
   std::vector<std::string> deps;
+  // 这个包被哪些约束、被谁拉进来: (约束原文, 提出者; 根用 "<root>")。
+  // 求解时攒下来的来源记录, `vela why` 原样打印。path / rev 依赖记的是
+  // 目录或提交号本身。
+  std::vector<std::pair<std::string, std::string>> constraints;
 };
 
 struct ResolveResult {

@@ -14,47 +14,51 @@
 # map 模块的用例也在这个文件里: 两个模块同属 docs/stdlib.md 的 A 层,
 # 一起验收, 加一条只动一个文件。
 
-import std.list
-import std.map
+import std.core
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
 
 even(x) = x % 2 == 0
 
 # ================ 映射与折叠 ================
 
 case_transform() =
-  assert(list.map([1, 2, 3], fn(x) = x * 2) == [2, 4, 6], "map")
-  assert(list.map([], fn(x) = x) == [], "map empty")
-  assert(list.map(["a"], fn(s) = length(s)) == [1], "map to other type")
+  assert(core.map([1, 2, 3], fn(x) = x * 2) == [2, 4, 6], "map")
+  assert(core.map([], fn(x) = x) == [], "map empty")
+  assert(core.map(["a"], fn(s) = length(s)) == [1], "map to other type")
 
-  assert(list.filter([1, 2, 3, 4], even) == [2, 4], "filter")
-  assert(list.filter([1, 3], even) == [], "filter none")
-  assert(list.filter([], even) == [], "filter empty")
+  assert(core.filter([1, 2, 3, 4], even) == [2, 4], "filter")
+  assert(core.filter([1, 3], even) == [], "filter none")
+  assert(core.filter([], even) == [], "filter empty")
 
-  assert(list.fold([1, 2, 3], 0, fn(a, x) = a + x) == 6, "fold sum")
-  assert(list.fold([], 0, fn(a, x) = a + x) == 0, "fold empty")
-  assert(list.fold(["a", "b"], "", fn(a, s) = a + s) == "ab", "fold str")
+  assert(core.fold([1, 2, 3], 0, fn(a, x) = a + x) == 6, "fold sum")
+  assert(core.fold([], 0, fn(a, x) = a + x) == 0, "fold empty")
+  assert(core.fold(["a", "b"], "", fn(a, s) = a + s) == "ab", "fold str")
 
-  assert(list.reverse([1, 2, 3]) == [3, 2, 1], "reverse")
-  assert(list.reverse([1]) == [1], "reverse single")
-  assert(list.reverse([]) == [], "reverse empty")
+  assert(core.reverse([1, 2, 3]) == [3, 2, 1], "reverse")
+  assert(core.reverse([1]) == [1], "reverse single")
+  assert(core.reverse([]) == [], "reverse empty")
 
-  assert(list.take([1, 2, 3], 2) == [1, 2], "take")
-  assert(list.take([1, 2, 3], 0) == [], "take 0")
-  assert(list.take([1, 2, 3], 0 - 1) == [], "take negative")
-  assert(list.take([1, 2, 3], 9) == [1, 2, 3], "take overshoot")
+  assert(core.take([1, 2, 3], 2) == [1, 2], "take")
+  assert(core.take([1, 2, 3], 0) == [], "take 0")
+  assert(core.take([1, 2, 3], 0 - 1) == [], "take negative")
+  assert(core.take([1, 2, 3], 9) == [1, 2, 3], "take overshoot")
 
-  assert(list.drop([1, 2, 3], 1) == [2, 3], "drop")
-  assert(list.drop([1, 2, 3], 0) == [1, 2, 3], "drop 0")
-  assert(list.drop([1, 2, 3], 9) == [], "drop overshoot")
-  assert(list.drop([], 1) == [], "drop empty")
+  assert(core.drop([1, 2, 3], 1) == [2, 3], "drop")
+  assert(core.drop([1, 2, 3], 0) == [1, 2, 3], "drop 0")
+  assert(core.drop([1, 2, 3], 9) == [], "drop overshoot")
+  assert(core.drop([], 1) == [], "drop empty")
 
-  assert(list.concat([[1], [2, 3]]) == [1, 2, 3], "concat")
-  assert(list.concat([]) == [], "concat empty outer")
-  assert(list.concat([[], []]) == [], "concat empty inner")
-  assert(list.flatten([[1], [2]]) == [1, 2], "flatten")
-  assert(list.flat_map([1, 2], fn(x) = [x, x]) == [1, 1, 2, 2], "flat_map")
-  assert(list.flat_map([], fn(x) = [x]) == [], "flat_map empty")
-  assert(list.flat_map([1, 2], fn(x) = []) == [], "flat_map to nothing")
+  assert(core.concat([[1], [2, 3]]) == [1, 2, 3], "concat")
+  assert(core.concat([]) == [], "concat empty outer")
+  assert(core.concat([[], []]) == [], "concat empty inner")
+  assert(core.flatten([[1], [2]]) == [1, 2], "flatten")
+  assert(core.flat_map([1, 2], fn(x) = [x, x]) == [1, 1, 2, 2], "flat_map")
+  assert(core.flat_map([], fn(x) = [x]) == [], "flat_map empty")
+  assert(core.flat_map([1, 2], fn(x) = []) == [], "flat_map to nothing")
 
   print("  transform")
 
@@ -63,186 +67,186 @@ case_transform() =
 small(x) = x < 3
 
 case_find() =
-  assert(list.take_while([1, 2, 3, 1], small) == [1, 2], "take_while")
-  assert(list.take_while([3, 1], small) == [], "take_while none")
-  assert(list.take_while([], small) == [], "take_while empty")
+  assert(core.take_while([1, 2, 3, 1], small) == [1, 2], "take_while")
+  assert(core.take_while([3, 1], small) == [], "take_while none")
+  assert(core.take_while([], small) == [], "take_while empty")
 
-  assert(list.drop_while([1, 2, 3, 1], small) == [3, 1], "drop_while")
-  assert(list.drop_while([1, 2], small) == [], "drop_while all")
-  assert(list.drop_while([], small) == [], "drop_while empty")
+  assert(core.drop_while([1, 2, 3, 1], small) == [3, 1], "drop_while")
+  assert(core.drop_while([1, 2], small) == [], "drop_while all")
+  assert(core.drop_while([], small) == [], "drop_while empty")
 
-  assert(list.any([1, 2], fn(x) = x > 1), "any")
-  assert(!list.any([1], fn(x) = x > 5), "any none")
-  assert(!list.any([], fn(x) = true), "any empty")
+  assert(core.any([1, 2], fn(x) = x > 1), "any")
+  assert(!core.any([1], fn(x) = x > 5), "any none")
+  assert(!core.any([], fn(x) = true), "any empty")
 
-  assert(list.all([1, 2], fn(x) = x > 0), "all")
-  assert(!list.all([1, 0], fn(x) = x > 0), "all one fails")
-  assert(list.all([], fn(x) = false), "all empty is true")
+  assert(core.all([1, 2], fn(x) = x > 0), "all")
+  assert(!core.all([1, 0], fn(x) = x > 0), "all one fails")
+  assert(core.all([], fn(x) = false), "all empty is true")
 
-  assert(list.find([1, 2, 3], fn(x) = x > 1, 0) == 2, "find")
-  assert(list.find([1, 2], fn(x) = x > 9, 0 - 1) == 0 - 1, "find miss")
-  assert(list.find([], fn(x) = true, 7) == 7, "find empty")
+  assert(core.find([1, 2, 3], fn(x) = x > 1) == 1, "find")
+  assert(core.find([1, 2], fn(x) = x > 9) == 0 - 1, "find miss")
+  assert(core.find([], fn(x) = true) == 0 - 1, "find empty")
 
-  assert(list.contains([1, 2], 2), "contains")
-  assert(!list.contains([1, 2], 5), "contains miss")
-  assert(!list.contains([], 1), "contains empty")
-  assert(list.contains([[1], [2]], [2]), "contains structural")
+  assert(core.contains([1, 2], 2), "contains")
+  assert(!core.contains([1, 2], 5), "contains miss")
+  assert(!core.contains([], 1), "contains empty")
+  assert(core.contains([[1], [2]], [2]), "contains structural")
 
-  assert(list.index_of(["a", "b"], "b") == 1, "index_of")
-  assert(list.index_of([1, 2], 5) == 0 - 1, "index_of miss")
-  assert(list.index_of([], 1) == 0 - 1, "index_of empty")
+  assert(core.index_of(["a", "b"], "b") == 1, "index_of")
+  assert(core.index_of([1, 2], 5) == 0 - 1, "index_of miss")
+  assert(core.index_of([], 1) == 0 - 1, "index_of empty")
 
-  assert(list.position([1, 2, 3], fn(x) = x > 1) == 1, "position")
-  assert(list.position([1], fn(x) = x > 9) == 0 - 1, "position miss")
-  assert(list.position([], fn(x) = true) == 0 - 1, "position empty")
+  assert(core.position([1, 2, 3], fn(x) = x > 1) == 1, "position")
+  assert(core.position([1], fn(x) = x > 9) == 0 - 1, "position miss")
+  assert(core.position([], fn(x) = true) == 0 - 1, "position empty")
 
   print("  find")
 
 # ================ 组合与窗口 ================
 
 case_group() =
-  assert(list.zip([1, 2], [10, 20]) == [(1, 10), (2, 20)], "zip")
-  assert(list.zip([1, 2, 3], [1]) == [(1, 1)], "zip shortest")
-  assert(list.zip([], [1]) == [], "zip empty")
+  assert(core.zip([1, 2], [10, 20]) == [(1, 10), (2, 20)], "zip")
+  assert(core.zip([1, 2, 3], [1]) == [(1, 1)], "zip shortest")
+  assert(core.zip([], [1]) == [], "zip empty")
 
-  assert(list.enumerate(["a", "b"]) == [(0, "a"), (1, "b")], "enumerate")
-  assert(list.enumerate([]) == [], "enumerate empty")
+  assert(core.enumerate(["a", "b"]) == [(0, "a"), (1, "b")], "enumerate")
+  assert(core.enumerate([]) == [], "enumerate empty")
 
-  assert(list.chunks([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]], "chunks")
-  assert(list.chunks([1, 2], 5) == [[1, 2]], "chunks short tail")
-  assert(list.chunks([], 3) == [], "chunks empty")
+  assert(unwrap(core.chunks([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]], "chunks")
+  assert(unwrap(core.chunks([1, 2], 5)) == [[1, 2]], "chunks short tail")
+  assert(unwrap(core.chunks([], 3)) == [], "chunks empty")
 
-  assert(list.windows([1, 2, 3], 2) == [[1, 2], [2, 3]], "windows")
-  assert(list.windows([1, 2, 3], 3) == [[1, 2, 3]], "windows exact")
-  assert(list.windows([1], 5) == [], "windows too wide")
-  assert(list.windows([], 2) == [], "windows empty")
+  assert(unwrap(core.windows([1, 2, 3], 2)) == [[1, 2], [2, 3]], "windows")
+  assert(unwrap(core.windows([1, 2, 3], 3)) == [[1, 2, 3]], "windows exact")
+  assert(unwrap(core.windows([1], 5)) == [], "windows too wide")
+  assert(unwrap(core.windows([], 2)) == [], "windows empty")
 
-  assert(list.partition([1, 2, 3], even) == ([2], [1, 3]), "partition")
-  assert(list.partition([], even) == ([], []), "partition empty")
+  assert(core.partition([1, 2, 3], even) == ([2], [1, 3]), "partition")
+  assert(core.partition([], even) == ([], []), "partition empty")
 
-  assert(list.dedup([1, 1, 2, 2, 1]) == [1, 2, 1], "dedup")
-  assert(list.dedup([1]) == [1], "dedup single")
-  assert(list.dedup([]) == [], "dedup empty")
+  assert(core.dedup([1, 1, 2, 2, 1]) == [1, 2, 1], "dedup")
+  assert(core.dedup([1]) == [1], "dedup single")
+  assert(core.dedup([]) == [], "dedup empty")
 
-  assert(list.unique([1, 2, 1, 3]) == [1, 2, 3], "unique")
-  assert(list.unique([1, 1, 1]) == [1], "unique all same")
-  assert(list.unique([]) == [], "unique empty")
+  assert(core.unique([1, 2, 1, 3]) == [1, 2, 3], "unique")
+  assert(core.unique([1, 1, 1]) == [1], "unique all same")
+  assert(core.unique([]) == [], "unique empty")
 
-  assert(list.intersperse([1, 2, 3], 0) == [1, 0, 2, 0, 3], "intersperse")
-  assert(list.intersperse([1], 0) == [1], "intersperse single")
-  assert(list.intersperse([], 0) == [], "intersperse empty")
+  assert(core.intersperse([1, 2, 3], 0) == [1, 0, 2, 0, 3], "intersperse")
+  assert(core.intersperse([1], 0) == [1], "intersperse single")
+  assert(core.intersperse([], 0) == [], "intersperse empty")
 
-  assert(list.scan([1, 2, 3], 0, fn(a, x) = a + x) == [0, 1, 3, 6], "scan")
-  assert(list.scan([], 0, fn(a, x) = a + x) == [0], "scan empty keeps init")
+  assert(core.scan([1, 2, 3], 0, fn(a, x) = a + x) == [0, 1, 3, 6], "scan")
+  assert(core.scan([], 0, fn(a, x) = a + x) == [0], "scan empty keeps init")
 
-  assert(list.repeat("x", 3) == ["x", "x", "x"], "repeat")
-  assert(list.repeat("x", 0) == [], "repeat 0")
-  assert(list.repeat("x", 0 - 2) == [], "repeat negative")
+  assert(core.repeat("x", 3) == ["x", "x", "x"], "repeat")
+  assert(core.repeat("x", 0) == [], "repeat 0")
+  assert(core.repeat("x", 0 - 2) == [], "repeat negative")
 
   print("  group")
 
 # ================ 切片与改写 ================
 
 case_edit() =
-  assert(list.slice([1, 2, 3, 4], 1, 3) == [2, 3], "slice")
-  assert(list.slice([1, 2], 0 - 5, 9) == [1, 2], "slice clamps both ends")
-  assert(list.slice([1, 2], 1, 1) == [], "slice empty range")
-  assert(list.slice([1, 2, 3], 2, 99) == [3], "slice stop past end")
-  assert(list.slice([], 0, 0) == [], "slice empty list")
+  assert(core.slice([1, 2, 3, 4], 1, 3) == [2, 3], "slice")
+  assert(core.slice([1, 2], 0 - 5, 9) == [1, 2], "slice clamps both ends")
+  assert(core.slice([1, 2], 1, 1) == [], "slice empty range")
+  assert(core.slice([1, 2, 3], 2, 99) == [3], "slice stop past end")
+  assert(core.slice([], 0, 0) == [], "slice empty list")
 
-  assert(list.insert([1, 3], 1, 2) == [1, 2, 3], "insert")
-  assert(list.insert([], 0, 1) == [1], "insert into empty")
-  assert(list.insert([1, 2], 99, 3) == [1, 2, 3], "insert past end")
-  assert(list.insert([1, 2], 0 - 4, 0) == [0, 1, 2], "insert before start")
+  assert(core.insert([1, 3], 1, 2) == [1, 2, 3], "insert")
+  assert(core.insert([], 0, 1) == [1], "insert into empty")
+  assert(core.insert([1, 2], 99, 3) == [1, 2, 3], "insert past end")
+  assert(core.insert([1, 2], 0 - 4, 0) == [0, 1, 2], "insert before start")
 
-  assert(list.remove_at([1, 2, 3], 1) == [1, 3], "remove_at")
-  assert(list.remove_at([1], 9) == [1], "remove_at past end")
-  assert(list.remove_at([1, 2, 3], 0 - 1) == [1, 2, 3], "remove_at negative")
-  assert(list.remove_at([], 0) == [], "remove_at empty")
+  assert(core.remove_at([1, 2, 3], 1) == [1, 3], "remove_at")
+  assert(core.remove_at([1], 9) == [1], "remove_at past end")
+  assert(core.remove_at([1, 2, 3], 0 - 1) == [1, 2, 3], "remove_at negative")
+  assert(core.remove_at([], 0) == [], "remove_at empty")
 
-  assert(list.swap([1, 2, 3], 0, 2) == [3, 2, 1], "swap")
-  assert(list.swap([1], 0, 0) == [1], "swap same index")
-  assert(list.swap([1, 2], 0, 9) == [1, 2], "swap past end")
+  assert(core.swap([1, 2, 3], 0, 2) == [3, 2, 1], "swap")
+  assert(core.swap([1], 0, 0) == [1], "swap same index")
+  assert(core.swap([1, 2], 0, 9) == [1, 2], "swap past end")
 
-  assert(list.first([1, 2], 0) == 1, "first")
-  assert(list.first([], 0) == 0, "first empty")
-  assert(list.last([1, 2], 0) == 2, "last")
-  assert(list.last([], 0) == 0, "last empty")
+  assert(core.first([1, 2], 0) == 1, "first")
+  assert(core.first([], 0) == 0, "first empty")
+  assert(core.last([1, 2], 0) == 2, "last")
+  assert(core.last([], 0) == 0, "last empty")
 
-  assert(list.init([1, 2, 3]) == [1, 2], "init")
-  assert(list.init([1]) == [], "init single")
-  assert(list.init([]) == [], "init empty")
-  assert(list.tail([1, 2, 3]) == [2, 3], "tail")
-  assert(list.tail([1]) == [], "tail single")
-  assert(list.tail([]) == [], "tail empty")
+  assert(core.init([1, 2, 3]) == [1, 2], "init")
+  assert(core.init([1]) == [], "init single")
+  assert(core.init([]) == [], "init empty")
+  assert(core.tail([1, 2, 3]) == [2, 3], "tail")
+  assert(core.tail([1]) == [], "tail single")
+  assert(core.tail([]) == [], "tail empty")
 
-  assert(list.nth([1, 2], 1, 0) == 2, "nth")
-  assert(list.nth([1, 2], 5, 0) == 0, "nth past end")
-  assert(list.nth([1, 2], 0 - 3, 7) == 7, "nth negative")
-  assert(list.nth([], 0, 9) == 9, "nth empty")
+  assert(core.nth([1, 2], 1, 0) == 2, "nth")
+  assert(core.nth([1, 2], 5, 0) == 0, "nth past end")
+  assert(core.nth([1, 2], 0 - 3, 7) == 7, "nth negative")
+  assert(core.nth([], 0, 9) == 9, "nth empty")
 
   print("  edit")
 
 # ================ 数值聚合 ================
 
 case_numeric() =
-  assert(list.sum([1, 2, 3]) == 6, "sum")
-  assert(list.sum([]) == 0, "sum empty")
-  assert(list.sum([1, 0 - 1]) == 0, "sum cancels")
+  assert(core.sum([1, 2, 3]) == 6, "sum")
+  assert(core.sum([]) == 0, "sum empty")
+  assert(core.sum([1, 0 - 1]) == 0, "sum cancels")
 
-  assert(list.product([2, 3, 4]) == 24, "product")
-  assert(list.product([]) == 1, "product empty")
-  assert(list.product([0, 5]) == 0, "product zero")
+  assert(core.product([2, 3, 4]) == 24, "product")
+  assert(core.product([]) == 1, "product empty")
+  assert(core.product([0, 5]) == 0, "product zero")
 
-  assert(list.min_by([3, 1, 2], fn(x) = x) == 1, "min_by")
-  assert(list.min_by(["bb", "a"], fn(s) = length(s)) == "a", "min_by key")
-  assert(list.min_by([1, 1], fn(x) = x) == 1, "min_by tie keeps first")
-  assert(list.max_by([3, 1, 2], fn(x) = x) == 3, "max_by")
-  assert(list.max_by(["bb", "a"], fn(s) = length(s)) == "bb", "max_by key")
-  assert(list.max_by([0 - 1], fn(x) = x) == 0 - 1, "max_by single")
+  assert(unwrap(core.min_by([3, 1, 2], fn(x) = x)) == 1, "min_by")
+  assert(unwrap(core.min_by(["bb", "a"], fn(s) = length(s))) == "a", "min_by key")
+  assert(unwrap(core.min_by([1, 1], fn(x) = x)) == 1, "min_by tie keeps first")
+  assert(unwrap(core.max_by([3, 1, 2], fn(x) = x)) == 3, "max_by")
+  assert(unwrap(core.max_by(["bb", "a"], fn(s) = length(s))) == "bb", "max_by key")
+  assert(unwrap(core.max_by([0 - 1], fn(x) = x)) == 0 - 1, "max_by single")
 
   print("  numeric")
 
 # ================ 词频与前后缀 ================
 
 case_freq() =
-  f = list.frequencies(["a", "b", "a"])
-  assert(map.get(f, "a", 0) == 2, "frequencies a")
-  assert(map.get(f, "b", 0) == 1, "frequencies b")
-  assert(map.get(f, "z", 0) == 0, "frequencies miss")
-  assert(map.len(f) == 2, "frequencies len")
-  assert(map.keys(f) == ["a", "b"], "frequencies first-seen order")
-  assert(map.len(list.frequencies([])) == 0, "frequencies empty")
-  assert(map.get(list.frequencies([1, 1, 1]), 1, 0) == 3, "frequencies ints")
+  f = core.frequencies(["a", "b", "a"])
+  assert(core.get(f, "a", 0) == 2, "frequencies a")
+  assert(core.get(f, "b", 0) == 1, "frequencies b")
+  assert(core.get(f, "z", 0) == 0, "frequencies miss")
+  assert(core.len(f) == 2, "frequencies len")
+  assert(core.keys(f) == ["a", "b"], "frequencies first-seen order")
+  assert(core.len(core.frequencies([])) == 0, "frequencies empty")
+  assert(core.get(core.frequencies([1, 1, 1]), 1, 0) == 3, "frequencies ints")
 
-  assert(list.starts_with([1, 2, 3], [1, 2]), "starts_with")
-  assert(!list.starts_with([1], [1, 2]), "starts_with longer prefix")
-  assert(list.starts_with([1], []), "starts_with empty prefix")
-  assert(list.starts_with([], []), "starts_with both empty")
+  assert(core.starts_with([1, 2, 3], [1, 2]), "starts_with")
+  assert(!core.starts_with([1], [1, 2]), "starts_with longer prefix")
+  assert(core.starts_with([1], []), "starts_with empty prefix")
+  assert(core.starts_with([], []), "starts_with both empty")
 
-  assert(list.ends_with([1, 2, 3], [3]), "ends_with")
-  assert(!list.ends_with([1], [1, 2]), "ends_with longer prefix")
-  assert(list.ends_with([1, 2], [1, 2]), "ends_with whole")
-  assert(list.ends_with([], []), "ends_with both empty")
+  assert(core.ends_with([1, 2, 3], [3]), "ends_with")
+  assert(!core.ends_with([1], [1, 2]), "ends_with longer prefix")
+  assert(core.ends_with([1, 2], [1, 2]), "ends_with whole")
+  assert(core.ends_with([], []), "ends_with both empty")
 
   print("  freq")
 
 # ================ 排序 ================
 
 case_sort() =
-  assert(list.sort([3, 1, 2]) == [1, 2, 3], "sort ints")
-  assert(list.sort(["b", "a"]) == ["a", "b"], "sort strs")
-  assert(list.sort([]) == [], "sort empty")
-  assert(list.sort([1]) == [1], "sort single")
-  assert(list.sort([2, 2, 1]) == [1, 2, 2], "sort duplicates")
+  assert(core.sort([3, 1, 2]) == [1, 2, 3], "sort ints")
+  assert(core.sort(["b", "a"]) == ["a", "b"], "sort strs")
+  assert(core.sort([]) == [], "sort empty")
+  assert(core.sort([1]) == [1], "sort single")
+  assert(core.sort([2, 2, 1]) == [1, 2, 2], "sort duplicates")
 
-  assert(list.sort_by([3, 1], fn(x) = 0 - x) == [3, 1], "sort_by desc")
-  assert(list.sort_by([], fn(x) = x) == [], "sort_by empty")
+  assert(core.sort_by([3, 1], fn(x) = 0 - x) == [3, 1], "sort_by desc")
+  assert(core.sort_by([], fn(x) = x) == [], "sort_by empty")
 
   # 稳定: 键相同的一对保持原顺序
   rows = [( k: 1, n: "a" ), ( k: 1, n: "b" )]
-  sorted = list.sort_by(rows, fn(r) = r.k)
-  assert(list.map(sorted, fn(r) = r.n) == ["a", "b"], "sort_by stable")
+  sorted = core.sort_by(rows, fn(r) = r.k)
+  assert(core.map(sorted, fn(r) = r.n) == ["a", "b"], "sort_by stable")
 
   print("  sort")
 
@@ -250,66 +254,66 @@ case_sort() =
 
 case_map() =
   m = {"a": 1, "b": 2}
-  assert(map.len(m) == 2, "make")
+  assert(core.len(m) == 2, "make")
 
-  assert(map.get(m, "a", 0) == 1, "get")
-  assert(map.get(m, "z", 9) == 9, "get miss")
-  assert(map.get_or(m, "z", 9) == 9, "get_or miss")
-  assert(map.get_or(m, "b", 0) == 2, "get_or hit")
+  assert(core.get(m, "a", 0) == 1, "get")
+  assert(core.get(m, "z", 9) == 9, "get miss")
+  assert(core.get_or(m, "z", 9) == 9, "get_or miss")
+  assert(core.get_or(m, "b", 0) == 2, "get_or hit")
 
-  assert(map.get(map.set({}, "a", 1), "a", 0) == 1, "set into empty")
-  bumped = map.set(m, "a", 5)
-  assert(map.get(bumped, "a", 0) == 5, "set overwrites")
-  assert(map.len(bumped) == 2, "set does not grow")
-  assert(map.get(m, "a", 0) == 1, "set returns a new map")
+  assert(core.get(core.set({}, "a", 1), "a", 0) == 1, "set into empty")
+  bumped = core.set(m, "a", 5)
+  assert(core.get(bumped, "a", 0) == 5, "set overwrites")
+  assert(core.len(bumped) == 2, "set does not grow")
+  assert(core.get(m, "a", 0) == 1, "set returns a new map")
 
-  assert(map.has(m, "a"), "has")
-  assert(!map.has(m, "z"), "has miss")
-  assert(!map.has({}, "a"), "has empty")
+  assert(core.has(m, "a"), "has")
+  assert(!core.has(m, "z"), "has miss")
+  assert(!core.has({}, "a"), "has empty")
 
-  assert(map.len(map.remove(m, "a")) == 1, "remove")
-  assert(!map.has(map.remove(m, "a"), "a"), "remove drops the key")
-  assert(map.len(map.remove({}, "x")) == 0, "remove on empty")
+  assert(core.len(core.remove(m, "a")) == 1, "remove")
+  assert(!core.has(core.remove(m, "a"), "a"), "remove drops the key")
+  assert(core.len(core.remove({}, "x")) == 0, "remove on empty")
 
   assert((for e in m => e) == [("a", 1), ("b", 2)], "entries")
   assert((for e in {} => e) == [], "entries empty")
-  assert(map.keys(m) == ["a", "b"], "keys")
-  assert(map.values(m) == [1, 2], "values")
+  assert(core.keys(m) == ["a", "b"], "keys")
+  assert(core.values(m) == [1, 2], "values")
 
-  assert(map.len({}) == 0, "len empty")
-  assert(map.is_empty({}), "is_empty")
-  assert(!map.is_empty(m), "is_empty on data")
+  assert(core.len({}) == 0, "len empty")
+  assert(core.is_empty({}), "is_empty")
+  assert(!core.is_empty(m), "is_empty on data")
 
-  merged = map.merge({"a": 1}, {"a": 2, "b": 3})
-  assert(map.get(merged, "a", 0) == 2, "merge b wins")
-  assert(map.get(merged, "b", 0) == 3, "merge adds new key")
-  assert(map.len(merged) == 2, "merge len")
-  assert(map.len(map.merge({}, {})) == 0, "merge empty")
+  merged = core.merge({"a": 1}, {"a": 2, "b": 3})
+  assert(core.get(merged, "a", 0) == 2, "merge b wins")
+  assert(core.get(merged, "b", 0) == 3, "merge adds new key")
+  assert(core.len(merged) == 2, "merge len")
+  assert(core.len(core.merge({}, {})) == 0, "merge empty")
 
-  only_big = map.filter(m, fn(k, v) = v > 1)
-  assert(map.keys(only_big) == ["b"], "filter")
-  assert(map.len(map.filter(m, fn(k, v) = false)) == 0, "filter none")
+  only_big = core.filter(m, fn(k, v) = v > 1)
+  assert(core.keys(only_big) == ["b"], "filter")
+  assert(core.len(core.filter(m, fn(k, v) = false)) == 0, "filter none")
 
-  assert(map.values(map.map_values(m, fn(v) = v * 2)) == [2, 4], "map_values")
-  assert(map.keys(map.map_keys(m, fn(k) = k + "!")) == ["a!", "b!"], "map_keys")
+  assert(core.values(core.map_values(m, fn(v) = v * 2)) == [2, 4], "map_values")
+  assert(core.keys(core.map_keys(m, fn(k) = k + "!")) == ["a!", "b!"], "map_keys")
 
-  inv = map.invert(m)
-  assert(map.get(inv, 1, "") == "a", "invert")
-  assert(map.get(inv, 2, "") == "b", "invert second")
+  inv = core.invert(m)
+  assert(core.get(inv, 1, "") == "a", "invert")
+  assert(core.get(inv, 2, "") == "b", "invert second")
 
-  es = map.from_entries([("a", 1), ("b", 2)])
-  assert(map.len(es) == 2, "from_entries")
-  assert(map.get(es, "b", 0) == 2, "from_entries value")
-  assert(map.len(map.from_entries([])) == 0, "from_entries empty")
+  es = core.from_entries([("a", 1), ("b", 2)])
+  assert(core.len(es) == 2, "from_entries")
+  assert(core.get(es, "b", 0) == 2, "from_entries value")
+  assert(core.len(core.from_entries([])) == 0, "from_entries empty")
 
-  up = map.update(m, "a", fn(v) = v + 1)
-  assert(map.get(up, "a", 0) == 2, "update")
-  assert(map.len(up) == 2, "update keeps len")
+  up = unwrap(core.update(m, "a", fn(v) = v + 1))
+  assert(core.get(up, "a", 0) == 2, "update")
+  assert(core.len(up) == 2, "update keeps len")
 
   # each 只借路走副作用, 值是 Nil; 这里让每次回调去核对它拿到的那一对
-  assert(map.each(m, fn(k, v) = assert(map.get(m, k, 0) == v, "each pair")) == Nil,
+  assert(core.each(m, fn(k, v) = assert(core.get(m, k, 0) == v, "each pair")) == Nil,
     "each returns Nil")
-  assert(map.each({}, fn(k, v) = Nil) == Nil, "each on empty")
+  assert(core.each({}, fn(k, v) = Nil) == Nil, "each on empty")
 
   print("  map")
 

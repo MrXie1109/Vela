@@ -34,7 +34,7 @@ module-path = ident { "." ident } | str-lit ;
 export      = "export" ident { "," ident } ;
 ```
 
-6.3.1 A module path has two forms: a dotted identifier (`std.list`) or a string
+6.3.1 A module path has two forms: a dotted identifier (`std.core`) or a string
 literal (`"./util"`).
 
 6.3.2 The `as` form aliases the whole module; the parenthesised form imports named
@@ -104,8 +104,10 @@ literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
 6.7.2 `[a..b]` is a closed interval, both ends included. When `a > b` the result is
 the empty list (see 8.8b.3), not an error.
 
-6.7.3 `{ k: v }` is a **Map literal**; `{}` is the empty Map. A key is an
-arbitrary expression evaluated at run time:
+6.7.3 `{ k: v }` is a **Map literal**; `{}` is the empty Map. The empty Set
+literal is `{/}` (a `Set` literal `{ e1, e2, … }` with no elements); `Set()`
+remains the type's zero value. A key is an arbitrary expression evaluated at run
+time:
 
 ```console
 vela> f(x: Int, x: Int) -> Int = x

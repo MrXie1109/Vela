@@ -1,2 +1,2 @@
-import std.list
-[1, 2, 3] |> list.map(fn(x) = x * 2)
+import std.core
+[1, 2, 3] |> core.map(fn(x) = x * 2)

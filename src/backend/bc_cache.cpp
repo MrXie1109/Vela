@@ -474,6 +474,18 @@ bool put_expr(Writer& w, const ExprPtr& e) {
     w.str(e->fields[i].first);
     if (!put_expr(w, e->fields[i].second)) return false;
   }
+  w.u32((uint32_t)e->param_defaults.size());
+  for (size_t i = 0; i < e->param_defaults.size(); ++i)
+    if (!put_expr(w, e->param_defaults[i])) return false;
+  w.str(e->vararg);
+  w.str(e->kwarg);
+  w.u32((uint32_t)e->kw_args.size());
+  for (size_t i = 0; i < e->kw_args.size(); ++i) {
+    w.str(e->kw_args[i].first);
+    if (!put_expr(w, e->kw_args[i].second)) return false;
+  }
+  if (!put_expr(w, e->star_arg)) return false;
+  if (!put_expr(w, e->dstar_arg)) return false;
   return true;
 }
 
@@ -486,7 +498,7 @@ bool get_expr(Reader& r, ExprPtr& e) {
   bool ok = true;
   do {
     uint8_t k = r.u8();
-    if (!r.ok || k > (uint8_t)NK::BlockLit) { ok = false; break; }
+    if (!r.ok || k > (uint8_t)NK::Bytes) { ok = false; break; }
     e->kind = (NK)k;
     e->line = r.i32();
     e->i = r.i64();
@@ -575,6 +587,34 @@ bool get_expr(Reader& r, ExprPtr& e) {
       ok = r.ok && get_expr(r, sub);
       if (ok) e->fields.push_back(std::make_pair(nm, std::move(sub)));
     }
+    if (!ok) break;
+    {
+      uint32_t nd = r.u32();
+      if (!r.ok || !r.left((size_t)nd)) { ok = false; break; }
+      e->param_defaults.clear();
+      for (uint32_t i = 0; i < nd && ok; ++i) {
+        auto sub = std::make_shared<Expr>();
+        ok = get_expr(r, sub);
+        if (ok) e->param_defaults.push_back(std::move(sub));
+      }
+      if (!ok) break;
+      e->vararg = r.str();
+      e->kwarg = r.str();
+      if (!r.ok) { ok = false; break; }
+      uint32_t nk = r.u32();
+      if (!r.ok || !r.left((size_t)nk)) { ok = false; break; }
+      e->kw_args.clear();
+      for (uint32_t i = 0; i < nk && ok; ++i) {
+        std::string nm = r.str();
+        auto sub = std::make_shared<Expr>();
+        ok = r.ok && get_expr(r, sub);
+        if (ok) e->kw_args.emplace_back(std::move(nm), std::move(sub));
+      }
+      if (!ok) break;
+      ok = get_expr(r, e->star_arg);
+      if (!ok) break;
+      ok = get_expr(r, e->dstar_arg);
+    }
   } while (false);
   r.leave();
   return ok;
@@ -591,9 +631,11 @@ struct Rec {
   int         main_def = -1;
   uint64_t    instrs = 0;
   BcPoolMark  mark;
+  std::vector<BcModule::TypeInfo> types;
   std::vector<BcModule::TopDef> defs;
   std::vector<ImportDecl>       imports;
   std::vector<std::string>      exports;
+  std::vector<BcModule::RecordInfo> records;
   std::vector<VP>               consts;
   std::vector<std::string>      names;
   std::vector<std::string>      fields;
@@ -610,10 +652,12 @@ struct Meta {
   const std::vector<BcModule::TopDef>* defs = nullptr;
   const std::vector<ImportDecl>*       imports = nullptr;
   const std::vector<std::string>*      exports = nullptr;
+  const std::vector<BcModule::RecordInfo>* records = nullptr;
+  const std::vector<BcModule::TypeInfo>* types = nullptr;
 };
 
 bool put_instr(Writer& w, const Instr& in) {
-  if ((uint8_t)in.op > (uint8_t)Op::Ret) return false;
+  if ((uint8_t)in.op > (uint8_t)Op::MkSet) return false;
   w.u8((uint8_t)in.op);
   w.i32(in.a);
   w.i32(in.b);
@@ -625,7 +669,7 @@ bool put_instr(Writer& w, const Instr& in) {
 
 bool get_instr(Reader& r, Instr& in) {
   uint8_t op = r.u8();
-  if (!r.ok || op > (uint8_t)Op::Ret) return false;
+  if (!r.ok || op > (uint8_t)Op::MkSet) return false;
   in.op = (Op)op;
   in.a = r.i32();
   in.b = r.i32();
@@ -674,6 +718,24 @@ bool put_unit(Writer& w, const std::shared_ptr<BcModule::Base>& base, const BcPo
   w.u32((uint32_t)meta.exports->size());
   for (size_t i = 0; i < meta.exports->size(); ++i) w.str((*meta.exports)[i]);
 
+  const size_t nrec = meta.records ? meta.records->size() : 0;
+  w.u32((uint32_t)nrec);
+  for (size_t i = 0; i < nrec; ++i) {
+    const BcModule::RecordInfo& ri = (*meta.records)[i];
+    w.str(ri.name);
+    w.u32((uint32_t)ri.fields.size());
+    for (size_t k = 0; k < ri.fields.size(); ++k) w.str(ri.fields[k]);
+  }
+
+  const size_t nty = meta.types ? meta.types->size() : 0;
+  w.u32((uint32_t)nty);
+  for (size_t i = 0; i < nty; ++i) {
+    const BcModule::TypeInfo& ti = (*meta.types)[i];
+    w.str(ti.name);
+    w.u32((uint32_t)ti.variants.size());
+    for (size_t k = 0; k < ti.variants.size(); ++k) w.str(ti.variants[k]);
+  }
+
   w.u32((uint32_t)(base->consts.size() - mark.consts));
   for (size_t i = mark.consts; i < base->consts.size(); ++i)
     if (!put_value(w, base->consts[i])) return false;
@@ -715,6 +777,10 @@ bool put_unit(Writer& w, const std::shared_ptr<BcModule::Base>& base, const BcPo
     w.u32((uint32_t)f.param_types.size());
     for (size_t k = 0; k < f.param_types.size(); ++k) w.str(f.param_types[k]);
     w.str(f.ret_type);
+    w.u32((uint32_t)f.param_defaults.size());
+    for (size_t k = 0; k < f.param_defaults.size(); ++k) w.i32(f.param_defaults[k]);
+    w.str(f.vararg);
+    w.str(f.kwarg);
     // 外部函数 (body 是 `extern "path"`) 没有字节码, 全部信息就这两个字段。
     // 漏掉它们, 缓存命中后 extern_path 是空的, 调用就退化成"什么都不做" ——
     // 冷跑对热跑错, 最难查的那种。
@@ -780,6 +846,38 @@ bool get_unit(Reader& r, Rec& rec) {
   for (uint32_t i = 0; i < ne; ++i) {
     rec.exports.push_back(r.str());
     if (!r.ok) return false;
+  }
+
+  uint32_t nr = r.u32();
+  if (!r.left((size_t)nr)) return false;
+  rec.records.clear();
+  rec.records.reserve(nr < 65536u ? nr : 0);
+  for (uint32_t i = 0; i < nr; ++i) {
+    BcModule::RecordInfo ri;
+    ri.name = r.str();
+    uint32_t nfld = r.u32();
+    if (!r.ok || !r.left((size_t)nfld)) return false;
+    for (uint32_t k = 0; k < nfld; ++k) {
+      ri.fields.push_back(r.str());
+      if (!r.ok) return false;
+    }
+    rec.records.push_back(std::move(ri));
+  }
+
+  uint32_t nty = r.u32();
+  if (!r.left((size_t)nty)) return false;
+  rec.types.clear();
+  rec.types.reserve(nty < 65536u ? nty : 0);
+  for (uint32_t i = 0; i < nty; ++i) {
+    BcModule::TypeInfo ti;
+    ti.name = r.str();
+    uint32_t nv = r.u32();
+    if (!r.ok || !r.left((size_t)nv)) return false;
+    for (uint32_t k = 0; k < nv; ++k) {
+      ti.variants.push_back(r.str());
+      if (!r.ok) return false;
+    }
+    rec.types.push_back(std::move(ti));
   }
 
   uint32_t nc = r.u32();
@@ -863,6 +961,15 @@ bool get_unit(Reader& r, Rec& rec) {
     }
     f.ret_type = r.str();
     if (!r.ok) return false;
+    {
+      uint32_t nd = r.u32();
+      if (!r.ok || !r.left((size_t)nd)) return false;
+      f.param_defaults.resize(nd);
+      for (uint32_t k = 0; k < nd; ++k) f.param_defaults[k] = r.i32();
+      f.vararg = r.str();
+      f.kwarg = r.str();
+      if (!r.ok) return false;
+    }
     f.extern_path = r.str();
     if (!r.ok) return false;
     f.extern_symbol = r.str();
@@ -907,6 +1014,23 @@ void remap_instr(Instr& in, int df, int dc, int dn, int dfl, int dp, int dd) {
       in.a += dn;
       in.b += dn;
       in.c += dn;
+      break;
+    case Op::LoadExtern:
+      in.a += dn;
+      in.b += dn;
+      break;
+    case Op::CallConstKw:
+    case Op::TailCallConstKw:
+      in.a += dn;
+      if (in.c >= 0) in.c += dn;
+      break;
+    case Op::CallKw:
+    case Op::TailCallKw:
+      if (in.c >= 0) in.c += dn;
+      break;
+    case Op::MethodCall:
+      in.b += dn;
+      if (in.c >= 0) in.c += dn;
       break;
     case Op::MkRec:
     case Op::MkUpd:
@@ -968,6 +1092,23 @@ bool indices_ok(const Rec& rec, size_t nf, size_t nc, size_t nn, size_t nfl, siz
           if (a < 0 || (size_t)a >= nn) return false;
           if (b < 0 || (size_t)b >= nn) return false;
           if (c < 0 || (size_t)c >= nn) return false;
+          break;
+        case Op::LoadExtern:
+          if (a < 0 || (size_t)a >= nn) return false;
+          if (b < 0 || (size_t)b >= nn) return false;
+          break;
+        case Op::CallConstKw:
+        case Op::TailCallConstKw:
+          if (a < 0 || (size_t)a >= nn) return false;
+          if (c >= 0 && (size_t)c >= nn) return false;
+          break;
+        case Op::CallKw:
+        case Op::TailCallKw:
+          if (c >= 0 && (size_t)c >= nn) return false;
+          break;
+        case Op::MethodCall:
+          if (b < 0 || (size_t)b >= nn) return false;
+          if (c >= 0 && (size_t)c >= nn) return false;
           break;
         case Op::MkRec:
         case Op::MkUpd:
@@ -1046,6 +1187,10 @@ bool apply(Rec& rec) {
     for (auto& pid : d.extra_pats)
       if (pid >= 0) pid += dp;
   }
+  for (size_t i = 0; i < rec.funcs.size(); ++i)
+    for (size_t k = 0; k < rec.funcs[i].param_defaults.size(); ++k)
+      if (rec.funcs[i].param_defaults[k] >= 0)
+        rec.funcs[i].param_defaults[k] += df;
   for (size_t i = 0; i < rec.defs.size(); ++i)
     if (rec.defs[i].func >= 0) rec.defs[i].func += df;
 
@@ -1551,6 +1696,8 @@ std::shared_ptr<BcModule> bc_cache_load_main(const std::string& path, const std:
     m->base = g_base;
     m->defs = std::move(rec.defs);
     m->imports = std::move(rec.imports);
+    m->records = std::move(rec.records);
+    m->types = std::move(rec.types);
     m->file = path;   // 用本次的路径, 相对导入的基准才和正常路径一致
     m->first_func = (int)first_func;
     m->instrs = (size_t)rec.instrs;
@@ -1579,6 +1726,8 @@ void bc_cache_store_main(const std::string& path, const std::string& src,
     meta.defs = &m->defs;
     meta.imports = &m->imports;
     meta.exports = &kNone;
+    meta.records = &m->records;
+    meta.types = &m->types;
 
     // 段先序列化出来存着: 依赖清单这会儿还不全 (模块没加载), 等 commit。
     Pending p;
@@ -1618,6 +1767,8 @@ bool bc_cache_load_module(const std::string& abs, const std::string& src, BcCach
     out->defs = std::move(rec.defs);
     out->imports = std::move(rec.imports);
     out->exports = std::move(rec.exports);
+    out->records = std::move(rec.records);
+    out->types = std::move(rec.types);
     ++g_mod_hits;
     return true;
   } catch (...) {
@@ -1638,6 +1789,8 @@ void bc_cache_store_module(const std::string& abs, const std::string& src,
     meta.defs = &unit.defs;
     meta.imports = &unit.imports;
     meta.exports = &unit.exports;
+    meta.records = &unit.records;
+    meta.types = &unit.types;
 
     Pending p;
     p.is_main = false;
@@ -1709,4 +1862,25 @@ void bc_cache_reset_stats() {
     g_dep_paths.clear();
     g_dep_imports.clear();
   }
+}
+
+std::string bc_cache_entry_source(const std::string& path) {
+  std::string raw;
+  if (!read_file_bytes(path, raw)) return std::string();
+  if (raw.size() < kHeaderLen) return std::string();
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(raw.data());
+  if (std::memcmp(p, kMagic, sizeof kMagic) != 0) return std::string();
+  if (read_u32(p + 8) != kFormat) return std::string();
+  // 这里故意不比 kCompilerFp: 那是"命中与否"的条件, 不是"条目是否完好"的条件。
+  const uint64_t payload_len = read_u64(p + 16);
+  if (payload_len != (uint64_t)raw.size() - kHeaderLen) return std::string();
+  const uint32_t crc_want = read_u32(p + 24);
+  const unsigned char* payload = p + kHeaderLen;
+  if (vhash::crc32(payload, (size_t)payload_len) != crc_want) return std::string();
+  Reader r;
+  r.p = payload;
+  r.n = (size_t)payload_len;
+  std::string src = r.str();
+  if (!r.ok) return std::string();
+  return src;
 }

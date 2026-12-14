@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,7 @@ extern std::mutex g_compile_mu;
 /// 两处都不该看见 Compiler 的内部结构 (池的下标表等)。
 struct BcCompiled {
   std::vector<BcModule::TypeInfo> types;   // ADT 类型表, 迭代协议按它分派
+  std::vector<BcModule::RecordInfo> records;
   std::vector<BcModule::TopDef> defs;
   int    first_func = 0;
   size_t instrs     = 0;
@@ -76,3 +78,13 @@ void reset_loader();
 /// 建环境、跑导入、绑顶层定义、调 main —— bc_run 的实体。
 /// 定义在 bc_vm.cpp: 它要用 VM 和模块加载器; rt 只负责前后的全局状态。
 VP bc_exec_module(const std::shared_ptr<BcModule>& m);
+
+/// 把一组 import 指向的文件 (及其闭包) 逐个检查: 解析、类型检查、编译, 不执行。
+/// 定义在 bc_vm.cpp (解析导入路径要它那边的 resolve_path / resolve_package)。
+/// seen 是已检查文件的规范化绝对路径集合; 每新检查一个文件 count 加一。
+void bc_check_imports(const std::string& from_file, const std::vector<ImportDecl>& imports,
+                      std::vector<BcDiag>& diags, std::set<std::string>& seen, int& count);
+
+/// 装内建表 (g_globals)。定义在 bc_rt.cpp; 批量跑多个文件的工具 (vela test)
+/// 每个文件开始前调一次, 和 bc_run_file 的入口状态对齐。
+void bc_install_globals();

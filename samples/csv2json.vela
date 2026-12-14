@@ -7,14 +7,15 @@ import std.fs
 import std.os
 import std.csv
 import std.json
-import std.map
+import std.core
 
 # 一行 -> 一个 Map。没有 record 的静态字段名可用, 所以只能建 Map。
 # 写成普通函数而不是 lambda: 多行 lambda 要 `fn(x) =` 加缩进块, 读起来比
 # 具名函数更绕, 而且这里本来就需要它可复用。
 to_obj(header, row) =
   for i in [0..length(header) - 1], acc = {} =>
-    map.set(acc, header[i], if i < length(row) then row[i] else "")
+    acc[header[i]] = if i < length(row) then row[i] else ""
+    acc
 
 main() =
   args = os.args()

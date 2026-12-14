@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.map_keys({"a": 1}, fn(k) = k + "!")))

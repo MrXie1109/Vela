@@ -63,8 +63,8 @@ observable behaviour by running in parallel.
 A `for` long enough to be sharded still produces the sequential sum:
 
 ```console
-vela> import std.list
-vela> list.sum(for i in [1..10000] => i * i)
+vela> import std.core
+vela> core.sum(for i in [1..10000] => i * i)
 = 333383335000
 ```
 

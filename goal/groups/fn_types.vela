@@ -1,0 +1,20 @@
+# Fn 类型: Fn / Fn -> T / Fn(...) / Fn(...) -> T，省略参数即任意位置+关键字实参。
+apply_any(f: Fn, x: Int) -> Any = f(x)
+apply_int(f: Fn(Int) -> Int, x: Int) -> Int = f(x)
+take_fn_no_ret(f: Fn(Int), x: Int) -> Any = f(x)
+call_open_ret(f: Fn -> Int) -> Int = f(1, y = 2)
+id_int(x: Int) -> Int = x
+kw_add(x, y = 0) = x + y
+g: Fn = fn(x) = x
+
+main() =
+  assert(apply_any(fn(x) = x + 1, 4) == 5, "Fn accepts any function")
+  assert(apply_int(fn(x) = x * 2, 5) == 10, "Fn(Int) -> Int")
+  assert(apply_int(id_int, 6) == 6, "Fn(Int) -> Int named")
+  assert(take_fn_no_ret(fn(x) = x + 10, 7) == 17, "Fn(Int) omitted ret")
+  assert(call_open_ret(kw_add) == 3, "Fn -> Int open args+kwargs")
+  assert(g(3) == 3, "top-level Fn value")
+  print("fn types ok")
+
+# --- 期望输出 ---
+# fn types ok

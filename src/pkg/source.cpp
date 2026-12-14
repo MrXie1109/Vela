@@ -1,6 +1,7 @@
 #include "pkg/source.h"
 
 #include <cstdio>
+#include <map>
 #include <cstdlib>
 
 #include "pkg/env.h"
@@ -83,6 +84,11 @@ std::vector<TagRef> list_tags(const std::string& url) {
   const int rc = git_run({"ls-remote", "--tags", url}, &text);
   if (rc != 0)
     pkg_fail("cannot list tags of " + url + ": " + trim_newlines(text));
+  // ls-remote 对附注 tag 会给两行: refs/tags/v1.0.0 和 refs/tags/v1.0.0^{}
+  // 前者指向标签对象本身, 后者才是提交。锁文件要记的是提交 —— 所以 peeled
+  // 行优先, 有它就用它的 SHA 覆盖。
+  std::map<std::string, size_t> by_name;
+  const std::string prefix = "refs/tags/";
   size_t i = 0;
   while (i < text.size()) {
     size_t eol = text.find('\n', i);
@@ -91,15 +97,26 @@ std::vector<TagRef> list_tags(const std::string& url) {
     i = eol + 1;
     const size_t tab = line.find('\t');
     if (tab == std::string::npos) continue;
-    TagRef t;
-    t.sha = line.substr(0, tab);
-    t.ref = line.substr(tab + 1);
-    const std::string prefix = "refs/tags/";
-    if (t.ref.compare(0, prefix.size(), prefix) != 0) continue;
-    if (t.ref.size() > 3 && t.ref.compare(t.ref.size() - 3, 3, "^{}") == 0)
-      continue;   // 附注 tag 的 peeled 行, 用不到
-    t.name = t.ref.substr(prefix.size());
-    out.push_back(t);
+    std::string ref = line.substr(tab + 1);
+    const std::string sha = line.substr(0, tab);
+    if (ref.compare(0, prefix.size(), prefix) != 0) continue;
+    bool peeled = false;
+    if (ref.size() > 3 && ref.compare(ref.size() - 3, 3, "^{}") == 0) {
+      peeled = true;
+      ref = ref.substr(0, ref.size() - 3);
+    }
+    const std::string name = ref.substr(prefix.size());
+    std::map<std::string, size_t>::iterator it = by_name.find(name);
+    if (it == by_name.end()) {
+      TagRef t;
+      t.ref = ref;
+      t.name = name;
+      t.sha = sha;
+      by_name[name] = out.size();
+      out.push_back(t);
+    } else if (peeled) {
+      out[it->second].sha = sha;   // 用 peeled 的提交号覆盖标签对象号
+    }
   }
   return out;
 }

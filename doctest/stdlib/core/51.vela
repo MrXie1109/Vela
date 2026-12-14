@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.keys({"a": 1})))

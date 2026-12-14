@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.sort_by([3, 1], fn(x) = 0 - x)))

@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.update({"a": 1}, "a", fn(v) = v + 1)))

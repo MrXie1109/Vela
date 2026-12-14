@@ -1,0 +1,323 @@
+# Changelog
+
+## Unreleased
+
+### Language
+
+- Special methods (dunder methods), Python-style: top-level functions named
+  `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__mod__`, `__pow__`,
+  `__and__`, `__or__`, `__xor__`, `__lshift__`, `__rshift__` (and reflected
+  `__r*__`), comparisons `__eq__`, `__ne__`, `__lt__`, `__le__`, `__gt__`,
+  `__ge__`, unary `__neg__`, plus `__len__`, `__str__`/`__repr__`,
+  `__getitem__`, `__iter__`, `__next__` and `__call__`. Like every method they
+  take `this` as their first parameter and return `(new object/state, value)`;
+  the operator/operation uses the second item. They are only invoked for
+  user-defined named record / ADT types.
+- Lazy iteration: `__iter__(this: T) -> (T, I)` returns an iterator, and
+  `__next__(this: I) -> (I, Ok(value) | Err(...))` advances it; `Err` ends the
+  loop. `for` pulls only as many elements as it needs (so `break` works with
+  infinite iterators); custom iterators stay serial. The old `iter(x)` protocol
+  is gone.
+- Language additions earlier in this cycle: `Bytes` values with `b"..."`/`\xHH`
+  literals, `std.memory` (atomic `Int`-pointer cells with `free`), and
+  `std.serialize` (`encode`/`decode`); default parameters, `*args`, `...kwargs`,
+  keyword arguments, and a unified `...` spread (a `List` spreads positionally,
+  a `Map` spreads as keywords) replacing `**` spreads; `m[k]` / `m[k] = v` Map
+  access (rebinding sugar, no mutable state).
+- OOP-style methods: top-level functions whose first parameter is named `this`
+  and annotated with a named record type declared in the same file become
+  methods. A method returns a 2-tuple `(new object, return value)` and can be
+  called normally (`foo(p, …)` returns the tuple) or as a member
+  (`p.foo(…)` returns the second item, rebinding a variable receiver to the
+  first item and discarding it for an expression receiver). Member lookup uses
+  a runtime record tag; anonymous records convert to a uniquely matching named
+  record type. Named record types are nominal: isomorphic named types are
+  distinct. Duplicate method names, field/method name clashes and wrong return
+  shapes are diagnostics.
+
+### Language and standard library fixes
+
+- Type variables are no longer collapsed to `Any` on conflicts or repeated
+  occurrences: `Fn('T, 'T) -> 'T` rejects `(Int, Str) -> Int`, and generic
+  `f(x: 'T, y: 'T)` rejects `f(1, "s")`. Type variables are freshened per call
+  and unified consistently across parameters and return types.
+
+- Block variable bindings accept type annotations: `a: Int = 5`. Rebinding an
+  annotated variable without a new annotation is checked against its current
+  type (`a = "str"` is a type error); `a: Str = "str"` explicitly changes the
+  annotation. Unannotated `a = 5` behaves like `a: Any = 5` for rebinding.
+
+- Function type annotations support `Fn`, `Fn -> Int`, `Fn(Int)` and
+  `Fn(Int) -> Int`: omitted parameters mean any number of positional and keyword
+  arguments of type `Any`, and an omitted return type is `Any`. `Fn()` is
+  explicitly zero parameters. Legacy arrow function-type annotations such as
+  `(A, B) -> R` / `() -> R` are removed; write `Fn(A, B) -> R` / `Fn() -> R`
+  instead. Arity, parameter and return types are checked.
+
+- `a[i] = v` rebinding sugar now works for `List` and `Tuple` as well as `Map`
+  (copies/replaces one element; old value unchanged). Implemented via the
+  generic `__builtins.index.set` primitive.
+
+- Checker: fixed infinite `subst` recursion (stack overflow) on nested generic
+  ADT annotations such as `Box(Box('T))` / `Result(Result('T))`; declared
+  ADT/record types no longer accept unrelated container types in overload
+  compatibility checks. `vela check lib/std/core.vela` and every `lib/std/*.vela`
+  now type-check cleanly.
+
+- Built-in `Set(T)` type: `{1, 2, 3}` set literals (deduplicated, unordered, same
+  persistent HAMT as `Map`), `{/}` empty set literal (prints as `{/}`; `Set()`
+  remains the type's zero value and `{}` stays an empty `Map`),
+  iteration, `length`, structural equality, structural key hashing and `Set` as
+  a `Map` key; primitives under `__builtins.set.{has,add,remove,from_list}`.
+  `Set` is a built-in type name (`type(s) == Set`, annotations `Set(Int)`).
+
+- Line continuation: a trailing binary operator continues on the next line, and
+  a deeper-indented line may start with a binary operator; bare `*` at the start
+  of a line remains a join statement.
+- Multiple accumulators: `for x in xs, a = 0, b = 0 => (a + 1, b + x)` reads
+  each accumulator by name and returns a same-length tuple; the loop value is
+  the final tuple.
+- Lazy iteration supports several `in` clauses: every source yields one element
+  per round (zip), custom iterators mix with List/other sources and stay serial.
+- Structural Map key hashing for `Bytes`, `Tuple`, `List`, `Record`, `ADT` and
+  `Range` (shift/xor mixing, consistent with `==`); `Str`/`Int`/`Bool` keep
+  their previous hashes so existing hash-order output stays stable.
+- Operator receiver binding: implicit special-method calls (`p + q`, `-p`,
+  `p[i]`) bind the first tuple element back to the receiver variable, exactly
+  like `p.foo()`; reflected calls bind the right operand variable.
+- `core.find(xs, f)` now returns the index of the first match, or `-1` (use
+  `xs[index]` for the element); the old default-value parameter is gone.
+- `fs.read_bytes` / `fs.write_bytes` / `fs.append_bytes`, plus `std.encoding`
+  (`hex_*`, `base64_*`, strict `utf8_encode` / `utf8_decode`).
+- REPL type checking carries record declarations and methods across chunks, so
+  a method declared in an earlier chunk is recognized by later chunks.
+
+### Standard library
+
+- **Breaking:** `std.result`, `std.list` and `std.map` are merged directly into
+  the single module `std.core` (not an aggregate of namespaces). The old module
+  paths are removed: `import std.core` + the `core.` prefix replace them. There
+  are no `core.result.*`, `core.list.*` or `core.map.*` namespaces; Map
+  functions are plain `core.get` / `core.set` / `core.has` / `core.keys` /
+  `core.values` / `core.remove` / `core.merge` / …, List functions are
+  `core.map` / `core.filter` / `core.fold` / `core.reverse` / … . Same-named
+  functions are overloaded on the type of their first argument: `core.map` and
+  `core.flatten` have `Result` and `List` versions, `core.filter` has `List`
+  and `Map` versions.
+- `std.core` holds the single `Result(T) = Ok(T) | Err(Str)` definition for the
+  whole standard library; `Ok` / `Err` are exported directly, every other std
+  module imports `Result` from `std.core` instead of redeclaring it. The
+  combinators are `is_ok`, `is_err`, `unwrap`, `unwrap_err`, `unwrap_or`,
+  `unwrap_or_else`, `map`, `map_err`, `and_then`, `or_else`, `flatten` and
+  `collect` (short-circuits on the first `Err`).
+- New `std.iter`: lazy iterators with an `Iterator` record (`__iter__` /
+  `__next__`, so `for` works and `take` stops infinite sequences), constructors
+  `empty` / `from_list` / `range` / `once` / `repeat` / `cycle`, transforms
+  `map` / `filter` / `take` / `take_while` / `skip` / `zip` / `enumerate` /
+  `chain`, and terminals `fold` / `collect` / `count` / `any` / `all` /
+  `find` / `last`. Each operation is available both as an OOP method and as a
+  module function accepting a `List` or `Iterator`.
+- New `std.set` module functions over the built-in `Set`: `empty` /
+  `singleton` / `from_list` / `to_list` / `contains` / `has` / `add` /
+  `remove` / `union` / `intersect` / `difference` / `is_subset` / `len` /
+  `is_empty` / `map` / `filter` / `fold`. Sets are immutable and structural.
+- New `std.url`: `Url` record (`scheme`, `host`, `port`, `path`, `query`,
+  `fragment`), `parse` / `build` (idempotent round trip), `query_param` /
+  `query_pairs`, and `Url` methods `to_str`, `with_query`, `with_fragment`,
+  `with_path`, `with_port`, `with_scheme`, `with_host`, `query_get`.
+- New `std.crypto`: `sha512`, `hmac_sha256`, `constant_time_eq` (over `Str` or
+  `Bytes`) and `random_bytes` returning `Result(Bytes)`; self-contained C
+  implementation in `src/ext/crypto.c` using the host secure random source.
+- New `std.stats`: `mean`, `median`, `mode`, `modes`, `variance`, `stddev`
+  (population), `percentile` (R-7 linear interpolation), `min`, `max`, `range`,
+  `sum`, `summary`, plus `Dataset` / `Summary` records and their methods.
+- New `std.cli`: immutable `Parser` (`flag`, `option`, `parse`, `parse_args`,
+  `help_text`) and `Parsed` (`get_flag`, `get_option`, `positionals`,
+  `wants_help`) records, with module-level entry points `parse_argv`,
+  `parse_env`, `format_help`, `parsed_flag`, `parsed_option`.
+- New `std.log`: leveled logging (`DEBUG` / `INFO` / `WARN` / `ERROR`) with an
+  immutable `Logger` record, stdout/stderr/auto targets, templates, optional
+  timestamps and a fixed-clock override; methods plus module-level
+  `set_level` / `set_target` / `set_time` / `set_clock` / `set_template` /
+  `emit`.
+- New `std.process`: `ProcessResult` (`status`, `stdout`, `stderr`), `run` /
+  `run_argv` (direct argv, no shell), `shell`, `success` / `check` methods and
+  `is_success` / `require_ok`, with `cwd`, `env` and `timeout_ms` support;
+  C implementation in `src/ext/process.c`.
+- `fs.glob(pattern)` finds paths by wildcard (`*`, `?`, `**`, `[...]`),
+  returning `Result(List(Str))` with normalized `/`-separated paths.
+- `path.relative(base, target)` computes a relative path (or falls back to the
+  normalized target when no relative path exists); `path.match_glob(path,
+  pattern)` matches whole paths lexically without touching the file system.
+- `fs` and `path` now import `Result` from `std.core` instead of declaring
+  their own. Other std modules' `import std.result` / `std.list` / `std.map`
+  and `result.` / `list.` / `map.` module prefixes are rewritten to
+  `std.core` / `core.`.
+- Docs: `docs/stdlib/core.md` / `core.zh.md` is rewritten as the merged
+  reference for Result, List and Map (with overload notes); the `list`, `map`
+  and `result` pages are removed. `docs/stdlib/` adds pages for `iter`, `set`,
+  `url`, `crypto`, `stats`, `cli`, `log`, `process`, `encoding`, `memory` and
+  `serialize`; the module tables and counts in the READMEs and language
+  reference are refreshed (28 modules, 411 exported names).
+
+### Tooling
+
+- `vela check [FILE...] [--json]` compiles without running: the named files go
+  through lex, parse, type check and compilation; the whole import closure is
+  walked with the loader's own treatment (parse + compile), and missing,
+  escaping or circular imports are reported. `--json` prints one object
+  `{ok, files, modules, diagnostics: [{file, line, col, severity, kind,
+  message}]}` on stdout (`col` reserved, `null` for now; `kind` is `syntax` /
+  `type` / `load` / `io`). Exit 0 clean, 1 diagnostics, 2 usage.
+- `vela test [PATH...] [-k SUBSTR] [--list] [--json]` runs tests: files ending
+  in `_test.vela` (recursively under `tests/` by default, or whatever paths are
+  given) are loaded as modules without running `main`, and their zero-argument
+  top-level `test_*` functions run in definition order. A failed case (assert,
+  panic, runtime error) is reported and the remaining cases continue; a suite
+  that fails to load counts as one failed `<load>` case. `--json` redirects the
+  tests' own stdout to stderr and prints only the result object; `-k` filters by
+  name/suite substring; `--list` lists cases without running them.
+- `std.test` (`lib/std/test.vela`): `eq`, `neq`, `approx`, `is_true`,
+  `is_false`, `fail`; failures go through `assert`.
+- `vela test` / `vela check` are listed in the `vela --help` usage text.
+
+### Package manager and environment
+
+- `vela why <import-path>` re-solves (same cache and `VELA_OFFLINE` handling as
+  `install`) and prints the selected version, every constraint with who declared
+  it, and one shortest chain from `<root>` along the solved deps. The resolver
+  now carries this provenance on `ResolvedPackage::constraints`.
+- `vela outdated [--json]` asks the remote tags of every locked git package and
+  lists those with a newer version; report only, lock file untouched.
+- `vela doctor [--json] [--strict]` checks platform, git, the C compiler, the
+  writable `VELA_HOME`/`VELA_CACHE`/`VELA_BUILD` directories, and (inside a
+  package) the package manifest and whether `vela.lock` matches it. `fail` is
+  reserved for basic breakage; `--strict` turns `warn` into a non-zero exit.
+- `vela cache list|prune|verify [--json]`: inspect the git package cache, native
+  build artifacts and the bytecode compile cache; prune dead compile-cache
+  entries (source gone or corrupt) and native artifacts (`--git` also drops git
+  package caches; `--dry-run` only reports); verify checks compile-record CRC,
+  git cache structure and artifact readability (`--repair` removes broken
+  entries). `bc_cache_entry_source()` exposes the source path stored in a
+  `.vbc` record.
+- The four commands are in the `vela --help` usage text and spec 18.11.8–18.11.11.
+- `vela doc [PATH...] [--json]` exports each module's public interface from source
+  (lex + parse only): exported names in declaration order with `kind`, line,
+  parameter names/types/default flags, `*args`/`**kwargs` names, return type and
+  the comment block directly above the definition. `--json` is a symbol index for
+  editors/doc sites; without it a one-line-per-export text listing is printed.
+  Spec 18.11.12.
+
+### Benchmarks and formatting
+
+- `vela bench [PATH...] [-k SUBSTR] [--reps N] [--warmup N] [--json]`: benchmark
+  files are `*_bench.vela` under `bench/` (or any explicit path). They are loaded
+  as modules without running `main`; zero-argument top-level `bench_*` functions
+  run in definition order, each after `--warmup` (default 3) unmeasured calls,
+  timed over `--reps` (default 30) calls with `steady_clock`; min / median / max
+  nanoseconds are reported. `--json` prints `{ok, reps, warmup, passed, failed,
+  benches: [{suite, name, ok, reps, min_ns, median_ns, max_ns, error?}]}` and
+  redirects benchmark stdout to stderr. Report only — no thresholds or baselines.
+  `bc_load_bench_suite()` shares the suite loader with `bc_load_test_suite()`
+  (factored into `load_suite_functions(path, prefix)`). Spec 18.11.13.
+- `std.bench` (`lib/std/bench.vela`): `measure(f, reps = 30, warmup = 3)` returns
+  `Ok((min_ns, median_ns, max_ns)) | Err(Str)` for timing snippets inside ordinary
+  programs (uses `std.time.now_ns`).
+- `vela fmt [PATH...] [--check] [--json]`: conservative whitespace-hygiene
+  formatter. Removes trailing whitespace, collapses runs of spaces/tabs inside a
+  line (outside strings/comments, keeping whitespace before `#` for alignment),
+  leaves f-string lines un-collapsed, collapses runs of blank lines and blank
+  lines at start/end, ensures one final line ending, preserves indentation and the
+  file's line-ending style (CRLF stays CRLF). It adds/removes no tokens: token
+  sequences are identical before and after, and the rules are idempotent.
+  `--check` reports `would reformat <path>` and exits 1; `--json` prints
+  `{files, changed, changed_files}`. Spec 18.11.14.
+- The two commands are in the `vela --help` usage text; acceptance scripts
+  `tools/check_bench.py` and `tools/check_fmt.py` are wired into
+  `tools/verify_clean.sh`.
+
+### Diagnostics
+
+- `diag_clear_stack()` lets tools consume failure messages without printing
+  them (used by `vela test --json`).
+
+### Checker
+
+- Fixed a stack overflow in the type checker when a type variable was bound to
+  a type containing itself (for example passing `('T) -> List('U)` where
+  `('T) -> 'U` was expected, as `std.list.flat_map` does when it is the entry
+  file). The binding now becomes `Any`, consistent with the checker's
+  "rather miss than misreport" rule. `kCompilerVersion` bumped to 10.
+
+## 0.2.0 — 2026-12-14
+
+### FFI
+
+- `extern "path" [symbol] [slow]` declares an external function backed by a C
+  shared library; the call signature is uniform:
+  `vela_value* name(const vela_value** argv, size_t argc)`.
+- `include/vela.h` exposes the ABI: value accessors, constructors, `vela_set_error`
+  / `vela_last_error`, `vela_flush_all`. The function table is injected after
+  `dlopen`, so libraries link nothing from the interpreter.
+- `slow` moves the call to a worker thread; order-sensitive work stays on the
+  calling thread.
+- `vela_should_yield()` / `vela_yield()` give C code the same slice primitives as
+  the language's `yield`.
+- Documentation: `docs/ffi.md`, `docs/ffi.zh.md`.
+
+### Standard library
+
+- Dotted builtins (`math.*`, `hash.*`, `fs.*`, `io.*`, `os.*`, `time.*`,
+  `random.*`, `net.*`, …) moved out of the interpreter into an external C
+  library, `libvela` (`src/ext/*.c`), bound with `extern "vela:libvela"`.
+  `libcurl` for `net.*` is linked statically into the same library.
+- Pure data operations (`list.take`, `list.zip`, `string.lower`, …) are written
+  in Vela instead of C.
+- Global builtins (`print`, `length`, `Str`, `format`, `assert`, `type`, …) stay
+  built in.
+- `time.format` is now `time.format_ms`, matching the timestamp argument.
+- `format` / f-string format specs follow the C++20 grammar.
+
+### Language
+
+- `yield` statement: hands back the unused remainder of the current 5 ms slice.
+  It is a statement, not a coroutine primitive — no value in or out, no way to
+  wait on it.
+- `format` spec alignment, `extern` declarations and `yield` are covered by
+  `goal/groups/yield.vela` and the spec clauses 12.5.6.
+
+### Package manager
+
+- `vela.json` manifest, `vela.lock` lock file, `vela_modules/` install tree.
+- Import paths (`host/owner/repo`) resolve to packages, independent of the
+  working directory.
+- Dependencies from git (tags resolved through each commit's `vela.json`, not
+  the tag name), `path` (local directories) and exact `rev`; semver constraints
+  (`^ ~ >= > <= < = *`, conjunctive terms); minimal version selection with
+  transitive dependencies and conflict diagnostics.
+- Content-addressed cache under `~/.vela/cache`, offline install from the cache.
+- Native packages: no binaries in the repository. Sources are compiled on
+  install (`native.sources`) or a release asset is downloaded and verified
+  (`native.release`, optional `sha256`); artifacts live in `~/.vela/build`,
+  keyed by package, commit, platform and the `vela.h` fingerprint.
+- `extern "pkg:name"` resolves to the current package's native artifact.
+- Mirror support: `VELA_MIRROR` rewrites only the host prefix; candidate
+  probing (`VELA_MIRROR_CANDIDATES`) caches the lowest-latency endpoint for 24h.
+- `vela env [DIR]` creates a virtual environment (default `.vela-env/` in the
+  project root): settings, cache and build artifacts live inside it and are
+  picked up automatically when running `vela` from the project; `vela install`
+  still installs packages into the project's `vela_modules/`. `vela env --show`
+  prints the effective settings; `-w` / `-u` write to the active environment.
+  The environment ships `activate.sh`, `activate.bat`, `activate.ps1` (set
+  `VELA_HOME` to the environment) and `deactivate.sh`, `deactivate.bat`,
+  `deactivate.ps1` (restore the previous value).
+- `vela init`, `vela add`, `vela remove`, `vela install`,
+  `vela update`, `vela list`, `vela tree`, `vela vendor`, `vela verify`.
+- Specification: `docs/spec/18-packages.md` / `.zh.md`.
+- Acceptance: `tools/check_pkg.py`, wired into `tools/verify_clean.sh`.
+
+## 0.1.0
+
+Initial release: bytecode interpreter, immutability, implicit parallelism with
+`*` as the only join point, ADTs, records, pattern matching, modules, standard
+library, REPL, `--explain`, compile cache.

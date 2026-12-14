@@ -1,0 +1,85 @@
+# 一个 JSON 文件里的小型待办清单。
+#   vela todo.vela add "写文档"
+#   vela todo.vela list
+#   vela todo.vela done 2
+#   vela todo.vela remove 3
+#
+# 存成 .todo.json (当前目录)。考的是: JSON 往返、Map 更新、CLI 参数分派。
+
+import std.fs
+import std.os
+import std.json
+import std.string
+import std.core
+import std.core (reverse)
+
+FILE = ".todo.json"
+
+load() =
+  if !fs.exists(FILE) then []
+  else
+    match fs.read_file(FILE)
+      Ok(text) =>
+        match json.parse(text)
+          Ok(v) => v
+          Err(_) => []
+      Err(_) => []
+
+save(items) =
+  match fs.write_file(FILE, json.stringify(items))
+    Ok(_) => Nil
+    Err(e) => panic("write failed: " + e)
+
+text_of(item) = Str(item["text"])
+done_of(item) = if core.has(item, "done") then item["done"] == true else false
+
+mark(items, idx, val) =
+  for i in [0..length(items) - 1] =>
+    if i == idx then
+      it = items[i]
+      it["done"] = val
+      it
+    else items[i]
+
+remove_at(items, idx) =
+  for i in [0..length(items) - 1] if i != idx => items[i]
+
+show_list(items) =
+  if length(items) == 0 then print("(empty)")
+  else
+    for i in [0..length(items) - 1] =>
+      mark = if done_of(items[i]) then "x" else " "
+      print("[" + mark + "] " + Str(i + 1) + ". " + text_of(items[i]))
+
+parse_index(s) =
+  match string.parse_int(s)
+    Ok(n) => n
+    Err(_) => 0
+
+main() =
+  args = os.args()
+  if length(args) == 0 then
+    print("usage: vela todo.vela <add|list|done|remove> ...")
+  else
+    cmd = args[0]
+    items = load()
+    if cmd == "add" then
+      if length(args) < 2 then print("usage: todo.vela add <text>")
+      else
+        item = {"text": args[1], "done": false}
+        save(append(items, [item]))
+        print("added #" + Str(length(items) + 1))
+    else if cmd == "list" then show_list(items)
+    else if cmd == "done" then
+      idx = parse_index(if length(args) >= 2 then args[1] else "")
+      if idx < 1 || idx > length(items) then print("no such item")
+      else
+        save(mark(items, idx - 1, true))
+        print("done #" + Str(idx))
+    else if cmd == "remove" then
+      idx = parse_index(if length(args) >= 2 then args[1] else "")
+      if idx < 1 || idx > length(items) then print("no such item")
+      else
+        save(remove_at(items, idx - 1))
+        print("removed #" + Str(idx))
+    else print("unknown command: " + cmd)

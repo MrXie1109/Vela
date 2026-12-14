@@ -15,6 +15,8 @@
 # 闰年例外分支 —— 400 年一个闰周被编码在 146097 这个数里。
 # 不能用 localtime: 它带着时区, 而且不是线程安全的。
 
+import std.core (Result)
+
 # ---- 算术底座 ----
 
 # 向下取整的除法。语言里的 / 是向零截断 (-7 / 2 == -3), 而民用日历算法里
@@ -261,7 +263,5 @@ iso(d: Any) -> Str = fmt_date(d, "YYYY-MM-DDTHH:mm:ss.SSSZ")
 
 # 十三个导出。分两条 export 写: 这条语句不接受换行续写, 一行写下来又会
 # 越过一百列, 所以拆成两条。
-type Result(T) = Ok(T) | Err(Str)
-
 export now, from_unix_ms, to_unix_ms, parse, format, add_ms, add_days, diff_ms
 export iso, is_leap, days_in_month, weekday_name, month_name

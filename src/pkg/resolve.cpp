@@ -17,6 +17,10 @@ struct Node {
   std::string              name;
   std::vector<std::string> constraint_text;   // 原样保留, 冲突时给用户看
   std::vector<std::string> constraint_from;   // 谁提的
+  // 全部来源记录 (tag / rev / path 都记), 只给 `vela why` 看。和上面那份
+  // 求解用的分开: 求解的判据只认 tag 约束, 混进目录/提交号会把 match 弄坏。
+  std::vector<std::string> why_text;
+  std::vector<std::string> why_from;
   bool                     resolved = false;
   Version                  version;
   std::string              version_text;
@@ -114,6 +118,10 @@ ResolveResult resolve_project(const std::string& project_root, const Manifest& r
 
     Node& n = nodes[it.name];
     if (n.name.empty()) n.name = it.name;
+    // 来源记录对三种依赖都攒: 约束原文 + 谁提的。tag 的约束是版本区间, path
+    // 记目录, rev 记提交号 —— "为什么装了这个" 三种答案都要说得出来。
+    n.why_text.push_back(it.dep.value);
+    n.why_from.push_back(it.from);
 
     if (it.dep.kind == DepKind::Path) {
       if (n.resolved) continue;
@@ -224,6 +232,8 @@ ResolveResult resolve_project(const std::string& project_root, const Manifest& r
     for (size_t k = 0; k < n.manifest.deps.size(); ++k)
       rp.deps.push_back(n.manifest.deps[k].name);
     std::sort(rp.deps.begin(), rp.deps.end());
+    for (size_t k = 0; k < n.why_text.size(); ++k)
+      rp.constraints.push_back({n.why_text[k], n.why_from[k]});
     out.packages.push_back(rp);
   }
   std::sort(out.packages.begin(), out.packages.end(),

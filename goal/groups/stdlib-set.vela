@@ -1,0 +1,97 @@
+# stdlib-set: 内置 Set 与 std.set 模块函数的接口面。
+#
+# 三条约定:
+#   - 集合不可变: add / remove / union / map / filter 都返回新 Set, 原值不动
+#   - 结构相等: 顺序无关; 作为 Map 键时 {1,2} 与 {2,1} 是同一个键
+#   - `{}` 是空 Map, 空 Set 只能写 Set() 或 set.empty()
+
+import std.set
+
+type Box = ( v: Int )
+
+case_literal() =
+  s = {1, 2, 2, 3}
+  assert(length(s) == 3, "literal dedups")
+  assert(s == {3, 2, 1}, "equality ignores order")
+  assert(s != {1, 2}, "inequality")
+  assert(type(s) == Set, "runtime type")
+  assert(Set() == set.empty(), "empty set")
+  assert(Set() != {}, "empty set is not empty map")
+  seen = for x in s => x
+  assert(length(seen) == 3, "for yields elements")
+  assert(set.from_list(seen) == {1, 2, 3}, "for round trip")
+  print("  literal")
+
+case_ops() =
+  a = {1, 2, 3}
+  assert(set.from_list([1, 1, 2]) == {1, 2}, "from_list")
+  assert(set.from_list([]) == Set(), "from_list empty")
+  xs = set.to_list(a)
+  assert(length(xs) == 3 && set.contains(set.from_list(xs), 2), "to_list")
+  assert(set.contains(a, 2), "contains")
+  assert(set.has(a, 3), "has")
+  assert(!set.has(a, 9), "has miss")
+  bigger = set.add(a, 9)
+  assert(bigger == {1, 2, 3, 9}, "add")
+  assert(a == {1, 2, 3}, "add returns new set")
+  assert(set.add(a, 2) == a, "add existing")
+  smaller = set.remove(a, 2)
+  assert(smaller == {1, 3}, "remove")
+  assert(a == {1, 2, 3}, "remove returns new set")
+  assert(set.remove(a, 9) == a, "remove missing")
+  assert(set.len(a) == 3 && set.len(Set()) == 0, "len")
+  assert(set.is_empty(Set()), "is_empty true")
+  assert(!set.is_empty(a), "is_empty false")
+  assert(set.singleton(5) == {5}, "singleton")
+  print("  ops")
+
+case_derive() =
+  a = {1, 2, 3}
+  b = {3, 4}
+  assert(set.union(a, b) == {1, 2, 3, 4}, "union")
+  assert(set.union(a, Set()) == a, "union empty right")
+  assert(set.union(Set(), a) == a, "union empty left")
+  assert(set.intersect(a, b) == {3}, "intersect")
+  assert(set.intersect(a, {9}) == Set(), "intersect disjoint")
+  assert(set.intersect(Set(), a) == Set(), "intersect empty")
+  assert(set.difference(a, b) == {1, 2}, "difference")
+  assert(set.difference(a, a) == Set(), "difference self")
+  assert(set.difference(Set(), a) == Set(), "difference empty")
+  assert(set.is_subset({1, 2}, a), "subset")
+  assert(set.is_subset(Set(), a), "empty subset")
+  assert(set.is_subset(a, a), "subset self")
+  assert(!set.is_subset(a, {1, 2}), "not subset")
+  assert(set.map(a, fn(x) = x % 2) == {0, 1}, "map dedups")
+  assert(set.map(Set(), fn(x) = x) == Set(), "map empty")
+  assert(set.filter(a, fn(x) = x > 1) == {2, 3}, "filter")
+  assert(set.filter(a, fn(x) = x > 9) == Set(), "filter none")
+  assert(set.fold(a, 0, fn(acc, x) = acc + x) == 6, "fold")
+  assert(set.fold(Set(), 7, fn(acc, x) = acc + x) == 7, "fold empty")
+  print("  derive")
+
+case_mapkey() =
+  m = {}
+  m = __builtins.map.set(m, {1, 2}, "a")
+  m = __builtins.map.set(m, {2, 1}, "b")
+  assert(length(m) == 1, "set hashes structurally")
+  assert(__builtins.map.get(m, {1, 2}, "none") == "b", "set as map key")
+  m = __builtins.map.set(m, 7, {3, 4})
+  assert(set.union(m[7], {5}) == {3, 4, 5}, "set as map value")
+  boxes = {Box(1), Box(2)}
+  assert(length(boxes) == 2 && set.contains(boxes, Box(2)), "record elements")
+  assert(!set.contains(boxes, Box(3)), "record miss")
+  assert(set.add(boxes, Box(1)) == boxes, "record dedup")
+  print("  mapkey")
+
+*case_literal()
+*case_ops()
+*case_derive()
+*case_mapkey()
+print("set ok")
+
+# --- 期望输出 ---
+#   literal
+#   ops
+#   derive
+#   mapkey
+# set ok

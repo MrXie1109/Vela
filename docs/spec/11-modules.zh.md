@@ -14,15 +14,15 @@
 11.2.1 导入有四种写法：
 
 ```vela
-import std.list                      # 整模块，用 list.map 访问
-import std.list (map, filter)        # 点名导入，直接用 map
-import std.list as l                 # 别名，用 l.map 访问
+import std.core                      # 整模块，用 core.map 访问
+import std.core (map, filter)        # 点名导入，直接用 map
+import std.core as c                 # 别名，用 c.map 访问
 import "./util" as u                 # 相对路径
 ```
 
 11.2.2 模块路径有两种形态：
 
-a) **点分标识符**（`std.list`）：**必须**以已知的库前缀开头。当前只支持
+a) **点分标识符**（`std.core`）：**必须**以已知的库前缀开头。当前只支持
    `std.`，映射到内建模块；
 b) **字符串字面量**（`"./util"`）：按文件路径解析，见 11.3。
 
@@ -33,8 +33,8 @@ b) **字符串字面量**（`"./util"`）：按文件路径解析，见 11.3。
 这些名字不在本文件的语法树里，所以实现**不**对这个文件做未定义名字检查 ——
 打错一个字要到运行时才炸。
 
-11.2.5 `std.` 模块**不得**平铺导入：`import std.list` 只绑模块名 `list`，要用
-`list.map`。要裸名就点名导入（`import std.list (map)`）。
+11.2.5 `std.` 模块**不得**平铺导入：`import std.core` 只绑模块名 `core`，要用
+`core.map`。要裸名就点名导入（`import std.core (map)`）。
 
 ## 11.3 路径解析
 
@@ -95,7 +95,8 @@ export list_dir, append_file, read_lines
 RuntimeError: undefined name: priv
 ```
 
-11.6.4 `export` 声明的名字**必须**在本模块内定义。当前实现还没有检查这一条。
+11.6.4 `export` 声明的名字**必须**在本模块内定义（导入的名字可以再导出，见 11.7.2）。
+定义不到的名字是诊断：`export of undefined name: <name>`。
 
 11.6.5 一个模块**可以**没有 `export`，此时它只能作为可执行程序（需要一个
 `main`）。

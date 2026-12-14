@@ -1,0 +1,153 @@
+# log: 分级日志。
+#
+# 配置全部在值里: Logger 是一个不可变 record, 没有全局可变状态, 每个调用
+# 点自己拿着自己的 logger。成员函数按约定返回 (新 Logger, 返回值), 写日志
+# 不改配置, 只返回同一个 Logger 和"是否真的写出"的 Bool。
+#
+# 等级: DEBUG(0) < INFO(1) < WARN(2) < ERROR(3)。低于 min_level 的消息直接
+# 丢掉, 既不格式化也不输出。
+#
+# target:
+#   "stdout"  全部写 stdout
+#   "stderr"  全部写 stderr
+#   "auto"    DEBUG/INFO 走 stdout, WARN/ERROR 走 stderr
+#
+# 默认模板 "[{level}] {message}", 可用 {level} {message} {time} 占位。
+# timed 为 true 时在行首再加 "YYYY-MM-DD HH:MM:SS.SSS " 前缀; clock >= 0
+# 时用固定毫秒时间戳 (测试可复现), clock < 0 时取 time.now_ms()。
+
+import std.core (Result)
+import std.io
+import std.string
+import std.time
+
+DEBUG = 0
+INFO = 1
+WARN = 2
+ERROR = 3
+
+type Logger = (
+  min_level: Int,
+  target: Str,
+  timed: Bool,
+  clock: Int,
+  template: Str
+)
+
+logger(min_level: Int = INFO, target: Str = "auto") -> Logger =
+  ( min_level: min_level, target: target, timed: false, clock: -1,
+    template: "[{level}] {message}" )
+
+level_name(n: Int) -> Str =
+  if n <= DEBUG then "DEBUG"
+  else if n == INFO then "INFO"
+  else if n == WARN then "WARN"
+  else if n == ERROR then "ERROR"
+  else "LEVEL(" + Str(n) + ")"
+
+parse_level(s: Str) -> Result(Int) =
+  low = string.lower(string.trim(s))
+  if low == "debug" then Ok(DEBUG)
+  else if low == "info" then Ok(INFO)
+  else if low == "warn" then Ok(WARN)
+  else if low == "error" then Ok(ERROR)
+  else Err("unknown log level: " + s)
+
+should_log(level: Int, min_level: Int) -> Bool = level >= min_level
+
+target_for(l: Logger, level: Int) -> Str =
+  if l.target == "stdout" then "stdout"
+  else if l.target == "stderr" then "stderr"
+  else if level >= WARN then "stderr"
+  else "stdout"
+
+format_line(l: Logger, level: Int, msg: Str, at_ms: Int) -> Str =
+  ts = if l.clock >= 0 then l.clock else at_ms
+  ttxt = if l.timed then time.format_ms(ts, "YYYY-MM-DD HH:mm:ss.SSS") else ""
+  s1 = string.replace(l.template, "{level}", level_name(level))
+  s2 = string.replace(s1, "{message}", msg)
+  s3 = string.replace(s2, "{time}", ttxt)
+  if l.timed then ttxt + " " + s3 else s3
+
+render_line(l: Logger, level: Int, msg: Str, at_ms: Int) -> Str =
+  format_line(l, level, msg, at_ms)
+
+# ---------- Logger 方法 ----------
+
+with_level(this: Logger, n: Int) -> (Logger, Logger) =
+  nl = (this with min_level: n)
+  (nl, nl)
+
+with_target(this: Logger, target: Str) -> (Logger, Logger) =
+  nl = (this with target: target)
+  (nl, nl)
+
+with_time(this: Logger, on: Bool) -> (Logger, Logger) =
+  nl = (this with timed: on)
+  (nl, nl)
+
+with_clock(this: Logger, ms: Int) -> (Logger, Logger) =
+  nl = (this with clock: ms)
+  (nl, nl)
+
+with_template(this: Logger, t: Str) -> (Logger, Logger) =
+  nl = (this with template: t)
+  (nl, nl)
+
+enabled(this: Logger, level: Int) -> (Logger, Bool) =
+  (this, level >= this.min_level)
+
+render(this: Logger, level: Int, msg: Str, at_ms: Int) -> (Logger, Str) =
+  (this, format_line(this, level, msg, at_ms))
+
+log(this: Logger, level: Int, msg: Str) -> (Logger, Bool) =
+  if level < this.min_level then (this, false)
+  else
+    now = if this.clock >= 0 then this.clock else time.now_ms()
+    line = format_line(this, level, msg, now) + "\n"
+    io.flush()
+    if target_for(this, level) == "stderr" then io.write_err(line)
+    else io.write(line)
+    io.flush()
+    (this, true)
+
+debug(this: Logger, msg: Str) -> (Logger, Bool) = log(this, DEBUG, msg)
+
+info(this: Logger, msg: Str) -> (Logger, Bool) = log(this, INFO, msg)
+
+warn(this: Logger, msg: Str) -> (Logger, Bool) = log(this, WARN, msg)
+
+error(this: Logger, msg: Str) -> (Logger, Bool) = log(this, ERROR, msg)
+
+# ---------- 模块函数入口 ----------
+
+set_level(l: Logger, n: Int) -> Logger =
+  (_, nl) = with_level(l, n)
+  nl
+
+set_target(l: Logger, target: Str) -> Logger =
+  (_, nl) = with_target(l, target)
+  nl
+
+set_time(l: Logger, on: Bool) -> Logger =
+  (_, nl) = with_time(l, on)
+  nl
+
+set_clock(l: Logger, ms: Int) -> Logger =
+  (_, nl) = with_clock(l, ms)
+  nl
+
+set_template(l: Logger, t: Str) -> Logger =
+  (_, nl) = with_template(l, t)
+  nl
+
+emit(l: Logger, level: Int, msg: Str) -> Logger =
+  (nl, _) = log(l, level, msg)
+  nl
+
+export DEBUG, INFO, WARN, ERROR, Logger, logger,
+export level_name, parse_level, should_log, target_for,
+export format_line, render_line,
+export with_level, with_target, with_time, with_clock, with_template,
+export enabled, render, log, debug, info, warn, error,
+export set_level, set_target, set_time, set_clock, set_template, emit

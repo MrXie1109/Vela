@@ -1,0 +1,47 @@
+# 行级 diff: 用 LCS 表比较两个文本文件, 输出 `-`/`+`/` ` 前缀的逐行差异。
+#   vela diff.vela <old.txt> <new.txt>
+#
+# 考的是: 二维动态规划用不可变的 List-of-List 写, 递归回溯, 以及读文件与输出。
+
+import std.fs
+import std.os
+import std.string
+import std.core (reverse)
+
+read_lines(path) =
+  match fs.read_file(path)
+    Ok(s) => string.split_lines(s)
+    Err(m) => panic("read failed: " + m)
+
+lcs_table(a, b) =
+  n = length(a)
+  m = length(b)
+  zero_row = for j in [0..m] => 0
+  for i in [1..n], acc = [zero_row] =>
+    prev = acc[length(acc) - 1]
+    row = for j in [1..m], r = [0] =>
+      v = if a[i - 1] == b[j - 1] then prev[j - 1] + 1 else if prev[j] >= r[length(r) - 1] then prev[j] else r[length(r) - 1]
+      append(r, [v])
+    append(acc, [row])
+
+walk(a, b, table, i, j, acc) =
+  if i == 0 then
+    if j == 0 then acc
+    else walk(a, b, table, 0, j - 1, append(acc, ["+ " + b[j - 1]]))
+  else if j == 0 then
+    walk(a, b, table, i - 1, 0, append(acc, ["- " + a[i - 1]]))
+  else if a[i - 1] == b[j - 1] then
+    walk(a, b, table, i - 1, j - 1, append(acc, ["  " + a[i - 1]]))
+  else if table[i][j - 1] >= table[i - 1][j] then
+    walk(a, b, table, i, j - 1, append(acc, ["+ " + b[j - 1]]))
+  else
+    walk(a, b, table, i - 1, j, append(acc, ["- " + a[i - 1]]))
+
+main() =
+  args = os.args()
+  assert(length(args) >= 2, "usage: vela diff.vela <a> <b>")
+  a = read_lines(args[0])
+  b = read_lines(args[1])
+  table = lcs_table(a, b)
+  out = reverse(walk(a, b, table, length(a), length(b), []))
+  for line in out => print(line)

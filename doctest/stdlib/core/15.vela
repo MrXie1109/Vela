@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.find([1, 2, 3], fn(x) = x > 1)))

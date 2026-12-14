@@ -32,7 +32,7 @@ module-path = ident { "." ident } | str-lit ;
 export      = "export" ident { "," ident } ;
 ```
 
-6.3.1 模块路径的两种形态：点分标识符（`std.list`）或字符串字面量（`"./util"`）。
+6.3.1 模块路径的两种形态：点分标识符（`std.core`）或字符串字面量（`"./util"`）。
 
 6.3.2 `as` 形式给整个模块起别名；括号形式点名导入若干标识符。
 
@@ -97,8 +97,9 @@ literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
 6.7.2 `[a..b]` 是闭区间，两端都含。`a > b` 时结果是空表（见 8.8b.3），
 不构成错误。
 
-6.7.3 `{ k: v }` 是 **Map 字面量**；`{}` 是空 Map。键是任意表达式，在运行时
-求值：
+6.7.3 `{ k: v }` 是 **Map 字面量**；`{}` 是空 Map。空 Set 字面量是 `{/}`
+（没有元素的 `Set` 字面量 `{ e1, e2, … }`）；`Set()` 仍可作为类型的零值。键是
+任意表达式，在运行时求值：
 
 ```console
 vela> f(x: Int, x: Int) -> Int = x

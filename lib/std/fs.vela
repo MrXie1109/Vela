@@ -15,15 +15,23 @@
 #   - 顺序敏感的现实: 写类内建会按提交顺序落地, 所以在同一个程序里
 #     先写后读看到的一定是新内容
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
+import std.path
 
 export read_file, write_file, remove_file, exists, list_dir, append_file,
+export read_bytes, write_bytes, append_bytes,
 export read_lines, write_lines, mkdir, mkdir_all, remove_dir, remove_dir_all,
-export copy, rename, walk, metadata, canonicalize, cwd, temp_dir, mkdtemp
+export copy, rename, walk, metadata, canonicalize, cwd, temp_dir, mkdtemp, glob
 
 read_file(path: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_fs_read_file"
 
 write_file(path: Str, s: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_fs_write_file"
+
+read_bytes(path: Str) -> Ok(Bytes) | Err(Str) = extern "vela:libvela" "vela_fs_read_bytes"
+
+write_bytes(path: Str, b: Bytes) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_fs_write_bytes"
+
+append_bytes(path: Str, b: Bytes) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_fs_append_bytes"
 
 remove_file(path: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_fs_remove_file"
 
@@ -60,3 +68,131 @@ cwd() -> Str = extern "vela:libvela" "vela_fs_cwd"
 temp_dir() -> Str = extern "vela:libvela" "vela_fs_temp_dir"
 
 mkdtemp(prefix: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_fs_mkdtemp"
+
+
+# ---------------- glob ----------------
+#
+# glob(pattern) 找出文件系统里匹配整条路径的项, 文件和目录都算。
+# 返回 Ok(List(Str)) | Err(Str), 和本模块其他会失败的函数一个形状:
+#   - 没有匹配是 Ok([]), 不是 Err; 模式里不含通配符的静态前缀不存在时也是 Ok([])
+#   - Err 只留给遍历本身失败 (目录读不了) 或触发防呆上限
+#
+# 语义:
+#   - 模式先 normalize; `*` `?` `[...]` 只在一段里匹配, `**` 单独成段时递归
+#     匹配零个或多个整段。具体规则见 path.match_glob, 这里不重复一份
+#   - 含通配符的模式只返回静态前缀目录下面的项, 前缀目录本身不进结果;
+#     不含通配符的模式就是存在性检查, 存在给 [normalize 后的 pattern]
+#   - 结果顺序确定: 每层 list_dir 按名字典序, 对每个条目先看它自己、是目录
+#     就原地向下展开, 再轮到同级的下一个条目 (深度优先, 和 fs.walk 同源)
+#   - 防呆: 递归深度上限 64 段 (只在有 ** 时会走到), 访问条目上限 200000 个,
+#     超了给 Err("glob: ..."), 不会无限递归或把巨大目录整个吞下去
+#   - `*` 可以匹配以点开头的名字, 不做隐藏文件过滤
+#
+# 匹配交给 path.match_glob; 这里只负责算静态前缀和走目录树。
+
+GLOB_MAX_DEPTH = 64
+GLOB_MAX_VISITED = 200000
+
+glob_str_slice(s, lo, hi) = for i in [lo..hi - 1], acc = "" => acc + s[i]
+
+glob_join_parts(xs) =
+  for x in xs, acc = "" => if acc == "" then x else acc + "/" + x
+
+glob_has_wild(s) =
+  for i in [0..length(s) - 1], acc = false =>
+    if acc then acc
+    else if s[i] == "*" then true
+    else if s[i] == "?" then true
+    else if s[i] == "[" then true
+    else false
+
+glob_prefix_len(parts, i) =
+  if i >= length(parts) then i
+  else if glob_has_wild(parts[i]) then i
+  else glob_prefix_len(parts, i + 1)
+
+glob_has_deep(parts, i) =
+  if i >= length(parts) then false
+  else if parts[i] == "**" then true
+  else glob_has_deep(parts, i + 1)
+
+glob_slice(xs, lo, hi) = for i in [lo..hi - 1] => xs[i]
+
+# normalize 之后的路径已经统一用 /, 这里认它的根: "C:/"、"/"、"//" 或 ""。
+glob_root(p) =
+  if length(p) >= 2 then
+    if p[1] == ":" then p[0] + p[1] + "/"
+    else if p[0] == "/" && p[1] == "/" then "//"
+    else if p[0] == "/" then "/"
+    else ""
+  else if length(p) >= 1 then
+    if p[0] == "/" then "/" else ""
+  else ""
+
+# 盘符不算一段, 和 path.normalize 的拆法保持一致。
+glob_path_parts(p) =
+  if length(p) >= 2 then
+    if p[1] == ":" then path.split_parts(glob_str_slice(p, 2, length(p)))
+    else path.split_parts(p)
+  else path.split_parts(p)
+
+glob_walk(dir_fs, prefix_parts, rel_parts, root, pat, depth, max_depth, seen) =
+  match list_dir(dir_fs)
+    Err(e) => ([], seen, e)
+    Ok(names) =>
+      glob_entries(names, 0, prefix_parts, rel_parts, root, pat, depth,
+                   max_depth, seen, [], "")
+
+glob_entries(names, i, prefix_parts, rel_parts, root, pat, depth, max_depth,
+             seen, hits, err) =
+  if err != "" then (hits, seen, err)
+  else if i >= length(names) then (hits, seen, "")
+  else if seen >= GLOB_MAX_VISITED then (hits, seen, "glob: too many entries")
+  else
+    name = names[i]
+    new_rel = append(rel_parts, [name])
+    full_parts = append(prefix_parts, new_rel)
+    full = root + glob_join_parts(full_parts)
+    matched = if path.match_glob(full, pat) then [full] else []
+    is_dir = match metadata(full)
+      Ok(m) => m.is_dir
+      Err(_) => false
+    next_seen = seen + 1
+    if is_dir then
+      if depth + 1 < max_depth then
+        child = glob_walk(full, prefix_parts, new_rel, root, pat, depth + 1,
+                          max_depth, next_seen)
+        (child_hits, child_seen, child_err) = child
+        glob_entries(names, i + 1, prefix_parts, rel_parts, root, pat, depth,
+                     max_depth, child_seen, append(append(hits, matched), child_hits),
+                     child_err)
+      else
+        glob_entries(names, i + 1, prefix_parts, rel_parts, root, pat, depth,
+                     max_depth, next_seen, append(hits, matched), "")
+    else
+      glob_entries(names, i + 1, prefix_parts, rel_parts, root, pat, depth,
+                   max_depth, next_seen, append(hits, matched), "")
+
+# 通配符查找。pattern 里 `/` 和 `\` 都认, 返回值统一是 `/` 分隔、normalize 过
+# 的形状; 相对模式返回相对路径, 绝对模式返回绝对路径。
+glob(pattern: Str) -> Result(List(Str)) =
+  pat = path.normalize(pattern)
+  root = glob_root(pat)
+  parts = glob_path_parts(pat)
+  k = glob_prefix_len(parts, 0)
+  prefix_parts = glob_slice(parts, 0, k)
+  rest = glob_slice(parts, k, length(parts))
+  if length(rest) == 0 then
+    if exists(pat) then Ok([pat]) else Ok([])
+  else
+    base_disp = root + glob_join_parts(prefix_parts)
+    base_fs = if root == "" && length(prefix_parts) == 0 then "." else base_disp
+    base_ok = match metadata(base_fs)
+      Ok(m) => m.is_dir
+      Err(_) => false
+    if !base_ok then Ok([])
+    else
+      max_depth = if glob_has_deep(rest, 0) then GLOB_MAX_DEPTH else length(rest)
+      res = glob_walk(base_fs, prefix_parts, [], root, pat, 0, max_depth, 0)
+      (hits, _seen, err) = res
+      if err != "" then Err(err) else Ok(hits)

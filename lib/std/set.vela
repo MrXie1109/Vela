@@ -1,0 +1,72 @@
+# set: 内置 Set 之上的模块函数。
+#
+# Vela 的方法只能定义在具名 record 上, 内置 Set 加不了成员方法, 所以这里
+# 全部是模块级函数。集合不可变: add / remove / union 等都返回新 Set。
+# 尽量走内置原语 (`__builtins.set.has/add/remove/from_list`) 和哈希查找,
+# 不写 O(n^2) 的逐元素比较。
+#
+# from_list 的输入静态标注为 List('T); 元素类型由语言检查, 不存在需要
+# 用 Result 表达的运行时失败通道。
+export empty, singleton, from_list, to_list, contains, has, add, remove,
+export union, intersect, difference, is_subset, len, is_empty,
+export map, filter, fold
+
+# 空集合。注意 `{}` 是空 Map, 空 Set 只能写 Set()。
+empty() = Set()
+
+# 单元素集合。
+singleton(x) = __builtins.set.from_list([x])
+
+# List -> Set, 自动去重。
+from_list(xs: List('T)) = __builtins.set.from_list(xs)
+
+# Set -> List。顺序是哈希顺序, 不承诺与插入顺序一致。
+to_list(s: Set) = for x in s => x
+
+# 成员判断 (结构相等)。
+contains(s: Set, x) -> Bool = __builtins.set.has(s, x)
+
+# contains 的别名, 与内置原语同名。
+has(s: Set, x) -> Bool = __builtins.set.has(s, x)
+
+# 加入一个元素, 返回新集合; 已存在时内容不变。
+add(s: Set, x) = __builtins.set.add(s, x)
+
+# 删除一个元素, 返回新集合; 不存在时内容不变。
+remove(s: Set, x) = __builtins.set.remove(s, x)
+
+# 并集: O(n + m)。
+union(a: Set, b: Set) =
+  __builtins.set.from_list(append(to_list(a), to_list(b)))
+
+# 交集: 遍历较小的一边, 在另一边做哈希查找。
+intersect(a: Set, b: Set) =
+  if length(a) <= length(b) then
+    __builtins.set.from_list(for x in a if has(b, x) => x)
+  else
+    __builtins.set.from_list(for x in b if has(a, x) => x)
+
+# 差集 a \ b: O(|a|)。
+difference(a: Set, b: Set) =
+  __builtins.set.from_list(for x in a if !has(b, x) => x)
+
+# 子集判断: 先比大小剪枝, 再逐个查成员。
+is_subset(a: Set, b: Set) -> Bool =
+  if length(a) > length(b) then false
+  else for x in a, acc = true => acc && has(b, x)
+
+# 元素个数。
+len(s: Set) -> Int = length(s)
+
+# 是否为空集。
+is_empty(s: Set) -> Bool = length(s) == 0
+
+# 映射后重新成集: 结果会去重。
+map(s: Set, f: Fn('T) -> 'U) = __builtins.set.from_list(for x in s => f(x))
+
+# 过滤后保持为集。
+filter(s: Set, f: Fn('T) -> Bool) = __builtins.set.from_list(for x in s if f(x) => x)
+
+# 折叠。f 的参数顺序是 (累积值, 元素), 与 core.fold / for 累积形态一致。
+fold(s: Set, init: 'U, f: Fn('U, 'T) -> 'U) -> 'U =
+  for x in s, acc = init => f(acc, x)

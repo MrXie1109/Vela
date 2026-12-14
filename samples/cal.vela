@@ -1,0 +1,41 @@
+# 月历: 打印某年某月的日历。不带参数用当前月。
+#   vela cal.vela [year] [month]
+#
+# 考的是: std.date 的解析/字段, pad_start 和 join, 以及列表切分的组合。
+
+import std.date
+import std.os
+import std.string
+import std.core (slice)
+
+pad2(n: Int) -> Str =
+  match string.pad_start(Str(n), 2, "0")
+    Ok(s) => s
+    Err(e) => panic(e)
+
+to_int(s: Str) -> Int =
+  match string.parse_int(s)
+    Ok(n) => n
+    Err(_) => 0
+
+first_weekday(year, month) =
+  d = match date.parse(Str(year) + "-" + pad2(month) + "-01", "YYYY-MM-DD")
+    Ok(x) => x
+    Err(e) => panic(e)
+  d.weekday
+
+main() =
+  args = os.args()
+  today = date.now()
+  year = if length(args) >= 1 then to_int(args[0]) else today.year
+  month = if length(args) >= 2 then to_int(args[1]) else today.month
+  days = date.days_in_month(year, month)
+  offset = first_weekday(year, month) - 1
+  pad = for i in [0..offset - 1] => "  "
+  nums = for d in [1..days] => pad2(d)
+  cells = append(pad, nums)
+  weeks = (length(cells) + 6) / 7
+  print(Str(year) + "-" + pad2(month))
+  print("Mo Tu We Th Fr Sa Su")
+  for w in [0..weeks - 1] =>
+    print(string.join(slice(cells, w * 7, w * 7 + 7), " "))

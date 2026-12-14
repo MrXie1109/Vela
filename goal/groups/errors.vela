@@ -15,7 +15,7 @@
 #
 # 规范: 5.2.4、5.4.2、5.4.3、7.7、10.2.4、10.4、11.9.1、11.9.2、16.1.9
 
-import std.list
+import std.core
 import std.string
 
 # ================ 04 errors: 分支与穷尽性 ================
@@ -102,7 +102,7 @@ case_lexical() =
 # ================ 54 shadow: 内建遮蔽 ================
 
 # 认领标准库的导出 —— 显式、合法。
-my_take: (List('T), Int) -> List('T) = list.take
+my_take: Fn(List('T), Int) -> List('T) = core.take
 
 # 名字不冲突的定义
 my_length(xs: List(Int)) -> Int = 1

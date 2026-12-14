@@ -87,4 +87,15 @@ vela> fs.read_file("no-such-file.txt")
 
     fs.mkdtemp("vela")              # Ok("C:/temp/vela1234-0")
 
+### glob(pattern: Str) -> Ok(List(Str)) | Err(Str)
+按通配符模式查找路径。`*` 匹配一段内任意多个字符，`?` 匹配一个字符，
+`[...]` 匹配字符集合，`**`（独占一段时）匹配零个或多个目录。模式里 `/` 和
+`\` 都认；返回值统一用 `/` 分隔、normalize 过，顺序是每层按名字典序、目录
+原地深度优先展开。只返回静态前缀下面的项（文件和目录都算，前缀本身不进结果）。
+没有通配符的模式就是存在性检查：存在给 `Ok([normalize 后的模式])`，否则
+`Ok([])`；静态前缀不存在也给 `Ok([])`。
+
+    fs.glob("src/**/*.vela")        # Ok(["src/a.vela", "src/std/iter.vela", …])
+    fs.glob("docs/*.md")            # Ok(["docs/ffi.md", "docs/language.md", …])
+
 ---

@@ -1,0 +1,7 @@
+import std.core
+print(Str(core.map(Ok(2), fn(x) = x * 10)))
+print(Str(core.map([1, 2], fn(x) = x * 10)))
+print(Str(core.flatten(Ok(Ok(1)))))
+print(Str(core.flatten([[1], [2]])))
+print(Str(core.filter([1, 2, 3], fn(x) = x > 1)))
+print(Str(core.filter({"a": 1, "b": 2}, fn(k, v) = v > 1)))

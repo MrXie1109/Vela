@@ -1,0 +1,198 @@
+# stdlib-glob: fs.glob、path.match_glob、path.relative
+#
+# 三段:
+#   - match_glob 是纯字符串判定, 不碰磁盘
+#   - relative 也是纯字符串, 两个路径先 normalize 再按段比较; 根不同或任一方
+#     还留着开头的 ".." 时, 返回 normalize 后的 target
+#   - fs.glob 真的走目录树, 临时树固定在 build/glob-test/ 下, 用完删干净
+#
+# 期望的形状:
+#   - fs.glob 给 Ok(List(Str)) | Err(Str); 没匹配、静态前缀不存在都是 Ok([])
+#   - 通配符模式只返回静态前缀目录下面的项, 文件和目录都算; 前缀目录本身不进结果
+#   - 结果顺序: 每层按名字典序, 目录原地深度优先展开 (和 fs.walk 同源)
+#   - 模式里的 \ 也当分隔符, 输出统一 /, 并且 normalize 过
+#   - 没有通配符的模式就是存在性检查: 存在给 [normalize 后的模式]
+#
+# 格式照 stdlib-fs.vela: 一个 case 一组断言, 末尾打印标记, 期望内联在文件尾。
+
+import std.fs
+import std.path
+
+ROOT = "build/glob-test"
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => "ERR:" + e
+
+
+# ---------------- match_glob: 纯字符串 ----------------
+
+case_match() =
+  # * 在一段里匹配任意多个字符, 不跨 /
+  assert(path.match_glob("a/b.txt", "a/*.txt"), "star matches within a segment")
+  assert(path.match_glob("a/b/c.txt", "a/*.txt") == false, "star does not cross /")
+  assert(path.match_glob("a/b", "*") == false, "* does not cross /")
+  assert(path.match_glob(".hidden", "*"), "star also matches a leading dot")
+  assert(path.match_glob("a/b.md", "a/*.txt") == false, "suffix must match")
+
+  # ? 恰好一个字符, 也不跨 /
+  assert(path.match_glob("a/b1", "a/b?"), "question mark is one character")
+  assert(path.match_glob("a/b12", "a/b?") == false, "question mark is exactly one")
+  assert(path.match_glob("a/", "a/?") == false, "? needs a name, / is a boundary")
+  assert(path.match_glob("a/b", "a?b") == false, "? does not swallow /")
+
+  # [...] 字符集与区间, ! / ^ 取反
+  assert(path.match_glob("a/b1", "a/b[0-9]"), "class range")
+  assert(path.match_glob("a/bx", "a/b[0-9]") == false, "class rejects outside")
+  assert(path.match_glob("a/bx", "a/b[!0-9]"), "negated class")
+  assert(path.match_glob("a/b5", "a/b[^0-9]") == false, "caret negation")
+  assert(path.match_glob("a/b1", "a/b[135]"), "class list")
+  assert(path.match_glob("a/[x", "a/[x"), "an unclosed [ is a literal character")
+  assert(path.match_glob("[x", "[x"), "unclosed [ at the start")
+
+  # ** 整段: 零个或多个目录
+  assert(path.match_glob("a/b/c.txt", "a/**/*.txt"), "** in the middle")
+  assert(path.match_glob("a/c.txt", "a/**/*.txt"), "** matches zero segments")
+  assert(path.match_glob("x/y/z.txt", "**/*.txt"), "leading **")
+  assert(path.match_glob("file.txt", "**/*.txt"), "leading ** can match zero")
+  assert(path.match_glob("a/x/y/b", "a/**/b"), "** spans several segments")
+  assert(path.match_glob("a/b", "a/**/b"), "** spans zero segments")
+  assert(path.match_glob("a", "a/**"), "trailing ** matches zero too")
+  assert(path.match_glob("a/b/c", "a/**"), "trailing ** matches everything below")
+
+  # 字面量、分隔符、根
+  assert(path.match_glob("a/b.txt", "a/b.txt"), "literal pattern")
+  assert(path.match_glob("a/b.txt", "a/b.md") == false, "literal mismatch")
+  bs = char_from(92)
+  assert(path.match_glob("a" + bs + "b" + bs + "c.txt", "a/b/*.txt"), "backslash input")
+  assert(path.match_glob("a//b/c.txt", "a/b/*.txt"), "separator runs collapse")
+  assert(path.match_glob("/a/b.txt", "/a/*.txt"), "absolute pattern")
+  assert(path.match_glob("a/b.txt", "/a/*.txt") == false, "relative vs absolute")
+  assert(path.match_glob("/a/b.txt", "a/*.txt") == false, "absolute vs relative")
+  assert(path.match_glob("C:/a/x.txt", "C:/a/*.txt"), "drive root")
+  assert(path.match_glob("C:/a/x.txt", "D:/a/*.txt") == false, "different drives")
+  print("  glob-match")
+
+
+# ---------------- relative: 纯字符串 ----------------
+
+case_relative() =
+  assert(path.relative("a/b", "a/c") == "../c", "sibling")
+  assert(path.relative("a/b", "a/b") == ".", "same path")
+  assert(path.relative("a/b", "a/b/c") == "c", "descend one level")
+  assert(path.relative("a/b/c", "a/b") == "..", "go up one level")
+  assert(path.relative("a/b/c/d", "a/b") == "../..", "go up two levels")
+  assert(path.relative("/a/b", "/a/c/d") == "../c/d", "absolute with a common root")
+  assert(path.relative("C:/a/b", "C:/a/c") == "../c", "drive root")
+  assert(path.relative(".", "a/b") == "a/b", "from the current directory")
+  assert(path.relative("a", ".") == "..", "to the current directory")
+  assert(path.relative("a/../b", "b/c") == "c", "normalize before comparing")
+
+  # 给不出相对路径: 返回 normalize 后的 target
+  assert(path.relative("C:/a", "D:/b") == "D:/b", "different drives -> target")
+  assert(path.relative("a", "/x") == "/x", "relative vs absolute -> target")
+  assert(path.relative("/x", "a") == "a", "absolute vs relative -> target")
+  assert(path.relative("..", "a") == "a", "leading .. on the base -> target")
+  assert(path.relative("a", "../b") == "../b", "leading .. on the target -> target")
+
+  # 分隔符统一成 /
+  bs = char_from(92)
+  assert(path.relative("a" + bs + "b", "a" + bs + "c") == "../c", "output uses /")
+  assert(path.relative("a/b/", "a/b") == ".", "trailing separator is not a segment")
+  print("  glob-relative")
+
+
+# ---------------- fs.glob: 走目录树 ----------------
+
+case_glob() =
+  _ = *fs.remove_dir_all(ROOT)
+  _ = *fs.mkdir_all(ROOT + "/src/lib/deep")
+  _ = *fs.mkdir_all(ROOT + "/docs")
+  _ = *fs.mkdir_all(ROOT + "/empty")
+  _ = *fs.write_file(ROOT + "/a.txt", "a")
+  _ = *fs.write_file(ROOT + "/b.md", "b")
+  _ = *fs.write_file(ROOT + "/c.log", "c")
+  _ = *fs.write_file(ROOT + "/src/main.vela", "m")
+  _ = *fs.write_file(ROOT + "/src/note.txt", "n")
+  _ = *fs.write_file(ROOT + "/src/lib/util.vela", "u")
+  _ = *fs.write_file(ROOT + "/src/lib/deep/x.vela", "x")
+  _ = *fs.write_file(ROOT + "/docs/readme.md", "r")
+  _ = *fs.write_file(ROOT + "/docs/guide.txt", "g")
+
+  # 一层: * 同时交出文件和目录, 按名字典序
+  top = unwrap(*fs.glob(ROOT + "/*"))
+  want = [ROOT + "/a.txt", ROOT + "/b.md", ROOT + "/c.log",
+          ROOT + "/docs", ROOT + "/empty", ROOT + "/src"]
+  assert(top == want, "* lists files and directories")
+  assert(unwrap(*fs.glob(ROOT + "/s*")) == [ROOT + "/src"], "a directory can match")
+
+  # 后缀、?、字符集
+  assert(unwrap(*fs.glob(ROOT + "/*.txt")) == [ROOT + "/a.txt"], "*.txt")
+  assert(unwrap(*fs.glob(ROOT + "/?.md")) == [ROOT + "/b.md"], "?.md")
+  assert(unwrap(*fs.glob(ROOT + "/src/????.vela")) == [ROOT + "/src/main.vela"],
+    "????.vela")
+  assert(unwrap(*fs.glob(ROOT + "/[ab].*")) == [ROOT + "/a.txt", ROOT + "/b.md"],
+    "class at the top")
+  assert(unwrap(*fs.glob(ROOT + "/docs/[rg]*")) ==
+    [ROOT + "/docs/guide.txt", ROOT + "/docs/readme.md"], "class in docs")
+
+  # * 不跨目录: src/lib 下面的 util.vela 不该被 src/*.vela 找到
+  assert(unwrap(*fs.glob(ROOT + "/src/*.vela")) == [ROOT + "/src/main.vela"],
+    "star stays in one directory")
+  assert(unwrap(*fs.glob(ROOT + "/*/*.vela")) == [ROOT + "/src/main.vela"],
+    "one directory level per star")
+
+  # **: 递归, 深度优先, 同级按名字典序
+  velas = [ROOT + "/src/lib/deep/x.vela", ROOT + "/src/lib/util.vela",
+    ROOT + "/src/main.vela"]
+  assert(unwrap(*fs.glob(ROOT + "/**/*.vela")) == velas, "**/*.vela")
+  assert(unwrap(*fs.glob(ROOT + "/src/**/*.vela")) == velas, "src/**/*.vela")
+  assert(unwrap(*fs.glob(ROOT + "/**/deep/*.vela")) ==
+    [ROOT + "/src/lib/deep/x.vela"], "**/deep/*.vela")
+  assert(unwrap(*fs.glob(ROOT + "/**/note.txt")) == [ROOT + "/src/note.txt"],
+    "leading ** matches zero segments")
+
+  # ** 在每个目录原地展开: lib 先于 main.vela (l < m), deep 先于 util.vela
+  under_src = [ROOT + "/src/lib", ROOT + "/src/lib/deep",
+    ROOT + "/src/lib/deep/x.vela", ROOT + "/src/lib/util.vela",
+    ROOT + "/src/main.vela", ROOT + "/src/note.txt"]
+  assert(unwrap(*fs.glob(ROOT + "/src/**")) == under_src, "src/** lists everything below")
+
+  # 没有通配符: 存在性检查
+  assert(unwrap(*fs.glob(ROOT + "/src/lib/util.vela")) ==
+    [ROOT + "/src/lib/util.vela"], "literal file")
+  assert(unwrap(*fs.glob(ROOT + "/src")) == [ROOT + "/src"], "literal directory")
+  assert(unwrap(*fs.glob(ROOT + "/nope.txt")) == [], "literal missing path")
+
+  # 没匹配、静态前缀不存在都不是 Err
+  assert(unwrap(*fs.glob(ROOT + "/*.zzz")) == [], "no match is an empty list")
+  assert(unwrap(*fs.glob(ROOT + "/nope/*.txt")) == [], "missing prefix is an empty list")
+
+  # 模式里的反斜杠也认; 输出统一成 /
+  bs = char_from(92)
+  assert(unwrap(*fs.glob(ROOT + bs + "src" + bs + "*.vela")) ==
+    [ROOT + "/src/main.vela"], "backslash separators in the pattern")
+
+  # 绝对模式返回绝对路径
+  abs_pat = fs.cwd() + "/" + ROOT + "/*.log"
+  assert(unwrap(*fs.glob(abs_pat)) == [fs.cwd() + "/" + ROOT + "/c.log"],
+    "absolute pattern")
+
+  # 清理干净, 不留痕迹
+  _ = *fs.remove_dir_all(ROOT)
+  assert(fs.exists(ROOT) == false, "case_glob cleaned up")
+  print("  glob-fs")
+
+
+main() =
+  *case_match()
+  *case_relative()
+  *case_glob()
+  print("glob ok")
+
+# --- 期望输出 ---
+#   glob-match
+#   glob-relative
+#   glob-fs
+# glob ok

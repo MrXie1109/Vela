@@ -32,10 +32,10 @@
 # ---------- 基础小工具 ----------
 
 import std.string (parse_int, parse_float)
-import std.map
-import std.list (sort)
+import std.core
+import std.core (sort)
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 # record.entries 现在是外部函数 (src/ext/data.c), 不再是全局名字。
 # 这里绑一次, 下面照旧用。
@@ -258,11 +258,11 @@ jobject(self, s, i, d, acc, key, mode) =
       (ok, v, nx) = self(self, s, j + 1, d)
       if !ok then (ok, v, nx)
       else
-        m = map.set(acc, key, v)
+        acc[key] = v
         k = jskip_ws(s, nx)
         if k >= length(s) then jerr(s, k, "unexpected end of input in object")
-        else if jchar(s, k) == "," then jobject(self, s, k + 1, d, m, "", 2)
-        else if jchar(s, k) == "}" then jok(m, k + 1)
+        else if jchar(s, k) == "," then jobject(self, s, k + 1, d, acc, "", 2)
+        else if jchar(s, k) == "}" then jok(acc, k + 1)
         else jerr(s, k, "unexpected character '" + jchar(s, k) + "' in object (expected ',' or '}')")
   else
     j = jskip_ws(s, i)
@@ -339,7 +339,7 @@ jescape_walk(s, i, acc) =
 
 jescape(s) = jescape_walk(s, 0, "")
 
-jdiag(msg) = assert(false, msg)
+jdiag(msg) = panic(msg)
 
 jemit_float(v, t) =
   if v != v then jdiag("stringify: NaN has no JSON form")
@@ -367,9 +367,9 @@ jemit_obj_at(f, d, v, keys, i) =
   else
     k = keys[i]
     sep = if i == 0 then "" else ","
-    sep + jemit_key(k) + ":" + f(d, map.get(v, k, Nil)) + jemit_obj_at(f, d, v, keys, i + 1)
+    sep + jemit_key(k) + ":" + f(d, v[k]) + jemit_obj_at(f, d, v, keys, i + 1)
 
-jemit_object(f, d, v) = "{" + jemit_obj_at(f, d, v, sort(map.keys(v)), 0) + "}"
+jemit_object(f, d, v) = "{" + jemit_obj_at(f, d, v, sort(core.keys(v)), 0) + "}"
 
 jemit_array_at(f, d, v, i) =
   if i >= length(v) then ""
@@ -417,10 +417,10 @@ jp_entries(k, d, es, i) =
 
 # 和 jemit_object 一样按键排序 —— Map 的迭代是哈希顺序, 输出不能跟着它走。
 jp_object(k, d, v) =
-  keys = sort(map.keys(v))
+  keys = sort(core.keys(v))
   if length(keys) == 0 then "{}"
   else
-    es = for key in keys => (key, map.get(v, key, Nil))
+    es = for key in keys => (key, v[key])
     "{\n" + jp_entries(k, d, es, 0) + "\n" + jspaces(k * d) + "}"
 
 jp_record(k, d, v) =
@@ -502,7 +502,7 @@ jseq_at(v, seg) =
 jpath_step(v, seg) =
   t = type_of(v)
   if t == "Map" then
-    if map.has(v, seg) then (true, map.get(v, seg, Nil)) else (false, Nil)
+    if core.has(v, seg) then (true, v[seg]) else (false, Nil)
   else if t == "List" then jseq_at(v, seg)
   else if t == "Tuple" then jseq_at(v, seg)
   else (false, Nil)
@@ -529,7 +529,7 @@ jmerge(a, b) =
   if type_of(a) != "Map" || type_of(b) != "Map" then b
   else
     for (key, v) in b, acc = a =>
-      if map.has(acc, key) then map.set(acc, key, jmerge(map.get(acc, key, Nil), v))
-      else map.set(acc, key, v)
+      acc[key] = if core.has(acc, key) then jmerge(acc[key], v) else v
+      acc
 
 merge(a: Any, b: Any) -> Any = jmerge(a, b)

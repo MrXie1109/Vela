@@ -25,6 +25,7 @@
 #if defined(_WIN32)
 #include <windows.h>
 #else
+#include <dirent.h>
 #include <unistd.h>   // readlink
 #endif
 
@@ -75,13 +76,35 @@ std::string norm_path(const std::string& p) {
   return out;
 }
 
-bool file_exists(const std::string& p) {
-  std::ifstream in(p.c_str(), std::ios::binary);
-  return static_cast<bool>(in);
-}
-
-bool dir_has_file(const std::string& dir, const std::string& rel) {
-  return file_exists(dir + "/" + rel);
+// 标准库目录探测: 只看 dir/std 下有没有任意 .vela 文件, 不写死某个模块名。
+// 这样 std.core 合并、增删模块都不需要再改加载器。
+bool dir_has_stdlib(const std::string& dir) {
+  std::string base = dir + "/std";
+#if defined(_WIN32)
+  WIN32_FIND_DATAA fd;
+  std::string pat = base + "/*.vela";
+  HANDLE h = FindFirstFileA(pat.c_str(), &fd);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  bool found = false;
+  do {
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) { found = true; break; }
+  } while (FindNextFileA(h, &fd));
+  FindClose(h);
+  return found;
+#else
+  DIR* d = opendir(base.c_str());
+  if (!d) return false;
+  bool found = false;
+  while (struct dirent* e = readdir(d)) {
+    std::string name = e->d_name;
+    if (name.size() > 5 && name.compare(name.size() - 5, 5, ".vela") == 0) {
+      found = true;
+      break;
+    }
+  }
+  closedir(d);
+  return found;
+#endif
 }
 
 }  // namespace
@@ -130,7 +153,7 @@ std::string stdlib_dir() {
   if (env && *env) {
     std::string d = norm_path(env);
     tried.push_back(d);
-    if (dir_has_file(d, "std/list.vela")) { cached = d; return cached; }
+    if (dir_has_stdlib(d)) { cached = d; return cached; }
   }
 
   std::string exe = executable_dir();
@@ -139,13 +162,13 @@ std::string stdlib_dir() {
     for (auto& d : cands) {
       std::string nd = norm_path(d);
       tried.push_back(nd);
-      if (dir_has_file(nd, "std/list.vela")) { cached = nd; return cached; }
+      if (dir_has_stdlib(nd)) { cached = nd; return cached; }
     }
   }
 
   std::string def = norm_path(std::string(VELA_SOURCE_LIB));
   tried.push_back(def);
-  if (dir_has_file(def, "std/list.vela")) { cached = def; return cached; }
+  if (dir_has_stdlib(def)) { cached = def; return cached; }
 
   if (std::getenv("VELA_STDLIB_DEBUG")) {
     std::fprintf(stderr, "[stdlib] tried:");

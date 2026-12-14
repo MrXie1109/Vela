@@ -1,0 +1,10 @@
+﻿# 类型变量必须在同一次检查中一致，不能冲突后退化成 Any
+same(a: 'T, b: 'T) -> 'T = a
+use_pair(f: Fn('T, 'T) -> 'T) -> Any = 1
+main() =
+  assert(same(1, 2) == 1, "same generic concrete")
+  assert(use_pair(fn(a, b) = a) == 1, "Fn repeated type var")
+  print("type vars ok")
+
+# --- 期望输出 ---
+# type vars ok

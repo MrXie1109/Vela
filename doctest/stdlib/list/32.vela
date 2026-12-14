@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.first([1, 2], 0)))

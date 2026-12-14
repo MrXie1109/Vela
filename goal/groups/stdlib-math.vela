@@ -16,6 +16,11 @@
 
 import std.math
 
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
 near(a, b) = math.abs(a - b) < 1e-9
 
 # ================ 常量 ================
@@ -59,22 +64,22 @@ case_int() =
   assert(math.lcm(-4, 6) == 12, "lcm negative")
 
   # isqrt 向下取整: 完全平方数给根, 差一给小的那个
-  assert(math.isqrt(0) == 0, "isqrt 0")
-  assert(math.isqrt(1) == 1, "isqrt 1")
-  assert(math.isqrt(10) == 3, "isqrt 10")
-  assert(math.isqrt(16) == 4, "isqrt perfect square")
-  assert(math.isqrt(15) == 3, "isqrt just below square")
+  assert(unwrap(math.isqrt(0)) == 0, "isqrt 0")
+  assert(unwrap(math.isqrt(1)) == 1, "isqrt 1")
+  assert(unwrap(math.isqrt(10)) == 3, "isqrt 10")
+  assert(unwrap(math.isqrt(16)) == 4, "isqrt perfect square")
+  assert(unwrap(math.isqrt(15)) == 3, "isqrt just below square")
   # 大数也走同一条路: 2^100 的根是 2^50
   big = 1267650600228229401496703205376
-  assert(math.isqrt(big) == 1125899906842624, "isqrt big")
-  assert(math.isqrt(big - 1) == 1125899906842623, "isqrt big minus one")
+  assert(unwrap(math.isqrt(big)) == 1125899906842624, "isqrt big")
+  assert(unwrap(math.isqrt(big - 1)) == 1125899906842623, "isqrt big minus one")
 
   # 阶乘: 20! 还在 int64 里, 21! 溢出自动转大整数
-  assert(math.factorial(0) == 1, "0!")
-  assert(math.factorial(5) == 120, "5!")
-  assert(math.factorial(20) == 2432902008176640000, "20!")
-  assert(Str(math.factorial(21)) == "51090942171709440000", "21! is bigint")
-  assert(Str(math.factorial(25)) == "15511210043330985984000000", "25!")
+  assert(unwrap(math.factorial(0)) == 1, "0!")
+  assert(unwrap(math.factorial(5)) == 120, "5!")
+  assert(unwrap(math.factorial(20)) == 2432902008176640000, "20!")
+  assert(Str(unwrap(math.factorial(21))) == "51090942171709440000", "21! is bigint")
+  assert(Str(unwrap(math.factorial(25))) == "15511210043330985984000000", "25!")
   print("  int")
 
 # ================ 舍入 ================

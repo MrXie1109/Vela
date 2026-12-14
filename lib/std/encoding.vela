@@ -1,0 +1,12 @@
+# encoding: hex / base64 / UTF-8 编解码。
+import std.core (Result)
+
+export hex_encode, hex_decode, base64_encode, base64_decode,
+export utf8_encode, utf8_decode
+
+hex_encode(b: Bytes) -> Str = extern "vela:libvela" "vela_enc_hex_encode"
+hex_decode(s: Str) -> Ok(Bytes) | Err(Str) = extern "vela:libvela" "vela_enc_hex_decode"
+base64_encode(b: Bytes) -> Str = extern "vela:libvela" "vela_enc_base64_encode"
+base64_decode(s: Str) -> Ok(Bytes) | Err(Str) = extern "vela:libvela" "vela_enc_base64_decode"
+utf8_encode(s: Str) -> Bytes = extern "vela:libvela" "vela_enc_utf8_encode"
+utf8_decode(b: Bytes) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_enc_utf8_decode"

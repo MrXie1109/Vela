@@ -1,99 +1,63 @@
 # Vela
 
-> English: [README.md](README.md)
+Vela 是一门函数式语言，它关于并发的全部规则只有一条：
 
-一门函数式语言：**顺序是你写下来的一个值，不是指望出来的东西**。值不可变，
-缩进式表达式，没有线程、没有锁、没有 `async`。
+> **`=` 发射，`*` 汇合。**
 
-## 全部想法，五行
+每个绑定都把右边交出去开始算，程序继续往下走；`*` 是唯一会等的地方。没有线程、
+没有锁、没有 `async`，也没有 `await`。
 
-```console
-vela> a = slow()          # 发射：开始算，继续往下走
-vela> b = slow()          # 这两件之间没有顺序
-vela> *print(Str(a + b))  # 汇合：唯一会等的一行
-```
+> **AI 说明。** 本仓库的部分内容是在 DeepSeek Harness 中借助 **DeepSeek V4.1 Flash**
+> 写成的，其余由人完成。
 
-两个没有 `*` 关系的绑定，可以按任意顺序跑，也可以同时跑。`*` 是唯一表达
-"在这里等"的构造。这就是全部的并发模型 —— 没有调度器 API 要学，因为根本
-没有调度器 API。
-
-它也意味着并行不会改变输出：`for` 按原顺序拼、`print` 按提交顺序发、各分支
-之间没有共享可变状态。单核和 32 核出来的字节一样。
-
-## 一段程序
+## 发射与汇合
 
 ```vela
-qsort(xs) =
-  n = length(xs)
-  if n <= 1 then xs
-  else
-    p = xs[0]
-    l = for x in xs if x < p => x
-    r = for x in xs if x > p => x
-    append(append(qsort(l), [p]), qsort(r))
+import std.time
+
+slow(n: Int) -> Int =
+  time.sleep_ms(100)
+  n
 
 main() =
-  xs = for i in [1..200000] => (i * 2654435761) % 1000003
-  print(Str(length(qsort(xs))))
+  a = slow(1)             # 开始算，不阻塞
+  b = slow(2)             # 和第一个同时跑
+  print(Str(*a + *b))     # 唯一等待的地方
 ```
 
-这段里没有一个字提到并行。它用满所有核，而
-`build/vela.exe qsort.vela --explain` 会告诉你工作是怎么分的。
+两次 100 毫秒的调用，墙上时钟只花 100 毫秒。
 
-## 语言有什么
+没有 `*` 相连的两个绑定之间没有顺序：它们可以先后跑，也可以同时跑。因为值
+不可变，`for` 会按原顺序拼回结果，`print` 按提交顺序落地，程序的输出不依赖调度
+的方式。
+
+`*` 表达的是等待，不是数据转换：`r = *fs.read_file(p)` 拿到的仍然是
+`Ok(Str)` 或 `Err(Str)`，用 `match` 或 `?` 拆开。
+
+## 语言本身
 
 | | |
-|---|---|
-| 值 | `Int` `Float` `Str` `Bool` `Nil` `List` `Tuple` `Record` `Map` `Range` `Adt` `Fn` `Builtin` |
-| 类型 | 标注可选、写了就检查；`` 'T `` 从实参推；类型是一等对象，返回位置能写类型表达式 |
-| `Map` | 持久化哈希 trie —— `get` 和 `set` 都是 O(log32 n) |
-| 区间 | `1..10` 惰性，`[1..10]` 是列表 |
-| 字符串 | `"hello, ${name}"` |
-| 错误 | 是值不是异常；`?` 提前返回，`match` 拆开 |
-| 整数 | 装得下就用定长，溢出自动升到任意精度 |
+| --- | --- |
+| 风格 | 缩进式表达式；没有分号，也没有 `return` |
+| 值 | `Int`（超出机器字长自动转成任意精度）、`Float`、`Str`、`Bool`、`Nil`、`List`、`Tuple`、`Record`、`Map`、`Range`、`ADT`、`Fn` |
+| 类型 | 可写可不写的标注；类型参数从实参推出来；类型是一等值 |
+| 模式 | 模式匹配、字面量、构造器、守卫；检查穷尽性 |
+| 错误 | `Ok` / `Err` 值，`?` 用于提前返回 |
+| 模块 | `std.*`、相对路径文件、以及用 `host/owner/repo` 路径导入的包 |
+| 包 | `vela.json`、`vela.lock`、git / path 依赖、semver 区间、安装时编译 native C |
+| FFI | `extern "path" [symbol] [slow]`，一套 `include/vela.h` 里的 C ABI |
+| 工具 | 字节码 VM、REPL、编译缓存、`--explain` 调度统计、`vela check`（只编译不执行、`--json` 诊断）、`vela test` + `std.test`、`vela why` / `vela outdated` / `vela doctor` / `vela cache` / `vela doc --json` / `vela bench` / `vela fmt` |
 
-完整的一页： [docs/language.zh.md](docs/language.zh.md)。
-
-## 构建与运行
+## 构建
 
 ```sh
-make -j8                       # 需要 g++ (C++17) 和 make
-build/vela.exe 程序.vela
-build/vela.exe 程序.vela --explain   # 调度统计走 stderr
+make -j8                                # 需要 C++20 编译器和 make
+build/vela.exe program.vela             # 跑一个文件
+build/vela.exe program.vela --explain   # 调度统计打到 stderr
+build/vela.exe                          # 不带参数进 REPL
 ```
 
-不带参数跑 `build/vela.exe` 进 REPL。（`vela` 还没装到 PATH 上。）
-
-HTTP 用 vendored 的静态 libcurl 8.11.1，构建期不下载任何东西。各平台哪些验证
-过、哪些没有，见 [docs/portability.md](docs/portability.md)（短答：Windows；
-另外两个应该能编）。
-
-## 目录
-
-```
-src/frontend/   词法、语法、AST、类型检查
-src/backend/    字节码编译与执行 —— 调度器在这里
-src/runtime/    值、环境、内建、IO 引擎、模式匹配
-src/infra/      路径、哈希、诊断
-src/tooling/    命令行、REPL、终端
-lib/std/        标准库，用 Vela 自己写（16 个模块，238 个导出）
-doctest/        文档里每个示例背后的源码
-goal/           验收用例与期望输出
-bench/          性能基准
-```
-
-C++ 18k 行，Vela 标准库 2.9k 行。
-
-## 文档
-
-- [docs/language.zh.md](docs/language.zh.md) —— 教程，15 节
-- [docs/spec/](docs/spec/README.zh.md) —— 语言定义，ISO 风格条款
-- [docs/stdlib/](docs/stdlib/README.zh.md) —— 每个函数
-- [docs/ffi.zh.md](docs/ffi.zh.md) —— 用 C 写外部函数
-- [docs/portability.md](docs/portability.md) —— 平台缺口
-
-文档里每个 `console` 块都是真实的 REPL 会话。它背后的代码在 `doctest/` 里，
-`tools/doctest.py` 负责重新生成那段会话 —— 所以示例没法偏离二进制的实际行为。
+`net.*` 用的 HTTP 客户端是随仓库带的静态 libcurl 8.11.1，构建不下载任何东西。
 
 ## 测试
 
@@ -101,14 +65,38 @@ C++ 18k 行，Vela 标准库 2.9k 行。
 tools/verify_clean.sh
 ```
 
-把 `HEAD` 导出到临时目录、从零构建，然后跑文件用例、字节码缓存对拍、REPL
-用例和文档里的每一个示例。只有退出码 0 算通过；在脏工作区里跑绿不算。
+把 `HEAD` 导出到临时目录、从零构建，再跑验收用例、编译缓存对比、REPL 检查、
+包管理检查、FFI 示例、全部文档示例和规范消息审计。只有退出码 0 才算通过；在脏
+工作树里跑绿不算。
 
-## 这是怎么做出来的
+## 文档
 
-由 **DeepSeek V4.1 Flash 1017** 在
-[**DeepSeek Harness**](https://github.com/deepseek-ai) 里写出来：编译器、
-运行时、标准库和这份文档都是模型写的，harness 提供 agent 循环、工具和检查点。
+- [docs/language.zh.md](docs/language.zh.md) —— 教程
+- [docs/spec/](docs/spec/README.zh.md) —— 带条款编号的规范
+- [docs/stdlib/](docs/stdlib/README.zh.md) —— 标准库参考
+- [docs/ffi.zh.md](docs/ffi.zh.md) —— 给 Vela 写 C 扩展
+- [CHANGELOG.md](CHANGELOG.md) —— 发布记录
+
+文档里的每个 `console` 块都是真实的 REPL 记录，由 `doctest/` 生成，所以示例不会
+和二进制脱节。
+
+## 仓库
+
+```
+src/frontend/   词法、语法、AST、类型检查
+src/backend/    字节码编译器、VM、调度器
+src/runtime/    值、环境、内建、I/O 引擎、模式匹配
+src/infra/      路径、哈希、诊断、模块加载
+src/tooling/    CLI、REPL、包管理命令
+src/pkg/        包管理：JSON、清单、锁、求解、git、native、环境
+src/ext/        标准库的 C 部分，编成 libvela
+lib/std/        用 Vela 写的标准库
+examples/       FFI 与示例代码
+doctest/        文档示例的源文件
+goal/           带期望输出的验收用例
+bench/          微基准
+tools/          检查脚本与干净检出校验器
+```
 
 ## 许可
 

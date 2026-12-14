@@ -16,15 +16,15 @@ modules, not one.
 11.2.1 An import has one of four shapes:
 
 ```vela
-import std.list                      # whole module, reach it as list.map
-import std.list (map, filter)        # named imports, use map directly
-import std.list as l                 # alias, reach it as l.map
+import std.core                      # whole module, reach it as core.map
+import std.core (map, filter)        # named imports, use map directly
+import std.core as c                 # alias, reach it as c.map
 import "./util" as u                 # relative path
 ```
 
 11.2.2 A module path has two shapes:
 
-a) A **dotted identifier** (`std.list`): it **MUST** start with a known library
+a) A **dotted identifier** (`std.core`): it **MUST** start with a known library
    prefix. Only `std.` is supported today, mapped to the built-in modules;
 b) A **string literal** (`"./util"`): resolved as a file path, see 11.3.
 
@@ -36,9 +36,9 @@ every name the imported module exports is bound directly in this module's scope
 file's syntax tree, so an implementation **MUST NOT** perform undefined-name
 checking on that file — a typo only fails at run time.
 
-11.2.5 A `std.` module **MUST NOT** be imported flat: `import std.list` binds only
-the module name `list`; use `list.map`. For bare names, name them
-(`import std.list (map)`).
+11.2.5 A `std.` module **MUST NOT** be imported flat: `import std.core` binds only
+the module name `core`; use `core.map`. For bare names, name them
+(`import std.core (map)`).
 
 ## 11.3 Path resolution
 
@@ -109,7 +109,8 @@ RuntimeError: undefined name: priv
 ```
 
 11.6.4 Every name in an `export` declaration **MUST** be defined in the same
-module. The current implementation does not check this yet.
+module (imported names may be re-exported, 11.7.2). A name that is not defined
+is a diagnostic: `export of undefined name: <name>`.
 
 11.6.5 A module **MAY** have no `export` at all; it can then only be run as a
 program (it needs a `main`).

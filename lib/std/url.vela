@@ -1,0 +1,278 @@
+# url: URL 拆解与重建。纯 Vela 实现, 不碰宿主。
+#
+# 拆出来的形状:
+#   type Url = ( scheme, host, port, path, query, fragment )
+#   - scheme / host 统一小写; host 去掉方括号 (IPv6 的 "::1" 存成 "::1", 重建时补回)
+#   - port 0 表示没有写端口; 显式写出的端口一律在 1..65535
+#   - path 保留原样, 不做点段归一化
+#   - query 与 fragment 都存**不含**前导 ? / # 的原串, 不做百分号解码
+#
+# 解析约定:
+#   - "scheme://authority/path?query#fragment" 是完整形式
+#   - "//host/path" 是协议相对引用 (scheme 为空)
+#   - 缺 scheme 时, 首段像主机 (含点、localhost、[IPv6]、host:port) 就按
+#     authority 解析, 其余 ("/a/b"、"a/b"、"?x=1") 按相对路径解析
+#   - "scheme:opaque" (mailto:、data: 这类没有 // 的) 解析为 scheme 加 path,
+#     host 为空
+#   - scheme 候选形如主机名 + 数字端口时 (localhost:8080/x、example.com:8080/x)
+#     按缺 scheme 的 authority 处理
+#   - 空输入、空白/控制字符、userinfo (@)、空主机、非法端口、坏的 IPv6 括号
+#     都给 Err
+#
+# 重建: build(u) 是幂等的 —— parse 成功后的 build 结果再 parse 应得到同一组字段。
+# Url 是具名 record, 变更类操作都是 this 方法, 返回 (新对象, 返回值):
+#   u.with_query("a=1")   接收者变量重绑为新对象
+#   u.to_str()            第二项是重建出的字符串
+#   u.query_get("a")      第二项是 Result(Str)
+# 同名函数也可以直接调用: url.with_query(u, "a=1") 拿到整个二元组。
+
+import std.core (Result)
+import std.string
+
+type Url = (
+  scheme: Str,
+  host: Str,
+  port: Int,
+  path: Str,
+  query: Str,
+  fragment: Str,
+)
+
+export Url, parse, build, query_param, query_pairs
+export to_str, with_query, with_fragment, with_path, with_port
+export with_scheme, with_host, query_get
+
+# ---------------- 字符判定 ----------------
+
+is_alpha(c: Str) -> Bool =
+  n = char_code(c)
+  (n >= 65 && n <= 90) || (n >= 97 && n <= 122)
+
+is_digit(c: Str) -> Bool =
+  n = char_code(c)
+  n >= 48 && n <= 57
+
+is_alnum(c: Str) -> Bool = is_alpha(c) || is_digit(c)
+
+is_scheme_char(c: Str) -> Bool =
+  is_alnum(c) || c == "+" || c == "-" || c == "."
+
+is_valid_scheme(s: Str) -> Bool =
+  if length(s) == 0 then false
+  else
+    bad_head = if is_alpha(s[0]) then 0 else 1
+    bad_tail = for i in [1..length(s) - 1], acc = 0 =>
+      if is_scheme_char(s[i]) then acc else acc + 1
+    bad_head == 0 && bad_tail == 0
+
+has_bad_char(s: Str) -> Bool =
+  bad = for i in [0..length(s) - 1], acc = 0 =>
+    n = char_code(s[i])
+    if n <= 32 || n == 127 then acc + 1 else acc
+  bad > 0
+
+all_digits(s: Str) -> Bool =
+  if length(s) == 0 then false
+  else
+    bad = for i in [0..length(s) - 1], acc = 0 =>
+      if is_digit(s[i]) then acc else acc + 1
+    bad == 0
+
+is_host_char(c: Str) -> Bool =
+  is_alnum(c) || string.contains("-._~%!$&'()*+,;=", c)
+
+is_valid_host(h: Str) -> Bool =
+  if length(h) == 0 then false
+  else
+    bad = for i in [0..length(h) - 1], acc = 0 =>
+      if is_host_char(h[i]) then acc else acc + 1
+    bad == 0
+
+is_hex_digit(c: Str) -> Bool =
+  n = char_code(c)
+  (n >= 48 && n <= 57) || (n >= 65 && n <= 70) || (n >= 97 && n <= 102)
+
+is_ipv6_char(c: Str) -> Bool =
+  is_hex_digit(c) || c == ":" || c == "."
+
+is_valid_ipv6(h: Str) -> Bool =
+  if length(h) == 0 || !string.contains(h, ":") then false
+  else
+    bad = for i in [0..length(h) - 1], acc = 0 =>
+      if is_ipv6_char(h[i]) then acc else acc + 1
+    bad == 0
+
+# ---------------- 片段解析 ----------------
+
+parse_port(s: Str) -> Result(Int) =
+  if length(s) == 0 then Err("url.parse: empty port")
+  else if !all_digits(s) then Err("url.parse: invalid port: " + s)
+  else
+    match string.parse_int(s)
+      Ok(p) =>
+        if p < 1 || p > 65535 then Err("url.parse: port out of range: " + s)
+        else Ok(p)
+      Err(_) => Err("url.parse: invalid port: " + s)
+
+first_segment(s: Str) -> Str =
+  slash = string.index_of(s, "/")
+  if slash >= 0 then string.substring(s, 0, slash) else s
+
+looks_like_host(seg: Str) -> Bool =
+  if length(seg) == 0 then false
+  else if seg[0] == "[" then true
+  else if string.contains(seg, ".") then true
+  else if seg == "localhost" then true
+  else
+    c = string.index_of(seg, ":")
+    if c <= 0 then false
+    else all_digits(string.substring(seg, c + 1, length(seg)))
+
+# scheme 候选其实是个 host:port 的情况 (localhost:8080/x、example.com:8080/x)。
+host_like_scheme(cand: Str) -> Bool =
+  string.contains(cand, ".") || cand == "localhost"
+
+make_url(scheme: Str, host: Str, port: Int, path: Str, query: Str,
+         fragment: Str) -> Url =
+  ( scheme: scheme, host: host, port: port, path: path,
+    query: query, fragment: fragment )
+
+parse_authority(scheme: Str, rest: Str, query: Str,
+                fragment: Str) -> Result(Url) =
+  slash = string.index_of(rest, "/")
+  authority = if slash >= 0 then string.substring(rest, 0, slash) else rest
+  path = if slash >= 0 then string.substring(rest, slash, length(rest)) else ""
+  if string.contains(authority, "@") then
+    Err("url.parse: userinfo is not supported")
+  else if length(authority) == 0 then
+    Err("url.parse: missing host")
+  else if authority[0] == "[" then
+    close = string.index_of(authority, "]")
+    if close < 0 then Err("url.parse: unterminated IPv6 host")
+    else
+      host = string.lower(string.substring(authority, 1, close))
+      tail = string.substring(authority, close + 1, length(authority))
+      if length(host) == 0 then Err("url.parse: empty IPv6 host")
+      else if !is_valid_ipv6(host) then Err("url.parse: invalid IPv6 host: " + host)
+      else if length(tail) == 0 then
+        Ok(make_url(scheme, host, 0, path, query, fragment))
+      else if tail[0] == ":" then
+        port = parse_port(string.substring(tail, 1, length(tail)))?
+        Ok(make_url(scheme, host, port, path, query, fragment))
+      else Err("url.parse: unexpected characters after IPv6 host")
+  else
+    c = string.index_of(authority, ":")
+    if c < 0 then
+      if !is_valid_host(authority) then Err("url.parse: invalid host: " + authority)
+      else Ok(make_url(scheme, string.lower(authority), 0, path, query, fragment))
+    else
+      host = string.substring(authority, 0, c)
+      port_text = string.substring(authority, c + 1, length(authority))
+      if length(host) == 0 then Err("url.parse: missing host")
+      else if string.contains(host, ":") then
+        Err("url.parse: IPv6 host must be bracketed")
+      else if !is_valid_host(host) then Err("url.parse: invalid host: " + host)
+      else
+        port = parse_port(port_text)?
+        Ok(make_url(scheme, string.lower(host), port, path, query, fragment))
+
+parse(raw: Str) -> Result(Url) =
+  if length(raw) == 0 then Err("url.parse: empty input")
+  else if has_bad_char(raw) then
+    Err("url.parse: whitespace or control character in URL")
+  else
+    hash_at = string.index_of(raw, "#")
+    main = if hash_at >= 0 then string.substring(raw, 0, hash_at) else raw
+    fragment = if hash_at >= 0 then
+      string.substring(raw, hash_at + 1, length(raw))
+    else ""
+
+    q_at = string.index_of(main, "?")
+    before_q = if q_at >= 0 then string.substring(main, 0, q_at) else main
+    query = if q_at >= 0 then string.substring(main, q_at + 1, length(main)) else ""
+
+    colon = string.index_of(before_q, ":")
+    cand = if colon >= 0 then string.substring(before_q, 0, colon) else ""
+    after = if colon >= 0 then
+      string.substring(before_q, colon + 1, length(before_q))
+    else before_q
+    has_scheme = colon >= 0 && is_valid_scheme(cand)
+
+    if has_scheme && string.starts_with(after, "//") then
+      parse_authority(string.lower(cand),
+                      string.substring(after, 2, length(after)), query, fragment)
+    else if has_scheme && host_like_scheme(cand) then
+      parse_authority("", before_q, query, fragment)
+    else if has_scheme then
+      Ok(make_url(string.lower(cand), "", 0, after, query, fragment))
+    else if string.starts_with(before_q, "//") then
+      parse_authority("", string.substring(before_q, 2, length(before_q)),
+                      query, fragment)
+    else if looks_like_host(first_segment(before_q)) then
+      parse_authority("", before_q, query, fragment)
+    else
+      Ok(make_url("", "", 0, before_q, query, fragment))
+
+# ---------------- 重建 ----------------
+
+host_text(u: Url) -> Str =
+  if string.contains(u.host, ":") then "[" + u.host + "]" else u.host
+
+build(u: Url) -> Str =
+  scheme_part = if u.scheme == "" then "" else u.scheme + ":"
+  authority = if u.host == "" then "" else
+    host_text(u) + (if u.port > 0 then ":" + Str(u.port) else "")
+  prefix = if authority == "" then "" else "//" + authority
+  query_part = if u.query == "" then "" else "?" + u.query
+  fragment_part = if u.fragment == "" then "" else "#" + u.fragment
+  scheme_part + prefix + u.path + query_part + fragment_part
+
+# ---------------- 查询串 ----------------
+
+param_key(p: Str) -> Str =
+  eq = string.index_of(p, "=")
+  if eq >= 0 then string.substring(p, 0, eq) else p
+
+param_value(p: Str) -> Str =
+  eq = string.index_of(p, "=")
+  if eq >= 0 then string.substring(p, eq + 1, length(p)) else ""
+
+# 取第一个同名参数的值 (原样, 不做百分号解码)。没有就是 Err。
+query_param(u: Url, key: Str) -> Result(Str) =
+  if u.query == "" then Err("url.query_param: no such key: " + key)
+  else
+    match string.split(u.query, "&")
+      Ok(ps) =>
+        vals = for p in ps if param_key(p) == key => param_value(p)
+        if length(vals) == 0 then Err("url.query_param: no such key: " + key)
+        else Ok(vals[0])
+      Err(e) => Err("url.query_param: " + e)
+
+query_pairs(u: Url) -> List((Str, Str)) =
+  if u.query == "" then []
+  else
+    match string.split(u.query, "&")
+      Ok(ps) => for p in ps => (param_key(p), param_value(p))
+      Err(_) => []
+
+# ---------------- Url 方法 ----------------
+
+to_str(this: Url) -> (Url, Str) = (this, build(this))
+
+with_query(this: Url, q: Str) -> (Url, Nil) = ((this with query: q), Nil)
+
+with_fragment(this: Url, f: Str) -> (Url, Nil) =
+  ((this with fragment: f), Nil)
+
+with_path(this: Url, p: Str) -> (Url, Nil) = ((this with path: p), Nil)
+
+with_port(this: Url, port: Int) -> (Url, Nil) = ((this with port: port), Nil)
+
+with_scheme(this: Url, scheme: Str) -> (Url, Nil) =
+  ((this with scheme: string.lower(scheme)), Nil)
+
+with_host(this: Url, host: Str) -> (Url, Nil) =
+  ((this with host: string.lower(host)), Nil)
+
+query_get(this: Url, key: Str) -> (Url, Result(Str)) =
+  (this, query_param(this, key))

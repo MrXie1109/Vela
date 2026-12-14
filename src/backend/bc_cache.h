@@ -45,6 +45,7 @@ BcPoolMark bc_pool_mark();
 /// 一次编译/缓存读写的内容单位。exports 只有导入模块用得上 (主文件不 export)。
 struct BcCacheUnit {
   std::vector<BcModule::TypeInfo> types;   // ADT 类型表, 迭代协议按它分派
+  std::vector<BcModule::RecordInfo> records;
   std::vector<BcModule::TopDef> defs;
   std::vector<ImportDecl>       imports;
   std::vector<std::string>      exports;
@@ -84,3 +85,8 @@ void          bc_cache_reset_stats();
 
 /// 缓存目录 (跟着可执行文件所在的 BUILD 目录走)。出错时返回一个仍可尝试的路径。
 std::string bc_cache_dir();
+
+/// 一个 `.vbc` 条目里记录的源文件路径 (文件头里的那个 `path`), 给 `vela cache`
+/// 判断"这个条目对应的源文件还在不在"用。读不出来、魔数/长度/校验对不上 (损坏)
+/// 返回空串。不要求编译器指纹匹配: 旧编译器留下的条目仍是合法条目, 只是会 miss。
+std::string bc_cache_entry_source(const std::string& path);

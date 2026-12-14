@@ -1,0 +1,65 @@
+# process: 执行外部命令并收集结果。
+#
+# C 侧 (src/ext/process.c) 提供 vela_process_run(argv_list, cwd, env_map,
+# timeout_ms): 直接把 argv 交给 CreateProcessW (Windows) 或 fork/execvp
+# (POSIX), 用管道捕获 stdout/stderr, 不经过 shell。返回:
+#   Ok((status, stdout, stderr)) | Err(Str)
+# status 是退出码 (被信号杀死时 POSIX 给 128 + 信号号); cwd 为空串表示继承
+# 当前目录; env 的键值覆盖/追加在继承的环境上; timeout_ms <= 0 表示不限时,
+# 超过预算会杀掉子进程并给 Err("timeout after N ms")。
+#
+# Vela 侧再包一层具名 ProcessResult, 并提供 argv 数组入口、shell 入口和
+# (ProcessResult, 返回值) 形式的方法。输出按 UTF-8 字节原样交回, 不转换
+# 本地代码页; Windows 上 cmd 的换行通常是 CRLF, 需要时自行 trim。
+
+import std.core (Result)
+import std.os
+
+type ProcessResult = ( status: Int, stdout: Str, stderr: Str )
+
+run_raw(argv: List(Str), cwd: Str, env: Map(Str, Str),
+        timeout_ms: Int) -> Result(Any) =
+  extern "vela:libvela" "vela_process_run" slow
+
+# 直接执行 argv 数组, 不经过 shell。
+run(argv: List(Str), cwd: Str = "", env: Map(Str, Str) = {},
+    timeout_ms: Int = 0) -> Result(ProcessResult) =
+  match run_raw(argv, cwd, env, timeout_ms)
+    Ok(r) => Ok(( status: r.status, stdout: r.stdout, stderr: r.stderr ))
+    Err(e) => Err(e)
+
+run_argv(argv: List(Str), cwd: Str = "", env: Map(Str, Str) = {},
+        timeout_ms: Int = 0) -> Result(ProcessResult) =
+  run(argv, cwd, env, timeout_ms)
+
+# 经系统 shell 执行一行命令: Windows 走 cmd /C, 其它平台走 /bin/sh -c。
+shell(command: Str, cwd: Str = "", env: Map(Str, Str) = {},
+      timeout_ms: Int = 0) -> Result(ProcessResult) =
+  if os.platform() == "windows" then
+    run(["cmd", "/C", command], cwd, env, timeout_ms)
+  else
+    run(["/bin/sh", "-c", command], cwd, env, timeout_ms)
+
+# ---------- ProcessResult 方法 ----------
+
+success(this: ProcessResult) -> (ProcessResult, Bool) =
+  (this, this.status == 0)
+
+check(this: ProcessResult) -> (ProcessResult, Result(ProcessResult)) =
+  if this.status == 0 then (this, Ok(this))
+  else
+    msg = "process failed with exit code " + Str(this.status)
+    (this, Err(msg))
+
+# ---------- 模块函数入口 ----------
+
+is_success(r: ProcessResult) -> Bool =
+  (_, b) = success(r)
+  b
+
+require_ok(r: ProcessResult) -> Result(ProcessResult) =
+  (_, x) = check(r)
+  x
+
+export ProcessResult, run, run_argv, shell, run_raw,
+export success, check, is_success, require_ok

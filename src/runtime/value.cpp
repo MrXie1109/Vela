@@ -7,6 +7,7 @@
 #include "../../include/vela.h"
 #include "builtins.h"
 #include <sstream>
+#include <cstdio>
 #include <charconv>
 #include <cmath>
 #include <algorithm>
@@ -128,6 +129,10 @@ VP mk_str(const std::string& x) {
   auto v = mk_value(); v->tag = Tag::Str; v->s = x; return v;
 }
 
+VP mk_bytes(const std::string& x) {
+  auto v = mk_value(); v->tag = Tag::Bytes; v->s = x; return v;
+}
+
 VP mk_list(std::vector<VP> xs) {
   auto v = mk_value(); v->tag = Tag::List; v->items = std::move(xs); return v;
 }
@@ -144,6 +149,15 @@ VP mk_adt(const std::string& name, std::vector<VP> args) {
 VP mk_record(std::vector<std::pair<std::string, VP>> fs) {
   auto v = mk_value();
   v->tag = Tag::Record; v->fields = std::move(fs); return v;
+}
+
+VP retag_record(const VP& v, const std::string& tag) {
+  if (!v || v->tag != Tag::Record || v->s == tag) return v;
+  auto w = mk_value();
+  w->tag = Tag::Record;
+  w->fields = v->fields;
+  w->s = tag;
+  return w;
 }
 
 VP mk_map(std::vector<std::pair<VP, VP>> es) {
@@ -184,6 +198,7 @@ VP type_default(const VP& tv) {
   // 容器的零值就是空容器, 不用猜。
   if (n == "List")  return mk_list({});
   if (n == "Map")   return mk_map({});
+  if (n == "Set")   return mk_set({});
   return nullptr;   // ADT / Record 没有公认的零值: 哪个构造器算零是用户的决定
 }
 
@@ -241,6 +256,8 @@ const char* tag_type_name(Tag t) {
     case Tag::Float:   return "Float";
     case Tag::Bool:    return "Bool";
     case Tag::Str:     return "Str";
+    case Tag::Bytes:   return "Bytes";
+    case Tag::Set:     return "Set";
     case Tag::List:    return "List";
     case Tag::Tuple:   return "Tuple";
     case Tag::Adt:     return "Adt";
@@ -258,7 +275,7 @@ const char* tag_type_name(Tag t) {
 }
 
 bool is_builtin_type_name(const std::string& s) {
-  return s == "Int" || s == "Float" || s == "Str" || s == "Bool" || s == "Nil";
+  return s == "Int" || s == "Float" || s == "Str" || s == "Bytes" || s == "Bool" || s == "Nil";
 }
 
 bool is_std_module(const std::string& m) { return m.rfind("std.", 0) == 0; }
@@ -312,6 +329,7 @@ bool equal(const VP& a, const VP& b) {
     case Tag::Nil:   return true;
     case Tag::Bool:  return a->b == b->b;
     case Tag::Str:   return a->s == b->s;
+    case Tag::Bytes: return a->s == b->s;
     case Tag::TypeVal: return a->s == b->s;
     case Tag::Range:
       // 闭区间按两个端点比: 1..10 和 1..10 相等, 不管它们是怎么构造的。
@@ -341,6 +359,12 @@ bool equal(const VP& a, const VP& b) {
         VP other = map_get(b, e.first);
         if (!other || !equal(e.second, other)) return false;
       }
+      return true;
+    }
+    case Tag::Set: {
+      if (map_entries(a).size() != map_entries(b).size()) return false;
+      for (auto& e : map_entries(a))
+        if (!set_has(b, e.first)) return false;
       return true;
     }
     default: return a.get() == b.get();
@@ -374,6 +398,8 @@ VP type_value_of(const VP& v) {
     case Tag::Float:   return mk_typeval("Float", conv_id("Float"));
     case Tag::Bool:    return mk_typeval("Bool", conv_id("Bool"));
     case Tag::Str:     return mk_typeval("Str", conv_id("Str"));
+    case Tag::Bytes:   return mk_typeval("Bytes");
+    case Tag::Set:     return mk_typeval("Set");
     case Tag::List:    return mk_typeval("List");
     case Tag::Tuple:   return mk_typeval("Tuple");
     case Tag::Record:  return mk_typeval("Record");
@@ -458,6 +484,23 @@ std::string repr(const VP& v) {
     case Tag::BigInt: return v->big ? big_to_string(*v->big) : "0";
     case Tag::Float: return fmt_double(v->f);
     case Tag::Bool:  return v->b ? "true" : "false";
+    case Tag::Bytes: {
+      std::string out = "b\"";
+      for (unsigned char ch : v->s) {
+        if (ch == '\\') out += "\\\\";
+        else if (ch == '"') out += "\\\"";
+        else if (ch == '\n') out += "\\n";
+        else if (ch == '\t') out += "\\t";
+        else if (ch == '\r') out += "\\r";
+        else if (ch >= 0x20 && ch < 0x7f) out += (char)ch;
+        else {
+          char hex[8];
+          std::snprintf(hex, sizeof hex, "\\x%02x", ch);
+          out += hex;
+        }
+      }
+      return out + "\"";
+    }
     case Tag::Str: {
       std::string out = "\"";
       for (char c : v->s) {
@@ -509,6 +552,16 @@ std::string repr(const VP& v) {
       for (size_t k = 0; k < map_entries(v).size(); ++k) {
         if (k) out += ", ";
         out += repr(map_entries(v)[k].first) + ": " + repr(map_entries(v)[k].second);
+      }
+      return out + "}";
+    }
+    case Tag::Set: {
+      const auto& es = map_entries(v);
+      if (es.empty()) return "{/}";
+      std::string out = "{";
+      for (size_t k = 0; k < es.size(); ++k) {
+        if (k) out += ", ";
+        out += repr(es[k].first);
       }
       return out + "}";
     }
@@ -586,6 +639,21 @@ static VP hamt_get(const HamtP& node, size_t hash, const VP& k, int shift) {
 // 要保证"相等就一定同哈希", 代价和收益不成比例。
 static bool map_key_hash(const VP& k, size_t& out) {
   if (!k) return false;
+  // 结构哈希: 和 equal 对齐。移位 + 异或混合元素哈希, 不依赖容器地址。
+  auto fold = [](uint64_t h, uint64_t v) -> uint64_t {
+    h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+    return (h << 13) | (h >> 51);
+  };
+  auto hash_items = [&](uint64_t seed, const std::vector<VP>& xs, uint64_t& h) -> bool {
+    h = fold(seed, xs.size());
+    for (const VP& x : xs) {
+      size_t eh = 0;
+      if (!map_key_hash(x, eh)) return false;
+      h = fold(h, (uint64_t)eh);
+    }
+    return true;
+  };
+  uint64_t h = 0;
   switch (k->tag) {
     case Tag::Int:
       out = std::hash<int64_t>()(k->i);
@@ -594,8 +662,58 @@ static bool map_key_hash(const VP& k, size_t& out) {
       out = k->b ? 0x9e37u : 0x85ebu;
       return true;
     case Tag::Str:
+      // 保持原来的字符串哈希，已有 Map 的迭代顺序（哈希顺序）不漂移。
       out = std::hash<std::string>()(k->s);
       return true;
+    case Tag::Bytes:
+      // Bytes 比 Str 还直接：内容直接进哈希（与 Str 同哈希不冲突，桶内按标签再比）。
+      out = std::hash<std::string>()(k->s);
+      return true;
+    case Tag::Tuple:
+    case Tag::List: {
+      if (!hash_items(k->tag == Tag::Tuple ? 0x243f6a8885a308d3ULL
+                                           : 0x13198a2e03707344ULL,
+                      k->items, h))
+        return false;
+      out = (size_t)h;
+      return true;
+    }
+    case Tag::Adt: {
+      h = fold(0x9e3779b97f4a7c15ULL, std::hash<std::string>()(k->s));
+      if (!hash_items(h, k->items, h)) return false;
+      out = (size_t)h;
+      return true;
+    }
+    case Tag::Record: {
+      h = 0x452821e638d01377ULL;
+      for (const auto& f : k->fields) {
+        size_t vh = 0;
+        if (!map_key_hash(f.second, vh)) return false;
+        h = fold(h, std::hash<std::string>()(f.first));
+        h = fold(h, (uint64_t)vh);
+      }
+      out = (size_t)h;
+      return true;
+    }
+    case Tag::Set: {
+      // 集合无序: 元素哈希异或(再混入每个元素的混合值), 和 equal 无关顺序一致。
+      uint64_t acc = 0;
+      for (const auto& e : map_entries(k)) {
+        size_t eh = 0;
+        if (!map_key_hash(e.first, eh)) return false;
+        acc ^= fold(0x517cc1b727220a95ULL, (uint64_t)eh);
+      }
+      out = (size_t)fold(acc, map_entries(k).size());
+      return true;
+    }
+    case Tag::Range: {
+      if (k->items.size() != 2) return false;
+      size_t a = 0, b = 0;
+      if (!map_key_hash(k->items[0], a) || !map_key_hash(k->items[1], b))
+        return false;
+      out = (size_t)fold(fold(0x6c62272e07bb0142ULL, a), b);
+      return true;
+    }
     default:
       return false;
   }
@@ -613,9 +731,24 @@ static void hamt_walk(const HamtP& node, std::vector<std::pair<VP, VP>>& out) {
   for (const auto& kid : node->kids) hamt_walk(kid.second, out);
 }
 
+VP mk_set(std::vector<VP> keys) {
+  auto v = mk_value();
+  v->tag = Tag::Set;
+  HamtP root;
+  VP nil = mk_nil();
+  for (const VP& k : keys) {
+    size_t h = 0;
+    map_key_hash(k, h);
+    bool replaced = false;
+    root = hamt_insert(std::move(root), h, k, nil, 0, replaced);
+  }
+  v->hamt = std::move(root);
+  return v;
+}
+
 const std::vector<std::pair<VP, VP>>& map_entries(const VP& v) {
   static const std::vector<std::pair<VP, VP>> kEmpty;
-  if (!v || v->tag != Tag::Map) return kEmpty;
+  if (!v || (v->tag != Tag::Map && v->tag != Tag::Set)) return kEmpty;
   if (!v->entries_ready) {
     v->entries.clear();
     hamt_walk(v->hamt, v->entries);
@@ -625,13 +758,18 @@ const std::vector<std::pair<VP, VP>>& map_entries(const VP& v) {
 }
 
 VP map_get(const VP& m, const VP& k) {
-  if (!m || m->tag != Tag::Map) return nullptr;
+  if (!m || (m->tag != Tag::Map && m->tag != Tag::Set)) return nullptr;
   size_t h = 0;
   map_key_hash(k, h);
   return hamt_get(m->hamt, h, k, 0);
 }
 
 bool map_has(const VP& m, const VP& k) { return map_get(m, k) != nullptr; }
+
+bool set_has(const VP& s, const VP& k) {
+  if (!s || s->tag != Tag::Set) return false;
+  return map_has(s, k);
+}
 
 VP map_set(const VP& m, const VP& k, const VP& v) {
   HamtP root;
@@ -653,6 +791,28 @@ VP map_remove(const VP& m, const VP& k) {
       if (!equal(e.first, k)) es.push_back(e);
   }
   return mk_map(std::move(es));
+}
+
+VP set_add(const VP& s, const VP& k) {
+  HamtP root;
+  if (s && s->tag == Tag::Set) root = s->hamt;
+  size_t h = 0;
+  map_key_hash(k, h);
+  bool replaced = false;
+  root = hamt_insert(std::move(root), h, k, mk_nil(), 0, replaced);
+  auto out = mk_value();
+  out->tag = Tag::Set;
+  out->hamt = std::move(root);
+  return out;
+}
+
+VP set_remove(const VP& s, const VP& k) {
+  std::vector<VP> ks;
+  if (s && s->tag == Tag::Set) {
+    for (auto& e : map_entries(s))
+      if (!equal(e.first, k)) ks.push_back(e.first);
+  }
+  return mk_set(std::move(ks));
 }
 
 // ---------- 环境 ----------
@@ -740,6 +900,15 @@ bool as_iterable(const VP& v, std::vector<VP>& out, std::string& why) {
       for (auto& e : map_entries(v))
         out.push_back(mk_tuple(std::vector<VP>{e.first, e.second}));
       return true;
+    case Tag::Set:
+      out.reserve(map_entries(v).size());
+      for (auto& e : map_entries(v)) out.push_back(e.first);
+      return true;
+    case Tag::Bytes: {
+      out.reserve(v->s.size());
+      for (unsigned char ch : v->s) out.push_back(mk_int((int64_t)ch));
+      return true;
+    }
     case Tag::Str: {
       // 按码点拆。中文的 "中" 是一个元素, 不是三个字节。
       const std::string& t = v->s;
@@ -797,6 +966,8 @@ static vela_tag api_tag_of(const vela_value* v) {
     case Tag::Float:   return VELA_TAG_FLOAT;
     case Tag::Bool:    return VELA_TAG_BOOL;
     case Tag::Str:     return VELA_TAG_STR;
+    case Tag::Bytes:   return VELA_TAG_BYTES;
+    case Tag::Set:     return VELA_TAG_SET;
     case Tag::List:    return VELA_TAG_LIST;
     case Tag::Tuple:   return VELA_TAG_TUPLE;
     case Tag::Adt:     return VELA_TAG_ADT;
@@ -884,9 +1055,9 @@ static size_t api_len(const vela_value* v) {
   const VP* p = as_vp(v);
   if (!p || !*p) return 0;
   const Value& x = **p;
-  if (x.tag == Tag::Str) return x.s.size();
+  if (x.tag == Tag::Str || x.tag == Tag::Bytes) return x.s.size();
   if (x.tag == Tag::Record) return x.fields.size();
-  if (x.tag == Tag::Map) return map_entries(*p).size();
+  if (x.tag == Tag::Map || x.tag == Tag::Set) return map_entries(*p).size();
   return x.items.size();
 }
 
@@ -1042,6 +1213,31 @@ static const char* api_last_error(void) {
 }
 static void api_str_free(char* s) { std::free(s); }
 
+static void api_drop(vela_value* v) { delete reinterpret_cast<VP*>(v); }
+
+static size_t api_bytes_len(const vela_value* v) {
+  const VP* p = as_vp(v);
+  return (p && *p && (*p)->tag == Tag::Bytes) ? (*p)->s.size() : 0;
+}
+static const char* api_bytes_data(const vela_value* v) {
+  const VP* p = as_vp(v);
+  return (p && *p && (*p)->tag == Tag::Bytes) ? (*p)->s.data() : nullptr;
+}
+static vela_value* api_mk_bytes(const char* data, size_t n) {
+  return reinterpret_cast<vela_value*>(new VP(mk_bytes(std::string(data ? data : "", n))));
+}
+static vela_value* api_mk_map(const vela_value** keys, const vela_value** vals,
+                              size_t n) {
+  std::vector<std::pair<VP, VP>> es;
+  es.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    const VP* k = as_vp(keys[i]);
+    const VP* v = as_vp(vals[i]);
+    es.emplace_back(k && *k ? *k : mk_nil(), v && *v ? *v : mk_nil());
+  }
+  return reinterpret_cast<vela_value*>(new VP(mk_map(std::move(es))));
+}
+
 static const vela_api kApiTable = {
     api_tag_of,     api_type_name,   api_is_int,   api_int_fits,
     api_as_int,     api_int_digits,  api_as_float, api_as_bool,
@@ -1052,7 +1248,8 @@ static const vela_api kApiTable = {
     api_copy,       api_mk_tuple,    api_mk_adt,      api_mk_record,
     api_flush_all,
     api_yield_slice, api_should_yield,
-    api_set_error,  api_last_error,  api_str_free};
+    api_set_error,  api_last_error,  api_str_free, api_drop,
+    api_bytes_len, api_bytes_data, api_mk_bytes, api_mk_map};
 
 }  // extern "C"
 

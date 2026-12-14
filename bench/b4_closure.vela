@@ -1,6 +1,6 @@
 # b4 closure: 内建 list.map / filter 回调用户闭包 (bc_call_value 起新 VM)。
 # 末尾用强制 fold 收干净, 元素数 = 3*N (N=300000)
-import std.list (map, filter)
+import std.core (map, filter)
 import std.time
 
 N = 300000

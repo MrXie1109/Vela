@@ -70,7 +70,7 @@ Recent changes worth knowing about (for returning readers):
   `RuntimeError: msg` last. Static errors have no header — just the position,
   the source line and `TypeError: msg`. The old `error[kind]:` prefix is gone
   (15.2).
-- **`Map`** is a persistent hash trie; `map.set` copies one path, and iteration
+- **`Map`** is a persistent hash trie; `core.set` copies one path, and iteration
   order is the trie's order, not insertion order (16.5.6).
 
 ## Documentation for users

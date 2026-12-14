@@ -12,7 +12,7 @@
 # 五个网络调用先全部发出去再统一收 —— 失败路径也是等, 没必要串成五段超时。
 
 import std.net
-import std.map
+import std.core
 
 # Ok / Err 的形状: 用例只关心"是不是 Err"。
 is_err(r) =
@@ -53,25 +53,25 @@ case_url() =
 case_query() =
   q = net.query_parse("a=1&b=2")
   assert(length(q) == 2, "two pairs")
-  assert(map.get(q, "a", "?") == "1", "a")
-  assert(map.get(q, "b", "?") == "2", "b")
+  assert(core.get(q, "a", "?") == "1", "a")
+  assert(core.get(q, "b", "?") == "2", "b")
 
   # 允许带前导问号
-  assert(map.get(net.query_parse("?x=1"), "x", "?") == "1", "leading ? stripped")
+  assert(core.get(net.query_parse("?x=1"), "x", "?") == "1", "leading ? stripped")
   # 空段跳过
   assert(length(net.query_parse("a=1&&b=2")) == 2, "empty segment skipped")
   # 没有 = 的段: 键是整段, 值是空串
-  assert(map.get(net.query_parse("flag"), "flag", "?") == "", "bare key")
+  assert(core.get(net.query_parse("flag"), "flag", "?") == "", "bare key")
   # 键和值都按百分号解码
-  assert(map.get(net.query_parse("q=%E4%B8%AD"), "q", "?") == "中", "value decoded")
-  assert(map.get(net.query_parse("a%20b=1"), "a b", "?") == "1", "key decoded")
+  assert(core.get(net.query_parse("q=%E4%B8%AD"), "q", "?") == "中", "value decoded")
+  assert(core.get(net.query_parse("a%20b=1"), "a b", "?") == "1", "key decoded")
   # 重复键后者胜
-  assert(map.get(net.query_parse("k=1&k=2"), "k", "?") == "2", "later wins")
+  assert(core.get(net.query_parse("k=1&k=2"), "k", "?") == "2", "later wins")
 
   assert(net.query_build({}) == "", "empty map")
   assert(net.query_build(net.query_parse("a=1&b=2")) == "a=1&b=2", "build order kept")
-  assert(net.query_build(map.set({}, "q", "a b")) == "q=a%20b", "value encoded")
-  assert(net.query_build(map.set({}, "a&b", "c")) == "a%26b=c", "key encoded")
+  assert(net.query_build(core.set({}, "q", "a b")) == "q=a%20b", "value encoded")
+  assert(net.query_build(core.set({}, "a&b", "c")) == "a%26b=c", "key encoded")
 
   print("  query")
 

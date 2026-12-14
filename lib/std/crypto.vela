@@ -1,0 +1,39 @@
+# crypto: 摘要、HMAC、恒定时间比较与安全随机。
+#
+# 实现在 src/ext/crypto.c —— SHA-512 / SHA-256 / HMAC-SHA256 都是自包含的,
+# 不依赖外部密码库; random_bytes 走宿主的安全随机源
+# (Windows 用 BCryptGenRandom, 其他平台读 /dev/urandom)。
+#
+# 约定:
+#   - sha512 / hmac_sha256 返回小写十六进制 Str (和 std.hash 的 sha256 一致)
+#   - sha512 与 hmac_sha256 都收 Str 或 Bytes (按字节算, 不看码点)
+#   - constant_time_eq 对 Str 或 Bytes 做恒定时间比较; 长度不同直接 false
+#   - random_bytes(n) 返回 Result(Bytes): n 非法、内存不足、随机源失败都是 Err
+
+import std.core (Result)
+
+export sha512, hmac_sha256, constant_time_eq, random_bytes
+
+# ---- 摘要 ----
+
+sha512(s: Str) -> Str = extern "vela:libvela" "vela_crypto_sha512"
+sha512(b: Bytes) -> Str = extern "vela:libvela" "vela_crypto_sha512"
+
+# ---- HMAC-SHA256 (RFC 2104) ----
+
+hmac_sha256(key: Str, msg: Str) -> Str =
+  extern "vela:libvela" "vela_crypto_hmac_sha256"
+hmac_sha256(key: Bytes, msg: Bytes) -> Str =
+  extern "vela:libvela" "vela_crypto_hmac_sha256"
+
+# ---- 比较 ----
+
+constant_time_eq(a: Str, b: Str) -> Bool =
+  extern "vela:libvela" "vela_crypto_constant_time_eq"
+constant_time_eq(a: Bytes, b: Bytes) -> Bool =
+  extern "vela:libvela" "vela_crypto_constant_time_eq"
+
+# ---- 安全随机 ----
+
+random_bytes(n: Int) -> Result(Bytes) =
+  extern "vela:libvela" "vela_crypto_random_bytes"

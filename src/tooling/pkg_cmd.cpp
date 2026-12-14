@@ -336,8 +336,72 @@ int cmd_list(int argc, char** argv) {
   return 0;
 }
 
+// `vela env [DIR]` —— 建一个虚拟环境。默认建在项目根的 .vela-env。
+// 环境目录里有 vela-env.json 标记; 之后从项目里跑 vela, 往上找就能找到它,
+// 缓存、编译产物和设置都落在这个目录里, 依赖模块仍然装进项目的 vela_modules。
 int cmd_env(int argc, char** argv) {
-  if (argc == 2) {
+  if (argc == 2 || (argc == 3 && argv[2][0] != '-')) {
+    const std::string root = project_root_of(".");
+    const std::string here = root.empty() ? absolute(".") : root;
+    std::string target;
+    if (argc == 3)
+      target = normalize(absolute(argv[2]));
+    else
+      target = normalize(path_join(here, ".vela-env"));
+    if (exists(target)) pkg_fail("environment already exists: " + target);
+    mkdir_p(target);
+    write_file(path_join(target, "vela-env.json"), "{\n  \"version\": 1\n}\n");
+
+    // 激活脚本: 把 VELA_HOME 指向这个环境, 先记下原来的值好还原。
+    // 三个平台各一对 activate / deactivate。
+    const std::string sh_act =
+        "if [ -n \"${VELA_HOME+x}\" ]; then VELA_HOME_OLD=\"$VELA_HOME\"; fi\n"
+        "VELA_HOME=\"" + target + "\"\n"
+        "export VELA_HOME\n";
+    write_file(path_join(target, "activate.sh"), sh_act);
+    const std::string sh_deact =
+        "if [ -n \"${VELA_HOME_OLD+x}\" ]; then\n"
+        "  VELA_HOME=\"$VELA_HOME_OLD\"\n"
+        "  export VELA_HOME\n"
+        "  unset VELA_HOME_OLD\n"
+        "else\n"
+        "  unset VELA_HOME\n"
+        "fi\n";
+    write_file(path_join(target, "deactivate.sh"), sh_deact);
+
+    const std::string bat_act =
+        "@echo off\r\n"
+        "if defined VELA_HOME set \"VELA_HOME_OLD=%VELA_HOME%\"\r\n"
+        "set \"VELA_HOME=" + target + "\"\r\n";
+    write_file(path_join(target, "activate.bat"), bat_act);
+    const std::string bat_deact =
+        "@echo off\r\n"
+        "if defined VELA_HOME_OLD (\r\n"
+        "  set \"VELA_HOME=%VELA_HOME_OLD%\"\r\n"
+        "  set \"VELA_HOME_OLD=\"\r\n"
+        ") else (\r\n"
+        "  set \"VELA_HOME=\"\r\n"
+        ")\r\n";
+    write_file(path_join(target, "deactivate.bat"), bat_deact);
+
+    const std::string ps1_act =
+        "if (Test-Path Env:VELA_HOME) { $env:VELA_HOME_OLD = $env:VELA_HOME }\n"
+        "$env:VELA_HOME = \"" + target + "\"\n";
+    write_file(path_join(target, "activate.ps1"), ps1_act);
+    const std::string ps1_deact =
+        "if (Test-Path Env:VELA_HOME_OLD) {\n"
+        "  $env:VELA_HOME = $env:VELA_HOME_OLD\n"
+        "  Remove-Item Env:VELA_HOME_OLD\n"
+        "} else {\n"
+        "  Remove-Item Env:VELA_HOME -ErrorAction SilentlyContinue\n"
+        "}\n";
+    write_file(path_join(target, "deactivate.ps1"), ps1_deact);
+
+    std::cout << "created environment " << target << '\n';
+    std::cout << "  VELA_HOME=" << target << '\n';
+    return 0;
+  }
+  if (argc == 3 && std::string(argv[2]) == "--show") {
     const Env& e = Env::get();
     const std::vector<std::pair<std::string, std::string>> rows = e.listing();
     for (size_t i = 0; i < rows.size(); ++i)
@@ -355,7 +419,7 @@ int cmd_env(int argc, char** argv) {
     Env::unset_setting(argv[3]);
     return 0;
   }
-  return pkg_usage("usage: vela env [-w KEY=VALUE | -u KEY]");
+  return pkg_usage("usage: vela env [DIR] | vela env --show | vela env -w KEY=VALUE | vela env -u KEY");
 }
 
 int cmd_init(int argc, char** argv) {

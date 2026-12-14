@@ -1,0 +1,3 @@
+main() =
+  a: Int = "str"
+  print(Str(a))

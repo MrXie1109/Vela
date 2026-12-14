@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.drop_while([1, 2, 3, 1], fn(x) = x < 3)))

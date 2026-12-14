@@ -1,0 +1,60 @@
+# fixes: 续行、多累加器、多源惰性 zip、结构键哈希、Bytes 文件/编码、下标 find。
+import std.fs
+import std.core
+import std.encoding
+
+type Nat = ( n: Int )
+type NatIter = ( n: Int )
+__iter__(this: Nat) -> (Nat, NatIter) = (this, ( n: 0 ))
+__next__(this: NatIter) -> (NatIter, Any) =
+  ((this with n: this.n + 1), Ok(this.n))
+
+type C = ( n: Int )
+__add__(this: C, k: Int) -> (C, Int) = ((this with n: this.n + k), this.n + k)
+
+main() =
+  x = 1 +
+    2
+  y = 10
+    + 20
+  assert(x + y == 33, "continuation")
+
+  r = for n in [1, 2, 3], a = 0, b = 0 => (a + 1, b + n)
+  assert(r == (3, 6), "multi accumulator")
+
+  z = for a in ( n: 0 ), b in [10, 20, 30] if a < 3 => a + b
+  assert(z == [10, 21, 32], "lazy multi source")
+
+  c = ( n: 1 )
+  rr = c + 4
+  assert(rr == 5 && c.n == 5, "operator rebind")
+
+  key = (1, "a", b"xy")
+  m = core.set({}, key, 42)
+  assert(core.get(m, (1, "a", b"xy"), 0) == 42, "tuple key")
+  assert(core.get(m, (1, "a", b"xz"), 0) == 0, "tuple key miss")
+  rk = ( x: 1, y: [2, 3] )
+  m2 = core.set({}, rk, 7)
+  assert(core.get(m2, ( x: 1, y: [2, 3] ), 0) == 7, "record key")
+  m3 = core.set({}, Ok(5), 11)
+  assert(core.get(m3, Ok(5), 0) == 11, "adt key")
+
+  assert(core.find([1, 2, 3], fn(v) = v > 1) == 1, "find index")
+
+  b = b"hi\x00\xff"
+  *fs.write_bytes("build/fixes-bytes.bin", b)
+  assert(*fs.read_bytes("build/fixes-bytes.bin") == Ok(b), "bytes io")
+  assert(encoding.hex_encode(b) == "686900ff", "hex enc")
+  assert(encoding.hex_decode("686900ff") == Ok(b), "hex dec")
+  assert(encoding.base64_encode(b) == "aGkA/w==", "b64 enc")
+  assert(encoding.base64_decode("aGkA/w==") == Ok(b), "b64 dec")
+  s = "Véla 中文"
+  assert(encoding.utf8_decode(encoding.utf8_encode(s)) == Ok(s), "utf8")
+  bad = match encoding.utf8_decode(b"hi\xff")
+    Ok(_) => false
+    Err(_) => true
+  assert(bad, "utf8 invalid")
+  print("fixes ok")
+
+# --- 期望输出 ---
+# fixes ok

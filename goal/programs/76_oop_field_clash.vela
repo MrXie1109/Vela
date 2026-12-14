@@ -1,0 +1,8 @@
+# 76 oop_field_clash
+# 方法名不能和同一 record 的字段名相同。
+
+type P = ( x: Int )
+
+x(this: P) -> (P, Int) = (this, this.x)
+
+main() = print(Str(x((x: 1))))

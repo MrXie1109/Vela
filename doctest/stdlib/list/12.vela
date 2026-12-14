@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.any([1, 2], fn(x) = x > 1)))

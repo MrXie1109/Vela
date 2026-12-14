@@ -32,7 +32,8 @@ field-type  = ident ":" type ;
 ```
 
 17.3.1 record 类型用圆括号写，`( x: Float, y: Float )`。花括号从来不是 record
-类型——值位置上的 `{ … }` 是 Map 字面量。
+类型——值位置上的 `{ … }` 是 Map 字面量（或 Set 字面量 `{ e1, e2, … }`；`{/}`
+是空 Set 字面量，`{}` 是空 Map）。
 
 17.3.2 `type Result(T) = Ok(T) | Err(Str)` 声明带参数的类型。参数只是名字，
 没有单独的参数声明。
@@ -40,10 +41,13 @@ field-type  = ident ":" type ;
 ## 17.4 定义
 
 ```ebnf
-definition  = ident "(" [ param { "," param } ] ")" [ "->" type ] "=" body
+definition  = ident "(" [ params ] ")" [ "->" type ] "=" body
             | ident ":" type "=" expr
             | ident "=" expr ;
-param       = ident [ ":" type ] ;
+params      = param { "," param } [ "*" ident ] [ "..." ident ]
+            | "*" ident [ "..." ident ]
+            | "..." ident ;
+param       = ident [ ":" type ] [ "=" expr ] ;
 ```
 
 ## 17.5 表达式
@@ -78,13 +82,18 @@ primary     = literal
             | "[" expr ".." expr "]"
             | "{" "}"
             | "{" expr ":" expr { "," expr ":" expr } "}"
+            | "{" expr { "," expr } "}"
             | lambda | match-expr | for-expr | while-expr | if-expr
             | typeof-expr | break-expr | continue-expr | block ;
 
 field-init  = ident ":" expr ;
 
-literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
+literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "Nil" ;
 ```
+
+17.4.1 `param` 的 `= expr` 是默认值；`*ident` 收集多余位置实参成 `List`，
+`...ident` 收集未知关键字实参成 `Map(Str, T)`。调用时 `name = expr` 是关键字实参，
+`...expr` 统一展开：值为 `List` 时展开位置实参，为 `Map`（键为 `Str`）时展开关键字实参。
 
 17.5.1 各层由松到紧：`||` `&&` 比较 `|` `^` `&` `..` 移位 `+ -` `* / %` `**`。
 位运算夹在比较和区间之间，和 C 一致，所以 `2 * 3 | 1` 是 `(2 * 3) | 1`。
@@ -109,7 +118,7 @@ literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
 ```ebnf
 lambda      = "fn" lambda-params "=" body ;
 lambda-params = [ ident ]
-              | "(" [ ident { "," ident } ] ")" ;
+              | "(" [ params ] ")" ;
 
 match-expr  = "match" expr { arm } ;
 arm         = pat-or [ "if" expr ] "=>" body ;

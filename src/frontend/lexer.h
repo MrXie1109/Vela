@@ -6,7 +6,7 @@
 /// 词法单元。缩进敏感: 每行行首按 2 空格一级产出 Indent/Dedent。
 struct Token {
   enum class K {
-    Int, Float, Str,      // 字面量
+    Int, Float, Str, Bytes, // 字面量
     Ident,                // 小写开头 或 非拉丁
     TypeName,             // 大写开头
     TypeVar,              // 单引号开头: 'T —— 类型参数, 只出现在标注里

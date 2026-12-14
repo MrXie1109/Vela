@@ -58,14 +58,80 @@ int64_t parse_i64(const std::string& s) {
 }
 double parse_f64(const std::string& s) { return std::strtod(s.c_str(), nullptr); }
 
+static bool continuation_op(const Token& x) {
+  if (x.kind != Token::K::Op) return false;
+  static const char* const ops[] = {
+      "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>",
+      "==", "!=", "<", "<=", ">", ">=", "&&", "||", "|>"};
+  for (const char* op : ops)
+    if (x.text == op) return true;
+  return false;
+}
+
+// 换行续写: 行尾留着二元运算符, 或下一行缩进更深并且以二元运算符开头。
+// 把中间的 NEWLINE/INDENT 抹掉, 并记账让它配对的 DEDENT 也消失 —— 词法
+// 缩进层级保持不变, 解析器看到的是一条拉平的表达式。
+static std::vector<Token> normalize_continuations(const std::vector<Token>& in) {
+  std::vector<Token> out;
+  int skip_dedent = 0;
+  int join_line = -1;   // 续行合并后，逻辑上属于上一行的行号
+  for (size_t i = 0; i < in.size(); ++i) {
+    Token cur = in[i];
+    if (cur.kind == Token::K::Dedent && skip_dedent > 0) {
+      --skip_dedent;
+      continue;
+    }
+    if (cur.kind == Token::K::Newline) {
+      size_t j = out.size();
+      while (j > 0 && (out[j - 1].kind == Token::K::Newline ||
+                       out[j - 1].kind == Token::K::Indent ||
+                       out[j - 1].kind == Token::K::Dedent))
+        --j;
+      bool trail = j > 0 && continuation_op(out[j - 1]);
+      bool prev_expr = false;
+      if (j > 0) {
+        const Token& q = out[j - 1];
+        prev_expr = q.kind == Token::K::Int || q.kind == Token::K::Float ||
+                    q.kind == Token::K::Str || q.kind == Token::K::Bytes ||
+                    q.kind == Token::K::Ident || q.kind == Token::K::TypeName ||
+                    q.kind == Token::K::TypeVar ||
+                    (q.kind == Token::K::Op && (q.text == ")" || q.text == "]" ||
+                                                 q.text == "}" || q.text == "?")) ||
+                    (q.kind == Token::K::Kw && (q.text == "Nil" ||
+                                                q.text == "true" || q.text == "false"));
+      }
+      size_t k = i + 1;
+      int nind = 0;
+      while (k < in.size() && in[k].kind == Token::K::Indent) { ++nind; ++k; }
+      bool lead = prev_expr && nind > 0 && k < in.size() && continuation_op(in[k]) &&
+                  in[k].text != "*";
+      if (trail || lead) {
+        skip_dedent += nind;
+        if (j > 0) join_line = out[j - 1].line;
+        i = k - 1;
+        continue;
+      }
+    }
+    if (join_line >= 0 && cur.kind != Token::K::Newline && cur.kind != Token::K::Eof)
+      cur.line = join_line;
+    bool was_newline = cur.kind == Token::K::Newline;
+    out.push_back(std::move(cur));
+    if (was_newline) join_line = -1;
+  }
+  return out;
+}
+
 struct Parser {
+  std::vector<Token>        owned;
   const std::vector<Token>& t;
   size_t                    p = 0;
   const std::string&        file;
   int                       paren = 0;  // >0 时 Newline/Indent/Dedent 视为空白
   int                       no_range = 0;  // >0 时 `..` 不归 parse_range 管
+  int                       gensym = 0;
 
-  Parser(const std::vector<Token>& toks, const std::string& f) : t(toks), file(f) {}
+  Parser(const std::vector<Token>& toks, const std::string& f)
+      : owned(normalize_continuations(toks)), t(owned), file(f) {}
 
   // ---------- 基础 ----------
 
@@ -120,6 +186,10 @@ struct Parser {
     const Token& x = tok();
     return x.kind == Token::K::Op && x.text == s;
   }
+  bool at_ellipsis() {
+    return is_op("..") && peek(1).kind == Token::K::Op && peek(1).text == ".";
+  }
+  void eat_ellipsis() { adv(); adv(); }
   bool is_kw(const char* s) {
     const Token& x = tok();
     return x.kind == Token::K::Kw && x.text == s;
@@ -442,11 +512,28 @@ struct Parser {
         adv();
         paren += 1;
         std::vector<ExprPtr> args;
+        std::vector<std::pair<std::string, ExprPtr>> kw_args;
+        ExprPtr star_arg, dstar_arg;
         if (!is_op(")")) {
-          args.push_back(parse_expr());
-          while (match_op(",")) {
+          for (;;) {
+            if (is_op("**")) {
+              err("keyword spread now uses `...`");
+            } else if (at_ellipsis()) {
+              eat_ellipsis();
+              ExprPtr sp = parse_expr();
+              if (!star_arg) star_arg = std::move(sp);
+              else if (!dstar_arg) dstar_arg = std::move(sp);
+              else err("too many `...` spreads in one call");
+            } else if (tok().kind == Token::K::Ident &&
+                       peek(1).kind == Token::K::Op && peek(1).text == "=") {
+              std::string kn = tok().text;
+              adv(); adv();
+              kw_args.emplace_back(std::move(kn), parse_expr());
+            } else {
+              args.push_back(parse_expr());
+            }
+            if (!match_op(",")) break;
             if (is_op(")")) break;  // 允许尾随逗号
-            args.push_back(parse_expr());
           }
         }
         expect_op(")", ")");
@@ -454,6 +541,9 @@ struct Parser {
         ExprPtr c = mk(NK::Call, ln);
         c->lhs = e;
         c->args = std::move(args);
+        c->kw_args = std::move(kw_args);
+        c->star_arg = std::move(star_arg);
+        c->dstar_arg = std::move(dstar_arg);
         e = c;
       } else if (x.text == "?") {
         // e?: 失败就把这个值从当前函数返回。放在 postfix 里, 所以
@@ -514,6 +604,12 @@ struct Parser {
         // `${...}` 在词法阶段是普通字符, 到这儿才展开成拼接。
         if (x.text.find('\0') != std::string::npos) return interpolate(x);
         ExprPtr e = mk(NK::Str, x.line);
+        e->s = x.text;
+        return e;
+      }
+      case Token::K::Bytes: {
+        adv();
+        ExprPtr e = mk(NK::Bytes, x.line);
         e->s = x.text;
         return e;
       }
@@ -694,18 +790,41 @@ struct Parser {
     int ln = tok().line;
     adv();
     paren += 1;
-    ExprPtr e = mk(NK::MapLit, ln);
+    if (is_op("/")) {
+      adv();
+      expect_op("}", "}");
+      paren -= 1;
+      return mk(NK::SetLit, ln);   // {/} 空 Set 字面量
+    }
     if (is_op("}")) {
       adv();
       paren -= 1;
+      return mk(NK::MapLit, ln);   // {} 仍然是空 Map
+    }
+    ExprPtr first = parse_expr();
+    if (is_op(":")) {
+      adv();
+      ExprPtr e = mk(NK::MapLit, ln);
+      e->args.push_back(first);
+      e->args.push_back(parse_expr());
+      for (;;) {
+        if (!match_op(",")) break;
+        if (is_op("}")) break;   // 尾随逗号
+        e->args.push_back(parse_expr());
+        expect_op(":", ":");
+        e->args.push_back(parse_expr());
+      }
+      expect_op("}", "}");
+      paren -= 1;
       return e;
     }
+    // {1, 2, 3} —— 集合字面量; 空集合写 Set() 或 std.set。
+    ExprPtr e = mk(NK::SetLit, ln);
+    e->args.push_back(first);
     for (;;) {
-      e->args.push_back(parse_expr());
-      expect_op(":", ":");
-      e->args.push_back(parse_expr());
       if (!match_op(",")) break;
-      if (is_op("}")) break;   // 尾随逗号
+      if (is_op("}")) break;
+      e->args.push_back(parse_expr());
     }
     expect_op("}", "}");
     paren -= 1;
@@ -855,6 +974,51 @@ struct Parser {
     if (!is_op("=>")) err("for clause requires =>");
     adv();
     e->third = parse_loop_body();  // for 的体走 third
+    // 多个累积子句: `for x in xs, a = 0, b = 0 => (a + 1, b + x)`。
+    // 把 a/b 打包成单个 tuple 累加器, 体前解构 a,b; 体的返回值仍是 tuple,
+    // 整个 for 的值就是最终 tuple。
+    std::vector<const ForClause*> accs;
+    for (const ForClause& c : e->clauses)
+      if (c.is_from) accs.push_back(&c);
+    if (accs.size() > 1) {
+      std::string aname = "__for_acc_" + std::to_string(++gensym) + "_" +
+                          std::to_string(ln);
+      ExprPtr tup = mk(NK::Tuple, ln);
+      for (const ForClause* c : accs) tup->args.push_back(c->src);
+      Pattern pat;
+      pat.k = Pattern::K::Tuple;
+      for (const ForClause* c : accs) {
+        Pattern v;
+        v.k = Pattern::K::Var;
+        v.name = c->pat.name;
+        pat.subs.push_back(std::move(v));
+      }
+      std::vector<ForClause> nc;
+      for (ForClause& c : e->clauses)
+        if (!c.is_from) nc.push_back(std::move(c));
+      ForClause ac;
+      ac.pat.k = Pattern::K::Var;
+      ac.pat.name = aname;
+      ac.src = tup;
+      ac.is_from = true;
+      nc.push_back(std::move(ac));
+      e->clauses = std::move(nc);
+      ExprPtr accvar = mk(NK::Var, ln);
+      accvar->s = aname;
+      BindItem bind;
+      bind.pat = std::move(pat);
+      bind.ex = accvar;
+      if (e->third && e->third->kind == NK::BlockLit && e->third->body) {
+        e->third->body->binds.insert(e->third->body->binds.begin(), std::move(bind));
+      } else {
+        auto blk = std::make_shared<Block>();
+        blk->binds.push_back(std::move(bind));
+        blk->tail = e->third;
+        ExprPtr bl = mk(NK::BlockLit, ln);
+        bl->body = blk;
+        e->third = bl;
+      }
+    }
     return e;
   }
 
@@ -872,10 +1036,27 @@ struct Parser {
     if (match_op("(")) {
       paren += 1;
       if (!is_op(")")) {
-        e->params.push_back(expect_name("lambda parameter"));
-        while (match_op(",")) {
-          if (is_op(")")) break;
+        for (;;) {
+          if (is_op("**")) err("kwargs parameter now uses `...`");
+          if (at_ellipsis()) {
+            eat_ellipsis();
+            e->kwarg = expect_name("kwargs parameter name");
+            if (!match_op(",")) break;
+            if (is_op(")")) break;
+            continue;
+          }
+          if (is_op("*")) {
+            adv();
+            e->vararg = expect_name("varargs parameter name");
+            if (!match_op(",")) break;
+            if (is_op(")")) break;
+            continue;
+          }
           e->params.push_back(expect_name("lambda parameter"));
+          if (match_op("=")) e->param_defaults.push_back(parse_expr());
+          else e->param_defaults.push_back(nullptr);
+          if (!match_op(",")) break;
+          if (is_op(")")) break;
         }
       }
       expect_op(")", ")");
@@ -1013,6 +1194,7 @@ struct Parser {
     bool    is_join = false;
     Pattern pat;
     ExprPtr ex;
+    TypeRefP ann;
   };
 
   // 已经吃掉了 Indent, 解析到 Dedent 之前
@@ -1027,6 +1209,45 @@ struct Parser {
         continue;
       }
       Stmt s;
+      // `a[i] = v` 是重绑定糖: 展开成 `a = __builtins.index.set(a, i, v)`。
+      // Map 走持久化 set, List/Tuple 复制后替换元素; 改的是名字 a 指向的
+      // 新容器, 旧值不变。
+      if (looks_index_assign()) {
+        s.is_bind = true;
+        int iln = tok().line;
+        const std::string name = tok().text;
+        adv();                       // 名字
+        adv();                       // [
+        ExprPtr idx = parse_expr();
+        expect_op("]", "]");
+        if (!is_op("=")) err("index assignment requires =");
+        adv();                       // =
+        ExprPtr val = parse_expr();
+
+        ExprPtr b = mk(NK::Var, iln);
+        b->s = "__builtins";
+        ExprPtr f1 = mk(NK::Field, iln);
+        f1->lhs = b;
+        f1->s = "index";
+        ExprPtr f2 = mk(NK::Field, iln);
+        f2->lhs = f1;
+        f2->s = "set";
+        ExprPtr cur = mk(NK::Var, iln);
+        cur->s = name;
+        ExprPtr call = mk(NK::Call, iln);
+        call->lhs = f2;
+        call->args.push_back(cur);
+        call->args.push_back(idx);
+        call->args.push_back(val);
+
+        s.pat = Pattern{};
+        s.pat.k = Pattern::K::Var;
+        s.pat.name = name;
+        s.ex = call;
+        items.push_back(std::move(s));
+        if (tok().kind == Token::K::Newline) adv();
+        continue;
+      }
       // `p.x = 1` 是字段赋值的糖: 展开成 `p = (p with x: 1)`。
       //
       if (size_t segs = field_assign_len()) {
@@ -1076,6 +1297,17 @@ struct Parser {
       if (looks_like_binding()) {
         s.is_bind = true;
         s.pat = parse_pattern();
+        // 变量类型标注: `a: Int = 5` (只允许简单变量名; 解构模式不能标注)。
+        if (is_op(":")) {
+          if (s.pat.k != Pattern::K::Var)
+            err("only a plain variable can have a type annotation");
+          adv();
+          parse_type();
+          s.ann = last_ref;
+          if (!match_op("=")) err("annotated binding requires =");
+          s.is_join = false;
+          s.ex = parse_expr();
+        } else {
         std::string aug;   // += -= *= /= 的运算符
         if (match_op("=")) {
           s.is_join = false;
@@ -1102,6 +1334,7 @@ struct Parser {
           bin->rhs = s.ex;
           s.ex = bin;
         }
+        }
       } else {
         s.ex = parse_expr();
       }
@@ -1117,6 +1350,7 @@ struct Parser {
         b.pat = items[k].pat;
         b.ex = items[k].ex;
         b.is_join = items[k].is_join;
+        b.ann = items[k].ann;
         blk->binds.push_back(std::move(b));
       } else if (last) {
         blk->tail = items[k].ex;
@@ -1154,6 +1388,32 @@ struct Parser {
     if (q + 1 >= t.size()) return 0;
     if (!(t[q+1].kind == Token::K::Op && t[q+1].text == "=")) return 0;
     return segs;
+  }
+
+  // `名字[下标] = 值` 的语句形状 (只认最外层的一对 [] 后面紧跟 =)。
+  bool looks_index_assign() {
+    if (tok().kind != Token::K::Ident) return false;
+    size_t q = p + 1;
+    if (q >= t.size() || t[q].kind != Token::K::Op || t[q].text != "[") return false;
+    int depth = 0;
+    while (q < t.size()) {
+      const Token& x = t[q];
+      if (x.kind == Token::K::Newline || x.kind == Token::K::Eof) return false;
+      if (x.kind == Token::K::Op) {
+        if (x.text == "(" || x.text == "[" || x.text == "{") {
+          depth += 1;
+        } else if (x.text == ")" || x.text == "]" || x.text == "}") {
+          depth -= 1;
+          if (depth == 0) {
+            if (x.text != "]") return false;
+            return q + 1 < t.size() && t[q + 1].kind == Token::K::Op &&
+                   t[q + 1].text == "=";
+          }
+        }
+      }
+      q += 1;
+    }
+    return false;
   }
 
   bool looks_like_binding() {
@@ -1410,9 +1670,30 @@ struct Parser {
         }
         return s + ")";
       }
-      case TypeRef::K::Fn:
-        return type_text(t->args.empty() ? nullptr : t->args[0]) + " -> " +
-               type_text(t->ret);
+      case TypeRef::K::Fn: {
+        if (t->fn_keyword) {
+          std::string s = "Fn";
+          if (!t->open_params) {
+            s += "(";
+            for (size_t k = 0; k < t->args.size(); ++k) {
+              if (k) s += ", ";
+              s += type_text(t->args[k]);
+            }
+            s += ")";
+          }
+          if (t->ret) s += " -> " + type_text(t->ret);
+          return s;
+        }
+        if (t->args.empty()) return "() -> " + type_text(t->ret);
+        if (t->args.size() == 1)
+          return type_text(t->args[0]) + " -> " + type_text(t->ret);
+        std::string s = "(";
+        for (size_t k = 0; k < t->args.size(); ++k) {
+          if (k) s += ", ";
+          s += type_text(t->args[k]);
+        }
+        return s + ") -> " + type_text(t->ret);
+      }
       case TypeRef::K::Union: {
         std::string s;
         for (size_t k = 0; k < t->args.size(); ++k) {
@@ -1437,10 +1718,13 @@ struct Parser {
     TypeRefP left = parse_type_union();
     if (!match_op("->")) return left;
     TypeRefP right = parse_type_fun();
-    TypeRefP f = mk_type(TypeRef::K::Fn);
-    f->args.push_back(left);
-    f->ret = right;
-    return f;
+    // Fn / Fn(...) 之后紧跟的箭头是补它的返回类型。旧的 `(A, B) -> R`
+    // 写法已移除, 函数类型只能用 Fn(...)。
+    if (left->k == TypeRef::K::Fn && !left->ret) {
+      left->ret = right;
+      return left;
+    }
+    err("function types are written Fn(...) -> ...");
   }
 
   // a | b -> Union。标注里出现和类型的地方本来就是"多种可能", 结构留全,
@@ -1519,8 +1803,10 @@ struct Parser {
     if (x.kind == Token::K::TypeName || x.kind == Token::K::Ident) {
       std::string name = x.text;
       adv();
+      bool had_paren = false;
       std::vector<TypeRefP> as;
       if (is_op("(")) {
+        had_paren = true;
         adv();
         paren += 1;
         if (!is_op(")")) {
@@ -1534,6 +1820,13 @@ struct Parser {
         }
         expect_op(")", ")");
         paren -= 1;
+      }
+      if (name == "Fn") {
+        TypeRefP t = mk_type(TypeRef::K::Fn);
+        t->fn_keyword = true;
+        t->open_params = !had_paren;
+        t->args = std::move(as);
+        return t;
       }
       if (as.empty()) {
         TypeRefP t = mk_type(TypeRef::K::Named);
@@ -1610,12 +1903,15 @@ struct Parser {
     return d;
   }
 
-  void parse_export(std::vector<std::string>& sink) {
+  void parse_export(std::vector<std::string>& sink, std::vector<int>& lines) {
+    const int ln = tok().line;
     adv();  // export
     sink.push_back(expect_name("exported name"));
+    lines.push_back(ln);
     while (match_op(",")) {
       if (tok().kind == Token::K::Newline) break;
       sink.push_back(expect_name("exported name"));
+      lines.push_back(ln);
     }
     end_of_decl();
   }
@@ -1715,16 +2011,24 @@ struct Parser {
       d.is_fn = true;
       paren += 1;
       if (!is_op(")")) {
-        d.params.push_back(expect_name("parameter name"));
-        d.param_types.push_back("");
-        d.param_type_refs.push_back(nullptr);
-        if (match_op(":")) {
-          parse_type();
-          d.param_types.back() = last_type;
-          d.param_type_refs.back() = last_ref;
-        }
-        while (match_op(",")) {
-          if (is_op(")")) break;
+        for (;;) {
+          if (is_op("**")) err("kwargs parameter now uses `...`");
+          if (at_ellipsis()) {
+            eat_ellipsis();
+            d.kwarg = expect_name("kwargs parameter name");
+            if (match_op(":")) parse_type();
+            if (!match_op(",")) break;
+            if (is_op(")")) break;
+            continue;
+          }
+          if (is_op("*")) {
+            adv();
+            d.vararg = expect_name("varargs parameter name");
+            if (match_op(":")) parse_type();
+            if (!match_op(",")) break;
+            if (is_op(")")) break;
+            continue;
+          }
           d.params.push_back(expect_name("parameter name"));
           d.param_types.push_back("");
           d.param_type_refs.push_back(nullptr);
@@ -1733,6 +2037,10 @@ struct Parser {
             d.param_types.back() = last_type;
             d.param_type_refs.back() = last_ref;
           }
+          if (match_op("=")) d.param_defaults.push_back(parse_expr());
+          else d.param_defaults.push_back(nullptr);
+          if (!match_op(",")) break;
+          if (is_op(")")) break;
         }
       }
       expect_op(")", ")");
@@ -1855,7 +2163,7 @@ struct Parser {
         continue;
       }
       if (x.kind == Token::K::Kw && x.text == "export") {
-        parse_export(prog.exports);
+        parse_export(prog.exports, prog.export_lines);
         continue;
       }
       if (looks_like_definition()) prog.defs.push_back(parse_definition());

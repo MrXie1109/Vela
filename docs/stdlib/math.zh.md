@@ -125,13 +125,13 @@ vela> print(Str(math.pow(2, 10)))
 1024
 ```
 
-### isqrt(n: Int) -> Int
+### isqrt(n: Int) -> Ok(Int) | Err(Str)
 整数平方根，向下取整。
 
 ```console
 vela> import std.math
 vela> print(Str(math.isqrt(10)))
-3
+Ok(3)
 ```
 
 ### exp(x: Float) -> Float
@@ -260,13 +260,13 @@ vela> print(Str(math.lcm(4, 6)))
 12
 ```
 
-### factorial(n: Int) -> Int
+### factorial(n: Int) -> Ok(Int) | Err(Str)
 阶乘。超过整型范围时转大整数。
 
 ```console
 vela> import std.math
 vela> print(Str(math.factorial(5)))
-120
+Ok(120)
 ```
 
 ### is_nan(x: Float) -> Bool

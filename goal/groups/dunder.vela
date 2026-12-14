@@ -1,0 +1,58 @@
+# dunder: 特殊方法簇 —— 运算符、比较、length、Str、下标、for、调用。
+# 所有成员函数（含特殊方法）都返回 (新对象/状态, 返回值) 二元组。
+# __iter__ 返回迭代器, __next__ 推进迭代器: (新迭代器, Ok(值) | Err(结束))。
+
+type Vec = ( x: Int, y: Int )
+type VecIter = ( xs: List(Int), i: Int )
+
+__add__(this: Vec, o: Vec) -> (Vec, Vec) = (this, ( x: this.x + o.x, y: this.y + o.y ))
+__sub__(this: Vec, o: Vec) -> (Vec, Vec) = (this, ( x: this.x - o.x, y: this.y - o.y ))
+__mul__(this: Vec, k: Int) -> (Vec, Vec) = (this, ( x: this.x * k, y: this.y * k ))
+__rmul__(this: Vec, k: Int) -> (Vec, Vec) = (this, ( x: this.x * k, y: this.y * k ))
+__neg__(this: Vec) -> (Vec, Vec) = (this, ( x: 0 - this.x, y: 0 - this.y ))
+__eq__(this: Vec, o: Vec) -> (Vec, Bool) = (this, this.x == o.x && this.y == o.y)
+__lt__(this: Vec, o: Vec) -> (Vec, Bool) = (this, this.x < o.x)
+__len__(this: Vec) -> (Vec, Int) = (this, 2)
+__str__(this: Vec) -> (Vec, Str) = (this, "(" + Str(this.x) + "," + Str(this.y) + ")")
+__getitem__(this: Vec, i: Int) -> (Vec, Int) = (this, if i == 0 then this.x else this.y)
+__iter__(this: Vec) -> (Vec, VecIter) = (this, ( xs: [this.x, this.y], i: 0 ))
+__call__(this: Vec, k: Int) -> (Vec, Vec) = (this, ( x: this.x + k, y: this.y + k ))
+
+__next__(this: VecIter) -> (VecIter, Any) =
+  if this.i >= length(this.xs) then
+    (this, Err("done"))
+  else
+    ((this with i: this.i + 1), Ok(this.xs[this.i]))
+
+type Nat = ( n: Int )
+type NatIter = ( n: Int )
+
+__iter__(this: Nat) -> (Nat, NatIter) = (this, ( n: 0 ))
+__next__(this: NatIter) -> (NatIter, Any) =
+  ((this with n: this.n + 1), Ok(this.n))
+
+main() =
+  a = ( x: 1, y: 2 )
+  b = ( x: 10, y: 20 )
+  assert(Str(a + b) == "(11,22)", "add")
+  assert(Str(a - b) == "(-9,-18)", "sub")
+  assert(Str(a * 3) == "(3,6)", "mul")
+  assert(Str(3 * a) == "(3,6)", "rmul")
+  assert(Str(-a) == "(-1,-2)", "neg")
+  assert(a == (x: 1, y: 2), "eq")
+  assert(a != b, "ne from eq")
+  assert(a < b, "lt")
+  assert(length(a) == 2, "len")
+  assert(a[1] == 2, "getitem")
+  xs = for x in a => x
+  assert(xs == [1, 2], "iter")
+  assert(a(5) == (x: 6, y: 7), "call")
+  assert(Str(a) == "(1,2)", "str")
+  ys = for x in ( n: 0 ) =>
+    if x >= 3 then break
+    x
+  assert(ys == [0, 1, 2], "lazy infinite + break")
+  print("dunder ok")
+
+# --- 期望输出 ---
+# dunder ok

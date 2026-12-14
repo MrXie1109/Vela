@@ -1,0 +1,240 @@
+# stdlib-url: url 解析/重建 + OOP Url 方法
+#
+# 这一组不联网、不读文件, 只回答"这串 URL 拆成什么、拼回去是什么"。
+# 覆盖: 完整 URL、缺 scheme、协议相对、IPv6 + 端口、opaque scheme、相对路径,
+# 重建往返, 具名 record 方法 (接收者重绑定), 以及非法输入给 Err。
+
+import std.url
+import std.string
+
+is_ok(r) =
+  match r
+    Ok(_) => true
+    Err(_) => false
+
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => panic(e)
+
+
+# ---------------- 基本拆解 ----------------
+
+case_parse() =
+  u = unwrap(url.parse("https://Example.COM:8443/a/b?x=1&y=2#frag"))
+  assert(u.scheme == "https", "scheme lowercased")
+  assert(u.host == "example.com", "host lowercased")
+  assert(u.port == 8443, "port")
+  assert(u.path == "/a/b", "path")
+  assert(u.query == "x=1&y=2", "query raw")
+  assert(u.fragment == "frag", "fragment raw")
+  assert(url.build(u) == "https://example.com:8443/a/b?x=1&y=2#frag", "rebuild")
+
+  # 没有端口: port 是 0
+  u2 = unwrap(url.parse("http://example.com"))
+  assert(u2.scheme == "http", "scheme 2")
+  assert(u2.host == "example.com", "host 2")
+  assert(u2.port == 0, "absent port is 0")
+  assert(u2.path == "", "empty path")
+  assert(u2.query == "", "empty query")
+  assert(u2.fragment == "", "empty fragment")
+
+  # 有 query 没有 path
+  u3 = unwrap(url.parse("http://example.com?x=1"))
+  assert(u3.path == "", "query only path")
+  assert(u3.query == "x=1", "query only query")
+  assert(url.build(u3) == "http://example.com?x=1", "query only rebuild")
+
+  # query 里的 = 与空值原样保留
+  u4 = unwrap(url.parse("http://example.com/p?a=&b=2&c"))
+  assert(u4.query == "a=&b=2&c", "query keeps raw separators")
+  assert(url.query_pairs(u4) == [("a", ""), ("b", "2"), ("c", "")], "query pairs")
+  print("  parse")
+
+
+# ---------------- IPv6 与端口 ----------------
+
+case_ipv6() =
+  u = unwrap(url.parse("http://[::1]:8080/x"))
+  assert(u.host == "::1", "ipv6 host has no brackets")
+  assert(u.port == 8080, "ipv6 port")
+  assert(u.path == "/x", "ipv6 path")
+  assert(url.build(u) == "http://[::1]:8080/x", "ipv6 rebuild re-brackets")
+
+  u2 = unwrap(url.parse("http://[2001:DB8::1]/"))
+  assert(u2.host == "2001:db8::1", "ipv6 lowercased")
+  assert(u2.port == 0, "ipv6 no port")
+  assert(url.build(u2) == "http://[2001:db8::1]/", "ipv6 no port rebuild")
+
+  # 缺 scheme 的 bracketed IPv6 也按主机解析
+  u3 = unwrap(url.parse("[::1]:9000/p"))
+  assert(u3.scheme == "", "bracketed ipv6 no scheme")
+  assert(u3.host == "::1", "bracketed ipv6 host")
+  assert(u3.port == 9000, "bracketed ipv6 port")
+  assert(url.build(u3) == "//[::1]:9000/p", "bracketed ipv6 rebuild")
+  print("  ipv6")
+
+
+# ---------------- 缺 scheme 与相对引用 ----------------
+
+case_schemeless() =
+  u = unwrap(url.parse("//example.com/path?q=1"))
+  assert(u.scheme == "", "protocol relative scheme")
+  assert(u.host == "example.com", "protocol relative host")
+  assert(u.path == "/path", "protocol relative path")
+  assert(url.build(u) == "//example.com/path?q=1", "protocol relative rebuild")
+
+  u2 = unwrap(url.parse("example.com/path"))
+  assert(u2.scheme == "", "bare host scheme")
+  assert(u2.host == "example.com", "bare host")
+  assert(u2.path == "/path", "bare host path")
+
+  u3 = unwrap(url.parse("localhost:8080/x"))
+  assert(u3.scheme == "", "host:port is not a scheme")
+  assert(u3.host == "localhost", "host:port host")
+  assert(u3.port == 8080, "host:port port")
+  assert(url.build(u3) == "//localhost:8080/x", "host:port rebuild")
+
+  u4 = unwrap(url.parse("example.com:8080/x"))
+  assert(u4.scheme == "", "dotted host:port is not a scheme")
+  assert(u4.host == "example.com", "dotted host:port host")
+  assert(u4.port == 8080, "dotted host:port port")
+
+  u5 = unwrap(url.parse("127.0.0.1:8080/x"))
+  assert(u5.scheme == "", "ipv4 no scheme")
+  assert(u5.host == "127.0.0.1", "ipv4 host")
+  assert(u5.port == 8080, "ipv4 port")
+
+  # 相对路径: 没有 host, 只有 path/query/fragment
+  u6 = unwrap(url.parse("/a/b?x=1#f"))
+  assert(u6.scheme == "" && u6.host == "" && u6.port == 0, "relative root")
+  assert(u6.path == "/a/b" && u6.query == "x=1" && u6.fragment == "f", "relative parts")
+  assert(url.build(u6) == "/a/b?x=1#f", "relative rebuild")
+
+  u7 = unwrap(url.parse("a/b/c"))
+  assert(u7.host == "" && u7.path == "a/b/c", "bare relative path")
+
+  u8 = unwrap(url.parse("?x=1"))
+  assert(u8.path == "" && u8.query == "x=1", "query only reference")
+
+  u9 = unwrap(url.parse("#frag"))
+  assert(u9.path == "" && u9.fragment == "frag", "fragment only reference")
+
+  # opaque scheme: 没有 // 的部分整段是 path
+  u10 = unwrap(url.parse("mailto:user@example.com"))
+  assert(u10.scheme == "mailto", "opaque scheme")
+  assert(u10.host == "", "opaque host empty")
+  assert(u10.path == "user@example.com", "opaque path")
+  assert(url.build(u10) == "mailto:user@example.com", "opaque rebuild")
+  print("  schemeless")
+
+
+# ---------------- 重建往返 ----------------
+
+roundtrip(s) =
+  match url.parse(s)
+    Ok(u) => url.build(u) == s
+    Err(_) => false
+
+case_roundtrip() =
+  assert(roundtrip("https://example.com"), "roundtrip bare")
+  assert(roundtrip("http://example.com/"), "roundtrip slash")
+  assert(roundtrip("http://example.com:8080/a/b?x=1&y=2#f"), "roundtrip full")
+  assert(roundtrip("https://[::1]:8443/a"), "roundtrip ipv6")
+  assert(roundtrip("http://[2001:db8::1]/"), "roundtrip ipv6 no port")
+  assert(roundtrip("http://example.com?x=1"), "roundtrip query only")
+  assert(roundtrip("//example.com/path"), "roundtrip protocol relative")
+  assert(roundtrip("/relative/path?x=1#f"), "roundtrip relative")
+  assert(roundtrip("?x=1"), "roundtrip query reference")
+  assert(roundtrip("mailto:user@example.com"), "roundtrip opaque")
+  assert(roundtrip("http://example.com/a/b/"), "roundtrip trailing slash")
+  print("  roundtrip")
+
+
+# ---------------- 方法 (接收者重绑定) ----------------
+
+case_methods() =
+  u = unwrap(url.parse("http://example.com/p?x=1&y=&x=2#f"))
+  assert(u.query_get("x") == Ok("1"), "query_get first value")
+  assert(u.query_get("y") == Ok(""), "query_get empty value")
+  assert(is_err(u.query_get("nope")), "query_get missing -> Err")
+  assert(url.query_param(u, "x") == Ok("1"), "module query_param")
+  assert(is_err(url.query_param(u, "nope")), "module query_param missing")
+
+  assert(u.to_str() == "http://example.com/p?x=1&y=&x=2#f", "to_str")
+  assert(url.build(u) == u.to_str(), "to_str equals build")
+
+  u.with_query("k=v&k=w")
+  assert(u.query == "k=v&k=w", "with_query rebinds receiver")
+  assert(url.query_param(u, "k") == Ok("v"), "query_param after with_query")
+  assert(url.query_pairs(u) == [("k", "v"), ("k", "w")], "query_pairs after with_query")
+
+  u.with_fragment("top")
+  assert(u.fragment == "top", "with_fragment rebinds receiver")
+  assert(url.build(u) == "http://example.com/p?k=v&k=w#top", "build after with_fragment")
+
+  u.with_path("/new")
+  assert(u.path == "/new", "with_path")
+  u.with_port(8080)
+  assert(u.port == 8080, "with_port")
+  u.with_scheme("HTTPS")
+  assert(u.scheme == "https", "with_scheme lowercases")
+  u.with_host("EXAMPLE.ORG")
+  assert(u.host == "example.org", "with_host lowercases")
+  assert(u.to_str() == "https://example.org:8080/new?k=v&k=w#top", "chained methods")
+
+  # 模块函数入口拿到整个 (新对象, 返回值) 二元组
+  pair = url.with_query(u, "z=9")
+  assert(pair[0].query == "z=9", "module with_query new object")
+  assert(pair[1] == Nil, "module with_query Nil")
+  assert(url.build(u) == "https://example.org:8080/new?k=v&k=w#top", "old u unchanged")
+  print("  methods")
+
+
+# ---------------- 非法输入 ----------------
+
+case_errors() =
+  assert(is_err(url.parse("")), "empty input")
+  assert(is_err(url.parse("http://exa mple.com/")), "space rejected")
+  assert(is_err(url.parse("http://example.com/\t")), "tab rejected")
+  assert(is_err(url.parse("http://example.com/\n")), "newline rejected")
+  assert(is_err(url.parse("http://user:pw@example.com/")), "userinfo rejected")
+  assert(is_err(url.parse("http:///x")), "missing host")
+  assert(is_err(url.parse("http://example.com:abc/")), "non-numeric port")
+  assert(is_err(url.parse("http://example.com:70000/")), "port out of range")
+  assert(is_err(url.parse("http://example.com:0/")), "port zero rejected")
+  assert(is_err(url.parse("http://example.com:/x")), "empty port")
+  assert(is_err(url.parse("http://[::1/")), "unterminated ipv6")
+  assert(is_err(url.parse("http://[::zz]/")), "invalid ipv6 chars")
+  assert(is_err(url.parse("http://[::1]x/")), "junk after closing bracket")
+  assert(is_err(url.parse("http://::1/x")), "unbracketed ipv6")
+  assert(is_err(url.parse("http://exa[mple.com/")), "invalid host char")
+
+  match url.parse("http://example.com:99999/")
+    Ok(_) => panic("expected Err for bad port")
+    Err(e) => assert(string.contains(e, "port"), "port error message")
+  print("  errors")
+
+
+main() =
+  *case_parse()
+  *case_ipv6()
+  *case_schemeless()
+  *case_roundtrip()
+  *case_methods()
+  *case_errors()
+  print("stdlib-url ok")
+
+# --- 期望输出 ---
+#   parse
+#   ipv6
+#   schemeless
+#   roundtrip
+#   methods
+#   errors
+# stdlib-url ok

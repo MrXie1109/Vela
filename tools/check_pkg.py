@@ -122,6 +122,28 @@ def main():
         p = run(["init", "notanimportpath"], proj)
         check("init 拒绝不合规的导入路径", p.returncode != 0, p.stderr)
 
+        # ---------- 虚拟环境 ----------
+        envdir = os.path.join(proj, ".vela-env")
+        p = run(["env"], proj)
+        check("vela env 建出虚拟环境",
+              p.returncode == 0 and os.path.exists(os.path.join(envdir, "vela-env.json")),
+              p.stdout + p.stderr)
+
+        check("环境里有 activate / deactivate 三平台脚本",
+              all(os.path.exists(os.path.join(envdir, n))
+                  for n in ("activate.sh", "activate.bat", "activate.ps1",
+                            "deactivate.sh", "deactivate.bat", "deactivate.ps1")),
+              os.listdir(envdir))
+
+        p = run(["env", "--show"], proj)
+        check("环境里 VELA_HOME / 缓存 / 构建目录都指向环境",
+              p.returncode == 0 and ".vela-env" in p.stdout and
+              ("cache" in p.stdout and "build" in p.stdout), p.stdout + p.stderr)
+
+        p = run(["env"], proj)
+        check("vela env 不覆盖已有环境",
+              p.returncode != 0 and "already exists" in p.stderr, p.stderr)
+
         # ---------- 本地包 ----------
         util = os.path.join(tmp, "util")
         make_package(util, "github.com/acme/util", "1.0.0",

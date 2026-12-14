@@ -1,0 +1,15 @@
+type Vec = ( x: Int, y: Int )
+type VecIter = ( xs: List(Int), i: Int )
+__add__(this: Vec, o: Vec) -> (Vec, Vec) = (this, ( x: this.x + o.x, y: this.y + o.y ))
+__str__(this: Vec) -> (Vec, Str) = (this, "(" + Str(this.x) + "," + Str(this.y) + ")")
+__iter__(this: Vec) -> (Vec, VecIter) = (this, ( xs: [this.x, this.y], i: 0 ))
+__next__(this: VecIter) -> (VecIter, Any) =
+  if this.i >= length(this.xs) then
+    (this, Err("done"))
+  else
+    ((this with i: this.i + 1), Ok(this.xs[this.i]))
+a = ( x: 1, y: 2 )
+Str(a + ( x: 10, y: 20 ))
+Str(a)
+xs = for x in a => x
+xs

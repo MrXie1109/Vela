@@ -1,0 +1,9 @@
+greet(name, greeting = "hi", *tags, ...extra) = greeting + " " + name
+greet("Ada")
+greet("Ada", "hello")
+greet("Ada", "hello", ...["Dr.", "Prof."])
+greet("Ada", greeting = "yo")
+args = ["hi", "Ada"]
+greet(...args)
+person = {"name": "Ada", "greeting": "hey"}
+greet(...person)

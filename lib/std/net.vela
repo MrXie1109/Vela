@@ -16,9 +16,9 @@
 # U+FFFD —— 解不出来的东西不该悄悄变成另一个合法字符串。
 
 import std.string (split, chars, join)
-import std.map
+import std.core
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export get, post, head, request, download, url_encode, url_decode, query_parse,
 export query_build
@@ -150,11 +150,18 @@ strip_q(s) =
 
 add_pair(m, p) =
   eq = find_char(p, "=", 0)
-  if eq < 0 then map.set(m, url_decode(p), "")
-  else map.set(m, url_decode(sub(p, 0, eq)), url_decode(sub(p, eq + 1, length(p))))
+  if eq < 0 then
+    m[url_decode(p)] = ""
+    m
+  else
+    m[url_decode(sub(p, 0, eq))] = url_decode(sub(p, eq + 1, length(p)))
+    m
 
 query_parse(s: Str) -> Map(Str, Str) =
-  for p in split(strip_q(s), "&"), acc = {} =>
+  parts = match split(strip_q(s), "&")
+    Ok(ps) => ps
+    Err(e) => panic(e)
+  for p in parts, acc = {} =>
     if p == "" then acc else add_pair(acc, p)
 
 query_build(m: Map(Str, Str)) -> Str =

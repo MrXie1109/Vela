@@ -1,0 +1,202 @@
+# stdlib-result: std.core 直接实现 Result / List / Map, 是 Result(T) 的唯一提供者
+#
+# 这组钉五件事:
+#   - Result 的组合子: 成功侧变换、失败侧变换、串接、collect 的短路
+#   - 重载共存: map 的 Result/List 两版、flatten 的 Result/List 两版、
+#     filter 的 List/Map 两版, 靠首参标注分派
+#   - core 一个命名空间里同时有 Result 组合子、list 函数、map 函数
+#   - 类型与构造器: import std.core (Result, Ok, Err) 拿到的就是同一个 Result
+#   - 迁移后的模块: std.string / std.json 不再自己声明 Result, 返回的 Ok/Err
+#     能被 core.* 组合子直接消费 (类型是同一个)
+
+import std.core
+import std.core (Result, Ok, Err)
+import std.core (map, filter, flatten)
+import std.string
+import std.json
+
+half(x: Int) -> Result(Int) =
+  if x % 2 == 0 then Ok(x / 2) else Err("odd")
+
+even(x: Int) -> Bool = x % 2 == 0
+
+# ================ 谓词与取值 ================
+
+case_predicates() =
+  assert(core.is_ok(Ok(1)), "is_ok Ok")
+  assert(!core.is_ok(Err("e")), "is_ok Err")
+  assert(core.is_err(Err("e")), "is_err Err")
+  assert(!core.is_err(Ok(1)), "is_err Ok")
+
+  assert(core.unwrap(Ok(1)) == 1, "unwrap Ok")
+  assert(core.unwrap(Ok("s")) == "s", "unwrap Str")
+  assert(core.unwrap_err(Err("bad")) == "bad", "unwrap_err Err")
+
+  assert(core.unwrap_or(Ok(1), 9) == 1, "unwrap_or Ok")
+  assert(core.unwrap_or(Err("e"), 9) == 9, "unwrap_or Err")
+  assert(core.unwrap_or(Err("e"), "d") == "d", "unwrap_or Err Str")
+
+  assert(core.unwrap_or_else(Ok(1), fn(e) = length(e)) == 1, "unwrap_or_else Ok")
+  assert(core.unwrap_or_else(Err("abc"), fn(e) = length(e)) == 3, "unwrap_or_else Err")
+
+  print("  predicates")
+
+# ================ 变换与串接 ================
+
+case_combinators() =
+  assert(core.map(Ok(2), fn(x) = x * 3) == Ok(6), "map Ok")
+  assert(core.map(Err("e"), fn(x) = x * 3) == Err("e"), "map keeps Err")
+  assert(core.map(Ok("ab"), fn(s) = length(s)) == Ok(2), "map changes type")
+
+  assert(core.map_err(Err("e"), fn(e) = "X:" + e) == Err("X:e"), "map_err Err")
+  assert(core.map_err(Ok(2), fn(e) = "X:" + e) == Ok(2), "map_err keeps Ok")
+
+  assert(core.and_then(Ok(4), half) == Ok(2), "and_then Ok -> Ok")
+  assert(core.and_then(Ok(3), half) == Err("odd"), "and_then Ok -> Err")
+  assert(core.and_then(Err("stop"), half) == Err("stop"), "and_then keeps Err")
+
+  assert(core.or_else(Err("e"), fn(e) = Err("X:" + e)) == Err("X:e"), "or_else Err -> Err")
+  assert(core.or_else(Err("e"), fn(e) = Ok(length(e))) == Ok(1), "or_else Err -> Ok")
+  assert(core.or_else(Ok(5), fn(e) = Ok(length(e))) == Ok(5), "or_else keeps Ok")
+
+  assert(core.flatten(Ok(Ok(7))) == Ok(7), "flatten Ok Ok")
+  assert(core.flatten(Ok(Err("in"))) == Err("in"), "flatten Ok Err")
+  assert(core.flatten(Err("out")) == Err("out"), "flatten Err")
+
+  # 串起来: Ok 一路变换, 第一处失败后后面的函数都不跑
+  chain = core.and_then(core.map(Ok(6), fn(x) = x + 2), half)
+  assert(chain == Ok(4), "pipeline success")
+  failed = core.and_then(core.map(Err("e"), fn(x) = x + 2), half)
+  assert(failed == Err("e"), "pipeline short-circuits")
+
+  print("  combinators")
+
+# ================ collect ================
+
+case_collect() =
+  assert(core.collect([]) == Ok([]), "collect empty")
+  assert(core.collect([Ok(1), Ok(2), Ok(3)]) == Ok([1, 2, 3]), "collect all Ok")
+  assert(core.collect([Ok("a"), Ok("b")]) == Ok(["a", "b"]), "collect Str")
+  assert(core.collect([Ok(1), Err("stop"), Ok(3)]) == Err("stop"), "collect Err")
+  assert(core.collect([Err("first"), Err("second")]) == Err("first"), "first Err wins")
+
+  # Err 的位置不影响结果, 消息原样带出来
+  assert(core.collect([Ok(1), Ok(2), Err("late")]) == Err("late"), "late Err")
+  collected = core.collect([Ok(4), Ok(6)])
+  assert(core.map(collected, fn(xs) = length(xs)) == Ok(2), "collect inside map")
+
+  print("  collect")
+
+# ================ 重载共存 ================
+
+case_overload() =
+  # core.map: Result 版本与 List 版本, 同一个模块前缀分派
+  assert(core.map(Ok(2), fn(x) = x * 3) == Ok(6), "core.map Result Ok")
+  assert(core.map(Err("e"), fn(x) = x * 3) == Err("e"), "core.map Result Err")
+  assert(core.map([1, 2, 3], fn(x) = x * 3) == [3, 6, 9], "core.map List")
+  assert(core.map([], fn(x) = x) == [], "core.map List empty")
+
+  # core.flatten: Result 版本与 List 版本
+  assert(core.flatten(Ok(Ok(1))) == Ok(1), "core.flatten Result")
+  assert(core.flatten(Err("out")) == Err("out"), "core.flatten Result Err")
+  assert(core.flatten([[1], [2]]) == [1, 2], "core.flatten List")
+  assert(core.flatten([]) == [], "core.flatten List empty")
+
+  # core.filter: List 版本与 Map 版本
+  assert(core.filter([1, 2, 3, 4], even) == [2, 4], "core.filter List")
+  assert(core.filter([1, 3], even) == [], "core.filter List none")
+  assert(core.filter({"a": 1, "b": 2}, fn(k, v) = v > 1) == {"b": 2}, "core.filter Map")
+  assert(core.filter({"a": 1}, fn(k, v) = false) == {}, "core.filter Map none")
+
+  # 点名导入同样带重载集
+  assert(map(Ok(2), fn(x) = x + 1) == Ok(3), "named map Result")
+  assert(map([1, 2], fn(x) = x + 1) == [2, 3], "named map List")
+  assert(flatten(Ok(Ok(3))) == Ok(3), "named flatten Result")
+  assert(flatten([[3], [4]]) == [3, 4], "named flatten List")
+  assert(filter([1, 2, 3], even) == [2], "named filter List")
+  assert(filter({"a": 1, "b": 2}, fn(k, v) = v == 2) == {"b": 2}, "named filter Map")
+
+  # 重载版本拼在一起: Result.map 的结果能继续喂给 and_then
+  both = core.and_then(core.map(Ok(6), fn(x) = x + 2), half)
+  assert(both == Ok(4), "overload map then and_then")
+
+  print("  overload")
+
+# ================ core 一个命名空间 ================
+
+case_core() =
+  # list 函数直接挂在 core 上
+  assert(core.sum([1, 2, 3]) == 6, "core.sum")
+  assert(core.reverse([1, 2, 3]) == [3, 2, 1], "core.reverse")
+  assert(core.sort([3, 1, 2]) == [1, 2, 3], "core.sort")
+  assert(core.find([1, 2, 3], fn(x) = x > 1) == 1, "core.find")
+  assert(core.frequencies([1, 1, 2]) == {1: 2, 2: 1}, "core.frequencies")
+
+  # map 函数直接挂在 core 上, 不再有 core.map 子命名空间
+  m = core.set({"a": 1}, "b", 2)
+  assert(core.get(m, "b", 0) == 2, "core.get")
+  assert(core.has(m, "a"), "core.has")
+  assert(core.len(m) == 2, "core.len")
+  assert(core.keys(m) == ["a", "b"], "core.keys")
+  assert(core.merge({"a": 1}, {"b": 2}) == {"a": 1, "b": 2}, "core.merge")
+
+  # Result 组合子也直接挂在 core 上
+  assert(core.is_ok(Ok(1)), "core.is_ok")
+  assert(core.unwrap(core.map(Ok(2), fn(x) = x + 1)) == 3, "core.unwrap core.map")
+  assert(core.collect([Ok(1), Ok(2)]) == Ok([1, 2]), "core.collect")
+
+  # 类型与构造器来自 core
+  assert(half(8) == Ok(4), "core Result in signature")
+  assert(half(3) == Err("odd"), "core Ok/Err constructors")
+
+  # list / map 的 Result 返回值也是同一个 Result, 可以直接喂给 core.*
+  assert(core.unwrap(core.chunks([1, 2, 3], 2)) == [[1, 2], [3]], "core.chunks")
+  assert(core.is_err(core.chunks([1], 0)), "core.chunks bad n")
+  updated = core.update({"a": 1}, "a", fn(v) = v + 1)
+  assert(core.is_ok(updated), "core.update Ok")
+  assert(core.get(core.unwrap(updated), "a", 0) == 2, "core.update value")
+  assert(core.is_err(core.update({"a": 1}, "z", fn(v) = v)), "core.update Err")
+  assert(core.unwrap(core.min_by([3, 1, 2], fn(x) = x)) == 1, "core.min_by Ok")
+  assert(core.is_err(core.min_by([], fn(x) = x)), "core.min_by Err")
+
+  print("  core")
+
+# ================ 迁移后的模块 ================
+
+case_modules() =
+  # std.string: split / parse_int / char_at 都返回统一 Result
+  assert(core.unwrap(string.split("a,b,c", ",")) == ["a", "b", "c"], "string.split Ok")
+  assert(core.is_err(string.split("a", "")), "string.split Err")
+  assert(core.map(string.parse_int("41"), fn(n) = n + 1) == Ok(42), "string.parse_int Ok")
+  assert(core.is_err(string.parse_int("x")), "string.parse_int Err")
+  assert(core.and_then(string.char_at("abc", 1), fn(c) = Ok(c + "!")) == Ok("b!"), "char_at")
+
+  # std.json: parse 返回统一 Result, 与 core 组合子自由组合
+  parsed = json.parse("{\"a\": [1, 2]}")
+  assert(core.is_ok(parsed), "json.parse Ok")
+  assert(core.unwrap(core.map(parsed, fn(v) = json.get_path(v, "a", []))) == [1, 2],
+    "json.parse + core.map")
+  assert(core.is_err(json.parse("{")), "json.parse Err")
+  bad_json = core.map_err(json.parse("["), fn(e) = "json: " + e)
+  assert(core.is_err(bad_json), "json.parse map_err")
+  assert(string.starts_with(core.unwrap_err(bad_json), "json: "), "map_err rewrites message")
+
+  print("  modules")
+
+main() =
+  *case_predicates()
+  *case_combinators()
+  *case_collect()
+  *case_overload()
+  *case_core()
+  *case_modules()
+  print("stdlib-result ok")
+
+# --- 期望输出 ---
+#   predicates
+#   combinators
+#   collect
+#   overload
+#   core
+#   modules
+# stdlib-result ok

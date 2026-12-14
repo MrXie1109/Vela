@@ -6,8 +6,8 @@
 import std.fs
 import std.os
 import std.string
-import std.map
-import std.list (sort_by, take)
+import std.core
+import std.core (sort_by, take)
 
 main() =
   args = os.args()
@@ -21,9 +21,10 @@ main() =
   words = string.split_whitespace(string.lower(text))
 
   counts = for w in words, acc = {} =>
-    map.set(acc, w, map.get(acc, w, 0) + 1)
+    acc[w] = if core.has(acc, w) then acc[w] + 1 else 1
+    acc
 
-  ranked = sort_by(map.keys(counts), fn(w) = 0 - map.get(counts, w, 0))
+  ranked = sort_by(core.keys(counts), fn(w) = 0 - counts[w])
 
   for w in take(ranked, 10) =>
-    print(string.pad_end(w, 20, " ") + Str(map.get(counts, w, 0)))
+    print(core.unwrap(string.pad_end(w, 20, " ")) + Str(counts[w]))

@@ -127,13 +127,13 @@ vela> print(Str(math.pow(2, 10)))
 1024
 ```
 
-### isqrt(n: Int) -> Int
+### isqrt(n: Int) -> Ok(Int) | Err(Str)
 Integer square root, rounded down.
 
 ```console
 vela> import std.math
 vela> print(Str(math.isqrt(10)))
-3
+Ok(3)
 ```
 
 ### exp(x: Float) -> Float
@@ -262,13 +262,13 @@ vela> print(Str(math.lcm(4, 6)))
 12
 ```
 
-### factorial(n: Int) -> Int
+### factorial(n: Int) -> Ok(Int) | Err(Str)
 Factorial. Big values widen to the big-integer form.
 
 ```console
 vela> import std.math
 vela> print(Str(math.factorial(5)))
-120
+Ok(120)
 ```
 
 ### is_nan(x: Float) -> Bool

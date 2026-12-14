@@ -13,7 +13,7 @@ import std.fs
 import std.string
 import std.time
 import std.json
-import std.list (contains, sort)
+import std.core (contains, sort)
 
 
 # * 只等不解包(9.3.3), 所以 Ok 里的值要靠 match 取出来。
@@ -30,7 +30,7 @@ unwrap(r) =
 case_io() =
   _ = *fs.write_file("goal/programs/tmp.txt", "alpha\nbeta\ngamma\n")
   text = unwrap(*fs.read_file("goal/programs/tmp.txt"))
-  lines = text |> string.split("\n")
+  lines = unwrap(string.split(text, "\n"))
   words = for l in lines if length(l) > 0 => l
   assert(length(lines) == 4, "trailing newline")
   assert(length(words) == 3, "three words")
@@ -102,40 +102,40 @@ case_fs_dir() =
 show(xs) = json.stringify(xs)
 
 case_split() =
-  assert(string.split("a,b,c", ",") == ["a", "b", "c"], "plain")
-  assert(show(string.split("a,b,c", ",")) == "[\"a\",\"b\",\"c\"]", "plain json")
+  assert(unwrap(string.split("a,b,c", ",")) == ["a", "b", "c"], "plain")
+  assert(show(unwrap(string.split("a,b,c", ","))) == "[\"a\",\"b\",\"c\"]", "plain json")
 
   # 空串切出来是一个空项, 不是空表
-  assert(string.split("", ",") == [""], "empty input")
-  assert(length(string.split("", ",")) == 1, "empty input length")
+  assert(unwrap(string.split("", ",")) == [""], "empty input")
+  assert(length(unwrap(string.split("", ","))) == 1, "empty input length")
 
   # 分隔符在首尾: 各留一个空串项
-  assert(show(string.split(",a", ",")) == "[\"\",\"a\"]", "leading sep")
-  assert(show(string.split("a,", ",")) == "[\"a\",\"\"]", "trailing sep")
-  assert(show(string.split(",", ",")) == "[\"\",\"\"]", "only sep")
-  assert(show(string.split(",,", ",")) == "[\"\",\"\",\"\"]", "two seps")
+  assert(show(unwrap(string.split(",a", ","))) == "[\"\",\"a\"]", "leading sep")
+  assert(show(unwrap(string.split("a,", ","))) == "[\"a\",\"\"]", "trailing sep")
+  assert(show(unwrap(string.split(",", ","))) == "[\"\",\"\"]", "only sep")
+  assert(show(unwrap(string.split(",,", ","))) == "[\"\",\"\",\"\"]", "two seps")
 
   # 连续分隔符: 中间的空项要留着
-  assert(show(string.split("a,,b", ",")) == "[\"a\",\"\",\"b\"]", "consecutive")
-  assert(show(string.split("a,,,b", ",")) == "[\"a\",\"\",\"\",\"b\"]", "triple")
+  assert(show(unwrap(string.split("a,,b", ","))) == "[\"a\",\"\",\"b\"]", "consecutive")
+  assert(show(unwrap(string.split("a,,,b", ","))) == "[\"a\",\"\",\"\",\"b\"]", "triple")
 
   # 多字符分隔符, 以及整串就是分隔符
-  assert(show(string.split("a--b", "--")) == "[\"a\",\"b\"]", "multi char")
-  assert(show(string.split("a--b--c", "--")) == "[\"a\",\"b\",\"c\"]", "multi char twice")
-  assert(show(string.split("abc", "abc")) == "[\"\",\"\"]", "whole is sep")
-  assert(show(string.split("abcdef", "cd")) == "[\"ab\",\"ef\"]", "sep in middle")
+  assert(show(unwrap(string.split("a--b", "--"))) == "[\"a\",\"b\"]", "multi char")
+  assert(show(unwrap(string.split("a--b--c", "--"))) == "[\"a\",\"b\",\"c\"]", "multi char twice")
+  assert(show(unwrap(string.split("abc", "abc"))) == "[\"\",\"\"]", "whole is sep")
+  assert(show(unwrap(string.split("abcdef", "cd"))) == "[\"ab\",\"ef\"]", "sep in middle")
 
   # 重叠但不重起: 从左往右吃
-  assert(show(string.split("aaa", "aa")) == "[\"\",\"a\"]", "non overlapping")
-  assert(show(string.split("aaaa", "aa")) == "[\"\",\"\",\"\"]", "aaaa")
+  assert(show(unwrap(string.split("aaa", "aa"))) == "[\"\",\"a\"]", "non overlapping")
+  assert(show(unwrap(string.split("aaaa", "aa"))) == "[\"\",\"\",\"\"]", "aaaa")
 
   # 非 ASCII: 下标是码点, 切点只能落在码点边界
-  assert(show(string.split("中,文", ",")) == "[\"中\",\"文\"]", "utf-8")
-  assert(show(string.split("中文", "文")) == "[\"中\",\"\"]", "utf-8 tail")
+  assert(show(unwrap(string.split("中,文", ","))) == "[\"中\",\"文\"]", "utf-8")
+  assert(show(unwrap(string.split("中文", "文"))) == "[\"中\",\"\"]", "utf-8 tail")
 
   # 分隔符比剩下的还长: 不许读越界
-  assert(show(string.split("ab", "abc")) == "[\"ab\"]", "sep longer than input")
-  assert(show(string.split("a", "ab")) == "[\"a\"]", "sep longer than input 2")
+  assert(show(unwrap(string.split("ab", "abc"))) == "[\"ab\"]", "sep longer than input")
+  assert(show(unwrap(string.split("a", "ab"))) == "[\"a\"]", "sep longer than input 2")
 
   print("  io-36")
 

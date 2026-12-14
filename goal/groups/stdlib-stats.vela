@@ -1,0 +1,169 @@
+# stdlib-stats: mean / median / mode / modes / variance / stddev / percentile
+#
+# 输入既测 List(Float) 也测 List(Int) (Int 是 Float 的子类型, 一份签名都收)。
+# 口径在 lib/std/stats.vela 顶部写着, 这里钉住关键数字:
+#   - [2,4,4,4,5,5,7,9]: mean=5, median=4.5, mode=4, 总体方差=4, 总体标准差=2
+#   - [1,2,3,4]: mean=2.5, median=2.5, 方差=1.25
+#   - percentile 用 R-7 线性插值: [1,2,3,4] 的 p25=1.75, p50=2.5, p75=3.25
+#   - 空列表给 Err (sum 例外, 给 0.0), 非法 percentile 给 Err
+#   - Dataset 方法: 接收者重绑定, 返回 (新对象, 返回值) 的第二项
+
+import std.stats
+
+is_ok(r) =
+  match r
+    Ok(_) => true
+    Err(_) => false
+
+is_err(r) =
+  match r
+    Ok(_) => false
+    Err(_) => true
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => panic(e)
+
+
+# ---------------- 均值与中位数 ----------------
+
+case_center() =
+  xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  assert(stats.mean(xs) == Ok(5.0), "mean float list")
+  assert(stats.mean([1, 2, 3, 4]) == Ok(2.5), "mean int list")
+  assert(stats.mean([5.0]) == Ok(5.0), "mean single")
+  assert(is_err(stats.mean([])), "mean empty -> Err")
+
+  assert(stats.median(xs) == Ok(4.5), "median even")
+  assert(stats.median([1, 2, 3]) == Ok(2.0), "median odd int list")
+  assert(stats.median([1.0, 2.0, 3.0, 4.0]) == Ok(2.5), "median even 4")
+  assert(stats.median([7.0]) == Ok(7.0), "median single")
+  assert(is_err(stats.median([])), "median empty -> Err")
+  print("  center")
+
+
+# ---------------- 众数 ----------------
+
+case_mode() =
+  assert(stats.mode([1, 2, 2, 3]) == Ok(2.0), "mode int list")
+  assert(stats.mode([1.0, 2.0, 2.0, 3.0]) == Ok(2.0), "mode float list")
+  main_xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  assert(stats.mode(main_xs) == Ok(4.0), "mode main vector")
+  # 并列时取最小值
+  assert(stats.mode([3.0, 1.0, 3.0, 1.0, 2.0]) == Ok(1.0), "mode tie -> smallest")
+  assert(stats.modes([1, 2, 2, 3, 3]) == Ok([2.0, 3.0]), "modes sorted")
+  assert(stats.modes(main_xs) == Ok([4.0]), "modes single")
+  # 每个值都只出现一次: 全是众数
+  assert(stats.modes([3.0, 1.0, 2.0]) == Ok([1.0, 2.0, 3.0]), "modes all once")
+  assert(is_err(stats.mode([])), "mode empty -> Err")
+  assert(is_err(stats.modes([])), "modes empty -> Err")
+  print("  mode")
+
+
+# ---------------- 离散程度与范围 ----------------
+
+case_spread() =
+  xs = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
+  assert(stats.variance(xs) == Ok(4.0), "population variance")
+  assert(stats.stddev(xs) == Ok(2.0), "population stddev")
+  assert(stats.variance([1, 2, 3, 4]) == Ok(1.25), "variance int list")
+  assert(stats.variance([5.0]) == Ok(0.0), "variance single is 0")
+  assert(stats.stddev([5.0]) == Ok(0.0), "stddev single is 0")
+  assert(is_err(stats.variance([])), "variance empty -> Err")
+  assert(is_err(stats.stddev([])), "stddev empty -> Err")
+
+  assert(stats.sum(xs) == 40.0, "sum float list")
+  assert(stats.sum([1, 2, 3, 4]) == 10.0, "sum int list")
+  assert(stats.sum([]) == 0.0, "sum empty is 0.0")
+  assert(stats.sum([5]) == 5.0, "sum single")
+
+  assert(stats.min(xs) == Ok(2.0), "min")
+  assert(stats.max(xs) == Ok(9.0), "max")
+  assert(stats.range(xs) == Ok(7.0), "range")
+  assert(stats.min([3]) == Ok(3.0), "min single")
+  assert(stats.max([3]) == Ok(3.0), "max single")
+  assert(stats.range([3]) == Ok(0.0), "range single is 0")
+  assert(is_err(stats.min([])), "min empty -> Err")
+  assert(is_err(stats.max([])), "max empty -> Err")
+  assert(is_err(stats.range([])), "range empty -> Err")
+  print("  spread")
+
+
+# ---------------- 百分位 ----------------
+
+case_percentile() =
+  xs = [1.0, 2.0, 3.0, 4.0]
+  assert(stats.percentile(xs, 0) == Ok(1.0), "p0")
+  assert(stats.percentile(xs, 25) == Ok(1.75), "p25 interpolated")
+  assert(stats.percentile(xs, 50) == Ok(2.5), "p50")
+  assert(stats.percentile(xs, 75) == Ok(3.25), "p75 interpolated")
+  assert(stats.percentile(xs, 100) == Ok(4.0), "p100")
+
+  assert(stats.percentile([1, 2, 3], 50) == Ok(2.0), "p50 int list odd")
+  five = [15.0, 20.0, 35.0, 40.0, 50.0]
+  assert(stats.percentile(five, 40) == Ok(29.0), "p40 R-7")
+  assert(stats.percentile([7.0], 90) == Ok(7.0), "single element any p")
+  unsorted = [4.0, 1.0, 3.0, 2.0]
+  assert(stats.percentile(unsorted, 50) == Ok(2.5), "percentile sorts input")
+
+  assert(is_err(stats.percentile([], 50)), "percentile empty -> Err")
+  assert(is_err(stats.percentile(xs, -0.1)), "percentile below 0 -> Err")
+  assert(is_err(stats.percentile(xs, 100.1)), "percentile above 100 -> Err")
+  nan = 0.0 / 0.0
+  assert(is_err(stats.percentile(xs, nan)), "percentile NaN -> Err")
+  print("  percentile")
+
+
+# ---------------- Dataset 方法 ----------------
+
+case_dataset() =
+  ds = stats.dataset([1, 2, 3, 4])
+  assert(ds.mean() == Ok(2.5), "ds.mean")
+  assert(ds.median() == Ok(2.5), "ds.median")
+  assert(ds.percentile(50) == Ok(2.5), "ds.percentile")
+  assert(ds.variance() == Ok(1.25), "ds.variance")
+  assert(ds.mode() == Ok(1.0), "ds.mode tie -> smallest")
+  assert(ds.modes() == Ok([1.0, 2.0, 3.0, 4.0]), "ds.modes")
+  assert(ds.min() == Ok(1.0), "ds.min")
+  assert(ds.max() == Ok(4.0), "ds.max")
+  assert(ds.range() == Ok(3.0), "ds.range")
+
+  # sum 返回 Float, 接收者变量重绑
+  ds.sum()
+  assert(ds.sum() == 10.0, "ds.sum")
+  assert(ds.xs == [1.0, 2.0, 3.0, 4.0], "receiver keeps its data")
+
+  sm = unwrap(ds.summary())
+  assert(sm.count == 4, "summary count")
+  assert(sm.sum == 10.0, "summary sum")
+  assert(sm.mean == 2.5, "summary mean")
+  assert(sm.min == 1.0, "summary min")
+  assert(sm.max == 4.0, "summary max")
+
+  sm2 = unwrap(stats.summary([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]))
+  assert(sm2.count == 8 && sm2.sum == 40.0 && sm2.mean == 5.0, "module summary")
+  assert(sm2.min == 2.0 && sm2.max == 9.0, "module summary min/max")
+
+  empty = stats.dataset([])
+  assert(is_err(empty.mean()), "empty dataset mean -> Err")
+  assert(is_err(empty.summary()), "empty dataset summary -> Err")
+  assert(is_err(stats.summary([])), "module summary empty -> Err")
+  print("  dataset")
+
+
+main() =
+  *case_center()
+  *case_mode()
+  *case_spread()
+  *case_percentile()
+  *case_dataset()
+  print("stdlib-stats ok")
+
+# --- 期望输出 ---
+#   center
+#   mode
+#   spread
+#   percentile
+#   dataset
+# stdlib-stats ok

@@ -1,0 +1,2 @@
+apply(f: Fn(Int) -> Int) -> Int = f(1)
+main() = print(Str(apply(fn() = 1)))

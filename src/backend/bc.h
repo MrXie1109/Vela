@@ -78,7 +78,7 @@
 //   - 词法/语法规则
 //   - 检查器的任何判定或诊断
 //   - 运行时的可观察行为
-constexpr unsigned kCompilerVersion = 9;
+constexpr unsigned kCompilerVersion = 18;
 
 // ---------------- 指令 ----------------
 
@@ -138,6 +138,13 @@ enum class Op : uint8_t {
   Yield,          // [] -> []               提前结束本时间片, 下一轮从下一条继续
   Break,          // [] -> []              跳出最近的 for
   Continue,       // [] -> []              跳到最近的 for 的下一轮
+  CallKw,         // 带关键字/展开实参的调用
+  TailCallKw,
+  CallConstKw,
+  TailCallConstKw,
+  MethodCall,     // [recv, args...] -> [v]  a=argc b=成员名 c=接收者变量名(-1)
+  MkSet0,         // [] -> [Set]
+  MkSet           // [v1..vn] -> [Set]       a=n
 };
 
 /// 单条指令。int32 操作数都在池里, int64 留给内联整数常量。
@@ -158,6 +165,9 @@ struct BcFn {
   // 和导入的模块共用同一张函数表, 光看下标分不出谁是谁。
   std::string              file;
   std::vector<std::string> params;  // 形参名, 顺序即入栈顺序
+  std::vector<int>         param_defaults;  // 默认值子代码下标 (-1 = 无)
+  std::string              vararg;          // *args 名字
+  std::string              kwarg;           // **kw 名字
   // 形参的类型标注, 与 params 等长, 空串 = 没标注。重载解析用它挑实现。
   std::vector<std::string> param_types;   // 与 params 等长, 空串 = 没标注
   std::string              ret_type;      // 返回类型的标注, 空串 = 没标注
@@ -212,6 +222,13 @@ struct BcModule {
     std::vector<std::string> variants;  // [Leaf, Node]
   };
   std::vector<TypeInfo> types;
+
+  // 具名 Record 类型: 运行时按类型名打 tag、登记 this 方法、转换匿名 record。
+  struct RecordInfo {
+    std::string              name;      // Point
+    std::vector<std::string> fields;    // 字段名
+  };
+  std::vector<RecordInfo> records;
 
   struct TopDef {
     std::string name;
@@ -307,3 +324,44 @@ BcStats bc_stats();
 
 /// 清掉代码库和模块缓存。批量跑多个文件时用, 单次运行不需要。
 void bc_reset();
+
+// ---------------- 只编译不执行 (vela check) ----------------
+
+/// 一条结构化诊断。位置从诊断文字里的 "<file>:<line>:" 拆出来; 没有位置时
+/// file 为空、line 为 0 (第 0 行, 不是第 1 行)。只有行号, 没有列 —— 检查器
+/// 和词法/语法分析器目前都不带列。
+/// kind: "syntax" / "type" / "load" (导入找不到、越界、循环) / "io" (读不了文件)。
+struct BcDiag {
+  std::string file;
+  int         line = 0;
+  std::string kind;
+  std::string message;
+};
+
+/// 检查 path 及其 import 闭包: path 本身走 lex -> parse -> 类型检查 -> 编译,
+/// 导入的模块走 lex -> parse -> 编译 (对应运行时加载器的实际检查程度), 导入
+/// 找不到、越界、成环都算诊断。不执行、不跑 main、不读写编译缓存。
+/// 诊断逐条追加到 diags, 空表示通过。
+/// 返回检查的文件数 (主文件算 1, 每个新碰到的导入模块各算 1)。
+int bc_check_file(const std::string& path, std::vector<BcDiag>& diags);
+
+/// "<file>:<line>: <msg>" -> BcDiag。拆不出位置时整体当消息 (file 空, line 0)。
+/// "type error: " 前缀会提成 kind=type 并从消息里去掉。
+BcDiag bc_split_diag(const std::string& what, const std::string& kind);
+
+// ---------------- 测试 (vela test) ----------------
+
+/// 一个待跑的测试: 测试文件顶层定义里名字以 test_ 开头的函数, 按定义顺序。
+struct BcTestCase {
+  std::string name;
+  VP          fn;
+  int         params = 0;   // 形参个数; 测试要零参, 非零由调用方报错
+};
+
+/// 把 path 当测试模块加载: 跑导入、绑顶层定义 (函数和值), 不跑 main,
+/// 返回其中的 test_* 函数。语法/类型/导入错误照常抛 VelaError, 文字和
+/// 运行该文件时一样。调用前进程的内建表由本函数自己装。
+std::vector<BcTestCase> bc_load_test_suite(const std::string& path);
+
+/// 同 bc_load_test_suite, 但收集的是名字以 bench_ 开头的零参函数 (`vela bench` 用)。
+std::vector<BcTestCase> bc_load_bench_suite(const std::string& path);

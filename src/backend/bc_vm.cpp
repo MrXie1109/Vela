@@ -56,14 +56,169 @@
 
 namespace {
 
-// 迭代协议的注册表: 构造子名 -> 该类型的 iter 函数。
+std::string type_name_s(const VP& v);
+
+// ---------------- 具名 record 的运行时身份与方法表 ----------------
 //
-// 为什么按**构造子**而不是类型: 值身上只有构造子(Node), 没有类型名(Tree)。
-// 注册时用类型表把两者接上(见 register_iter), 查的时候直接按构造子取。
-//
-// 为什么是全局而不是每模块一份: 一个类型的 iter 只写一次, 而值会跨模块流动
-// —— a.Tree 的值传到 b 里被 for 遍历, b 也该认。
-std::map<std::string, VP> g_iter_by_ctor;
+// 具名 record 类型（type Point = (...)) 的值身上带一个 tag:
+// "<源文件>::<类型名>"。匿名 record 的 tag 为空。方法表按 (方法名, tag)
+// 登记；成员调用先按值的 tag 查，匿名 record 则按字段形状找唯一匹配后
+// 转换（打 tag）。
+struct RecordKindR {
+  std::string name;
+  std::string file;
+  std::vector<std::string> fields;
+};
+struct MethodEntryR {
+  std::string tag;
+  std::string method;
+  std::vector<std::string> fields;
+  std::shared_ptr<Fn> fn;
+  int code = -1;
+};
+std::mutex g_rec_mu;
+std::map<std::string, RecordKindR> g_record_kinds;
+std::map<std::string, std::map<std::string, MethodEntryR>> g_methods;
+
+static std::string record_tag_for(const std::string& file, const std::string& name) {
+  return file + "::" + name;
+}
+static std::string ann_trim(const std::string& s) {
+  size_t a = 0, b = s.size();
+  while (a < b && std::isspace((unsigned char)s[a])) ++a;
+  while (b > a && std::isspace((unsigned char)s[b - 1])) --b;
+  return s.substr(a, b - a);
+}
+// 标注字符串("Point" / "Point(Int)" / "( x: Int )")里的具名 record 名字。
+static std::string record_ann_base(const std::string& ann) {
+  std::string t = ann_trim(ann);
+  if (t.empty() || t[0] == '(') return "";
+  size_t cut = t.find('(');
+  if (cut != std::string::npos) t = ann_trim(t.substr(0, cut));
+  return t;
+}
+static std::vector<std::string> sorted_field_names(
+    const std::vector<std::pair<std::string, VP>>& fs) {
+  std::vector<std::string> out;
+  out.reserve(fs.size());
+  for (auto& kv : fs) out.push_back(kv.first);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+static void register_record_kind(const std::string& file, const BcModule::RecordInfo& ri) {
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  RecordKindR k;
+  k.name = ri.name;
+  k.file = file;
+  k.fields = ri.fields;
+  std::sort(k.fields.begin(), k.fields.end());
+  g_record_kinds[record_tag_for(file, ri.name)] = std::move(k);
+}
+static bool find_record_kind(const std::string& tag, RecordKindR* out) {
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  auto it = g_record_kinds.find(tag);
+  if (it == g_record_kinds.end()) return false;
+  if (out) *out = it->second;
+  return true;
+}
+static std::string record_tag_for_ann(const std::string& file, const std::string& ann) {
+  std::string base = record_ann_base(ann);
+  if (base.empty()) return "";
+  std::string tag = record_tag_for(file, base);
+  return find_record_kind(tag, nullptr) ? tag : std::string();
+}
+static VP convert_record_tag(VP v, const std::string& tag) {
+  if (!v || v->tag != Tag::Record || !v->s.empty() || tag.empty()) return v;
+  RecordKindR k;
+  if (!find_record_kind(tag, &k)) return v;
+  if (sorted_field_names(v->fields) != k.fields) return v;
+  return retag_record(v, tag);
+}
+static VP convert_param_record(VP v, const std::string& ann, const std::string& file) {
+  if (!v || v->tag != Tag::Record || !v->s.empty()) return v;
+  return convert_record_tag(std::move(v), record_tag_for_ann(file, ann));
+}
+static VP convert_return_record(VP v, const std::string& ann, const std::string& file) {
+  if (!v || v->tag != Tag::Record || !v->s.empty()) return v;
+  return convert_record_tag(std::move(v), record_tag_for_ann(file, ann));
+}
+static const char* type_short_name(const std::string& tag) {
+  size_t p = tag.rfind("::");
+  return p == std::string::npos ? tag.c_str() : tag.c_str() + p + 2;
+}
+// 把某个具体实现的 Fn 包成值, 清掉重载集 —— 方法分派已经按 tag 选中了实现。
+static VP method_fn_value(const std::shared_ptr<Fn>& src) {
+  auto f = std::make_shared<Fn>(*src);
+  f->overloads.clear();
+  auto v = mk_value();
+  v->tag = Tag::Fn;
+  v->fn = f;
+  v->builtin_id = f->code;
+  return v;
+}
+static void register_method(const std::string& tag, const std::string& method,
+                            const std::vector<std::string>& fields,
+                            const std::shared_ptr<Fn>& fn, int code) {
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  auto& by_tag = g_methods[method];
+  auto it = by_tag.find(tag);
+  if (it != by_tag.end()) {
+    if (it->second.code == code) return;   // 同一模块被绑两次
+    fail("duplicate method `" + method + "` for record " + type_short_name(tag));
+  }
+  MethodEntryR e;
+  e.tag = tag;
+  e.method = method;
+  e.fields = fields;
+  std::sort(e.fields.begin(), e.fields.end());
+  e.fn = fn;
+  e.code = code;
+  by_tag.emplace(tag, std::move(e));
+}
+// 返回 true 并给出方法；失败时 *why 写原因。
+static bool lookup_method(const std::string& name, const VP& recv, VP* out_fn,
+                          VP* out_recv, std::string* out_tag, std::string* why) {
+  if (!recv || recv->tag != Tag::Record) {
+    if (why) *why = "cannot call member `." + name + "` from " + type_name_s(recv);
+    return false;
+  }
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  auto it = g_methods.find(name);
+  if (it == g_methods.end()) {
+    if (why) *why = "record has no field or method `" + name + "`";
+    return false;
+  }
+  if (!recv->s.empty()) {
+    auto jt = it->second.find(recv->s);
+    if (jt == it->second.end()) {
+      if (why) *why = std::string("record type ") + type_short_name(recv->s) +
+                      " has no method `" + name + "`";
+      return false;
+    }
+    *out_fn = method_fn_value(jt->second.fn);
+    *out_recv = recv;
+    *out_tag = jt->second.tag;
+    return true;
+  }
+  // 匿名 record: 按字段形状找唯一匹配，转换后调用。
+  std::vector<const MethodEntryR*> cands;
+  for (auto& kv : it->second)
+    if (sorted_field_names(recv->fields) == kv.second.fields) cands.push_back(&kv.second);
+  if (cands.empty()) {
+    if (why) *why = "anonymous record has no method `" + name + "`";
+    return false;
+  }
+  if (cands.size() > 1) {
+    if (why) *why = "ambiguous method `" + name +
+                    "` for anonymous record: more than one named record type has this shape";
+    return false;
+  }
+  const MethodEntryR& e = *cands[0];
+  *out_fn = method_fn_value(e.fn);
+  *out_recv = retag_record(recv, e.tag);
+  *out_tag = e.tag;
+  return true;
+}
 
 
 // 编辑距离(插入/删除/替换)。名字都很短, O(nm) 无所谓 —— 这条路径只在
@@ -98,11 +253,13 @@ const char* type_name_v(const VP& v) {
     case Tag::Float:   return "Float";
     case Tag::Bool:    return "Bool";
     case Tag::Str:     return "Str";
+    case Tag::Bytes:   return "Bytes";
     case Tag::List:    return "List";
     case Tag::Tuple:   return "Tuple";
     case Tag::Adt:     return "<adt>";
     case Tag::Record:  return "Record";
     case Tag::Map:     return "Map";
+    case Tag::Set:     return "Set";
     case Tag::Fn:      return "Fn";
     case Tag::Builtin: return "Builtin";
     case Tag::TypeVal: return "Type";
@@ -131,6 +288,111 @@ VP bit_xor(const VP& l, const VP& r) {
   if (b.dec.size() && b.dec[0] == '-')
     fail("operator ^ (xor) needs non-negative integers, got a negative");
   return mk_bigint(big_xor(a, b));
+}
+
+
+// ---------------- 特殊方法（dunder）注册表 ----------------
+//
+// 名字形如 __add__ / __len__ / __str__ / __iter__ ... 的顶层函数，第一参数
+// 名为 this、标注是同一文件声明的具名 record 或 ADT 类型时，登记为该类型的
+// 特殊方法。它们隐式由运算符 / 内建 / for 调用，返回值就是运算结果（不像
+// 普通成员方法那样必须返回二元组）。
+struct SpecialEntryR {
+  std::string key;
+  std::string name;
+  std::vector<std::string> fields;   // 具名 record 的字段（匿名匹配用）
+  std::shared_ptr<Fn> fn;
+  int code = -1;
+};
+std::map<std::string, std::map<std::string, SpecialEntryR>> g_special;
+std::map<std::string, std::vector<std::string>> g_adt_keys;  // file::Type -> 构造子 keys
+
+static bool is_special_name(const std::string& n) {
+  return n.size() > 4 && n[0] == '_' && n[1] == '_' &&
+         n[n.size() - 2] == '_' && n[n.size() - 1] == '_';
+}
+static void register_special(const std::string& name, const std::string& key,
+                             const std::vector<std::string>& fields,
+                             const std::shared_ptr<Fn>& fn, int code) {
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  auto& by_key = g_special[name];
+  auto it = by_key.find(key);
+  if (it != by_key.end()) {
+    if (it->second.code == code) return;
+    fail("duplicate special method `" + name + "` for type " + type_short_name(key));
+  }
+  SpecialEntryR e;
+  e.key = key;
+  e.name = name;
+  e.fields = fields;
+  std::sort(e.fields.begin(), e.fields.end());
+  e.fn = fn;
+  e.code = code;
+  by_key.emplace(key, std::move(e));
+}
+// 给一个值找特殊方法；找到时 out_recv 是（必要时打了 tag 的）接收者。
+static bool lookup_special(const std::string& name, const VP& v, VP* out_fn,
+                           VP* out_recv, std::string* why = nullptr) {
+  if (!v || !out_fn || !out_recv) return false;
+  std::string key;
+  VP recv = v;
+  if (v->tag == Tag::Record) {
+    if (!v->s.empty()) key = v->s;
+  } else if (v->tag == Tag::Adt && !v->s.empty()) {
+    key = "#adt:" + v->s;
+  } else {
+    return false;
+  }
+  std::lock_guard<std::mutex> lk(g_rec_mu);
+  auto it = g_special.find(name);
+  if (it == g_special.end()) return false;
+  if (!key.empty()) {
+    auto jt = it->second.find(key);
+    if (jt == it->second.end()) return false;
+    *out_fn = method_fn_value(jt->second.fn);
+    *out_recv = recv;
+    return true;
+  }
+  // 匿名 record：按字段形状找唯一登记了该特殊方法的具名 record。
+  const auto names = sorted_field_names(v->fields);
+  std::vector<const SpecialEntryR*> cands;
+  for (auto& kv : it->second) {
+    if (kv.second.fields.empty()) continue;
+    if (g_record_kinds.find(kv.first) == g_record_kinds.end()) continue;
+    if (kv.second.fields == names) cands.push_back(&kv.second);
+  }
+  if (cands.size() == 1) {
+    *out_fn = method_fn_value(cands[0]->fn);
+    *out_recv = retag_record(v, cands[0]->key);
+    return true;
+  }
+  if (cands.size() > 1 && why)
+    *why = "ambiguous special method `" + name + "` for anonymous record";
+  return false;
+}
+// 调用一个特殊方法：所有成员函数（包括特殊方法）都返回
+// (新对象/新状态, 返回值) 二元组。这里拆开: out_new 收第一项, 返回第二项。
+static VP call_special_pair(const VP& recv, const std::string& name,
+                            const std::vector<VP>& extra, bool* found,
+                            std::string* why, VP* out_new) {
+  VP fn, rv;
+  bool ok = lookup_special(name, recv, &fn, &rv, why);
+  if (found) *found = ok;
+  if (!ok) return nullptr;
+  std::vector<VP> args;
+  args.reserve(extra.size() + 1);
+  args.push_back(rv);
+  for (const VP& x : extra) args.push_back(x);
+  VP raw = force(bc_call_value(fn, args));
+  if (!raw || raw->tag != Tag::Tuple || raw->items.size() != 2)
+    fail("special method `" + name + "` must return a 2-tuple (new object, value)");
+  if (out_new) *out_new = raw->items[0];
+  return raw->items[1];
+}
+static VP call_special(const VP& recv, const std::string& name,
+                       const std::vector<VP>& extra, bool* found = nullptr,
+                       std::string* why = nullptr) {
+  return call_special_pair(recv, name, extra, found, why, nullptr);
 }
 
 VP bin_op(const std::string& op, const VP& l, const VP& r, int line) {
@@ -432,6 +694,7 @@ enum class Hook : uint8_t {
   PatBind,   // 模式绑定: hook_a=模式下标
   ForGuard,  // for 守卫: 真才继续跑体
   ForBody,   // for 体: 收进结果, 推进到下一项
+  MethodDone, // 成员调用回来: 拆 (新对象, 返回值), 重绑定接收者, 留返回值
 };
 
 // 一段执行的结局。Done = 请求的那几帧都退干净了; Suspended = 被 5ms 预算
@@ -458,6 +721,15 @@ struct ForCtx {
   EnvP            e2;           // 本轮匹配出来的环境, 守卫和体共用
   std::vector<VP> part;         // map 形态每轮的结果
   bool            map_form = false;
+
+  // ---- 惰性迭代器路径 (__iter__ 返回迭代器 + __next__ 推进) ----
+  // 多源 zip 时有些源是内建 List(按下标取), 有些是自定义迭代器。
+  bool             lazy = false;
+  bool             lazy_have = false;  // lazy_vals 里有一轮待处理的元素
+  bool             lazy_done = false;
+  std::vector<char> src_lazy;          // 每个源是不是自定义迭代器
+  std::vector<VP>   lazy_iters;        // 自定义迭代器的当前状态
+  std::vector<VP>   lazy_vals;         // 本轮各源的元素
 
   // ---- 分片探针 ----
   // 分片不再由编译期的代价表决定, 只由 5ms 实测决定: 先按 chunks 均分, 让当前
@@ -494,6 +766,8 @@ struct Frame {
   Hook     hook = Hook::Push;
   int      hook_a = 0;
   int      hook_b = 0;
+  std::string hook_tag;   // MethodDone: 期望的 record 类型 tag
+  bool     is_block = false;  // 词法块帧: 方法调用的接收者重绑定落在这里
   // --explain 依赖图的现场。子帧跑的时候 g_dep_* 被换成本帧的绑定名, 返回时
   // 按这里存的现场还原 —— 递归版是靠 bind_sync 自己栈上的局部变量存这两个值。
   // dep_name 放堆上 (shared_ptr): g_dep_cur 是个裸指针, 它必须活过 frames 扩容。
@@ -504,6 +778,146 @@ struct Frame {
   // 本帧发起的 for 驱动器的状态栈 (同一帧里嵌套 for 只有最里面那层是活的)。
   std::vector<std::unique_ptr<ForCtx>> fors;
 };
+
+
+// ---------------- 特殊方法：运算符分派 ----------------
+static const char* bin_special_name(const std::string& op) {
+  if (op == "+")  return "__add__";
+  if (op == "-")  return "__sub__";
+  if (op == "*")  return "__mul__";
+  if (op == "/")  return "__truediv__";
+  if (op == "%")  return "__mod__";
+  if (op == "**") return "__pow__";
+  if (op == "&")  return "__and__";
+  if (op == "|")  return "__or__";
+  if (op == "^")  return "__xor__";
+  if (op == "<<") return "__lshift__";
+  if (op == ">>") return "__rshift__";
+  return nullptr;
+}
+static const char* bin_reflected_name(const std::string& op) {
+  if (op == "+")  return "__radd__";
+  if (op == "-")  return "__rsub__";
+  if (op == "*")  return "__rmul__";
+  if (op == "/")  return "__rtruediv__";
+  if (op == "%")  return "__rmod__";
+  if (op == "**") return "__rpow__";
+  if (op == "&")  return "__rand__";
+  if (op == "|")  return "__ror__";
+  if (op == "^")  return "__rxor__";
+  if (op == "<<") return "__rlshift__";
+  if (op == ">>") return "__rrshift__";
+  return nullptr;
+}
+static VP call_cmp_special(const VP& l, const VP& r, const char* name,
+                           bool* found, VP* out_new = nullptr) {
+  VP nw;
+  VP out = call_special_pair(l, name, std::vector<VP>{r}, found, nullptr, &nw);
+  if (!found || !*found) return nullptr;
+  if (out_new) *out_new = nw;
+  out = force(out);
+  if (!out || out->tag != Tag::Bool)
+    fail(std::string(name) + " must return Bool, got " + type_name_s(out));
+  return out;
+}
+// 运算符入口：先试特殊方法，再回落到内建运算。
+// out_new/which: which=1 表示左侧接收者返回了新对象, =2 表示右侧(反射)接收者。
+static VP bin_op_dispatch(const std::string& op, const VP& l, const VP& r, int line,
+                          VP* out_new = nullptr, int* which = nullptr) {
+  if (which) *which = 0;
+  if (op == "==" || op == "!=") {
+    bool found = false;
+    VP nw;
+    VP res = call_cmp_special(l, r, "__eq__", &found, &nw);
+    if (found) {
+      if (out_new) *out_new = nw;
+      if (which) *which = 1;
+    } else {
+      res = call_cmp_special(r, l, "__eq__", &found, &nw);
+      if (found) {
+        if (out_new) *out_new = nw;
+        if (which) *which = 2;
+      }
+    }
+    if (found) {
+      bool b = res->b;
+      if (op == "!=") {
+        // __ne__ 优先；没有就用 __eq__ 取反。
+        bool nf = false;
+        VP nn;
+        VP ne = call_special_pair(l, "__ne__", std::vector<VP>{r}, &nf, nullptr, &nn);
+        if (nf) {
+          if (out_new) *out_new = nn;
+          if (which) *which = 1;
+          ne = force(ne);
+          if (!ne || ne->tag != Tag::Bool) fail("__ne__ must return Bool");
+          return ne;
+        }
+        b = !b;
+      }
+      return mk_bool(b);
+    }
+    if (op == "!=") {
+      // 两边都没 __eq__：也许只有 __ne__。
+      bool nf = false;
+      VP nn;
+      VP ne = call_special_pair(l, "__ne__", std::vector<VP>{r}, &nf, nullptr, &nn);
+      if (nf) {
+        if (out_new) *out_new = nn;
+        if (which) *which = 1;
+        ne = force(ne);
+        if (!ne || ne->tag != Tag::Bool) fail("__ne__ must return Bool");
+        return ne;
+      }
+    }
+  } else if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+    const char* nm = op == "<" ? "__lt__" : op == "<=" ? "__le__"
+                  : op == ">" ? "__gt__" : "__ge__";
+    const char* rnm = op == "<" ? "__gt__" : op == "<=" ? "__ge__"
+                    : op == ">" ? "__lt__" : "__le__";
+    bool found = false;
+    VP nw;
+    VP res = call_cmp_special(l, r, nm, &found, &nw);
+    if (found) {
+      if (out_new) *out_new = nw;
+      if (which) *which = 1;
+      return res;
+    }
+    res = call_cmp_special(r, l, rnm, &found, &nw);
+    if (found) {
+      if (out_new) *out_new = nw;
+      if (which) *which = 2;
+      return res;
+    }
+  } else if (const char* nm = bin_special_name(op)) {
+    bool found = false;
+    VP nw;
+    VP out = call_special_pair(l, nm, std::vector<VP>{r}, &found, nullptr, &nw);
+    if (found) {
+      if (out_new) *out_new = nw;
+      if (which) *which = 1;
+      return out;
+    }
+    if (const char* rnm = bin_reflected_name(op)) {
+      out = call_special_pair(r, rnm, std::vector<VP>{l}, &found, nullptr, &nw);
+      if (found) {
+        if (out_new) *out_new = nw;
+        if (which) *which = 2;
+        return out;
+      }
+    }
+  }
+  return bin_op(op, l, r, line);
+}
+
+// 特殊方法返回二元组的首项: 接收者是变量名时绑回去(和 p.foo() 完全一致)。
+static void bind_back(std::vector<Frame>& frames, const std::string& name, const VP& v) {
+  for (size_t fi = frames.size(); fi-- > 0;) {
+    if (!frames[fi].is_block) continue;
+    frames[fi].env = env_extend(frames[fi].env, name, v);
+    return;
+  }
+}
 
 // 一台 VM = 一个执行体的全部状态: 值栈 + 帧栈。两个都在堆上, 所以"挂起一个
 // 执行体"就是原样留着这两个 vector —— 这也是平坦化唯一的目的。
@@ -556,7 +970,11 @@ struct VM {
 
   void push_code(int cid, EnvP env, size_t sp_base, Hook hk, int ha, int hb, bool timed);
   void push_bind(int name_idx, int code, bool is_join);
-  void start_call(VP fn, std::vector<VP> args, bool tail);
+  void start_call(VP fn, std::vector<VP> args, bool tail,
+                  std::vector<std::pair<std::string, VP>> kw = {},
+                  Hook hk = Hook::Push, int ha = 0, int hb = 0,
+                  std::string htag = {});
+  void call_kw_op(const Instr& in);
   void do_return(VP v);
   VP   call_extern(const Fn& f, const std::vector<VP>& args, bool worker = false);
   void apply_bind(int name_idx, bool is_join, VP v);
@@ -691,6 +1109,7 @@ VP VM::exec(int cid, EnvP env) {
   const size_t fb = frames.size();
   const size_t sb = stack.size();
   push_code(cid, std::move(env), sb, Hook::Push, 0, 0, true);
+  frames.back().is_block = true;
   // preempt 为假: exec 是"跑到底"的入口, 半路挂起会把内建回调和分片截断。
   run(fb);
   // 子代码**正常**会压一个结果。但如果它是尾调用, 帧被复用、值直接交给了
@@ -754,8 +1173,32 @@ int type_match_score(const VP& v, const std::string& want) {
   if (!v) return want == "Nil" ? 2 : -1;
   std::string got;
   if (v->tag == Tag::Adt && !v->s.empty()) got = v->s;
+  else if (v->tag == Tag::Record && !v->s.empty()) got = type_short_name(v->s);
   else                                    got = tag_type_name(v->tag);
   if (got == want) return 2;
+  // 带类型实参的标注: 具名 record ("Box(Int)") 和容器 ("Set(Int)", "List(...)"
+  // 等) 在运行时只按顶层 tag 匹配 (类型实参不参与重载分辨)。
+  if (v->tag == Tag::Record && !v->s.empty()) {
+    std::string base = want;
+    size_t cut = base.find('(');
+    if (cut != std::string::npos) base = ann_trim(base.substr(0, cut));
+    if (got == base) return 2;
+  }
+  if ((v->tag == Tag::List || v->tag == Tag::Map || v->tag == Tag::Set ||
+       v->tag == Tag::Tuple) && want.find('(') != std::string::npos) {
+    std::string base = want.substr(0, want.find('('));
+    if (got == base) return 1;
+  }
+  // std.result 的构造子: Ok/Err 是 Result(T) 的运行时表示。
+  if (v->tag == Tag::Adt && (v->s == "Ok" || v->s == "Err") &&
+      want.rfind("Result(", 0) == 0)
+    return 1;
+  // 函数类型标注 (`Fn`, `Fn -> T`, `Fn(Int)`, `('T) -> 'U`) 在运行时只看
+  // "它是不是函数"; 参数/返回的细化交给检查器。
+  if (v->tag == Tag::Fn &&
+      (want == "Fn" || want.find("->") != std::string::npos ||
+       want.rfind("Fn(", 0) == 0))
+    return 1;
   // 数字类型之间放宽: Int 的标注收 Float 也说得过去(反过来才是错的)
   if (want == "Float" && v->tag == Tag::Int) return 1;
   return -1;
@@ -799,8 +1242,10 @@ std::shared_ptr<Fn> pick_overload(const std::shared_ptr<Fn>& base,
     std::string got;
     for (size_t k = 0; k < args.size(); ++k) {
       if (k) got += ", ";
-      got += args[k] && args[k]->tag == Tag::Adt && !args[k]->s.empty()
-                 ? args[k]->s : std::string(tag_type_name(args[k] ? args[k]->tag : Tag::Nil));
+      if (args[k] && args[k]->tag == Tag::Adt && !args[k]->s.empty()) got += args[k]->s;
+      else if (args[k] && args[k]->tag == Tag::Record && !args[k]->s.empty())
+        got += type_short_name(args[k]->s);
+      else got += tag_type_name(args[k] ? args[k]->tag : Tag::Nil);
     }
     fail("no overload of `" + base->name + "` matches (" + got + "); candidates: " + sig);
   }
@@ -963,8 +1408,25 @@ VP VM::call_extern(const Fn& f, const std::vector<VP>& args, bool worker) {
   return out;
 }
 
-void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
+void VM::start_call(VP fn, std::vector<VP> args, bool tail,
+                    std::vector<std::pair<std::string, VP>> kw,
+                    Hook hk, int ha, int hb, std::string htag) {
   if (!fn) fail("called a nil value");
+  // 具名 record / ADT 带 __call__: obj(args...) 调 __call__(obj, args...),
+  // 取返回二元组的第二项（第一项是新对象）。
+  if (fn->tag == Tag::Record || fn->tag == Tag::Adt) {
+    VP sfn, rv;
+    if (lookup_special("__call__", fn, &sfn, &rv)) {
+      if (!kw.empty()) fail("__call__ does not accept keyword arguments");
+      bool sfound = false;
+      VP out = call_special_pair(fn, "__call__", args, &sfound, nullptr, nullptr);
+      if (sfound) {
+        if (tail) do_return(std::move(out));
+        else stack.push_back(std::move(out));
+        return;
+      }
+    }
+  }
   // 类型值可调用: Int / Str / Float / Bool 的 builtin_id 指回对应的转换内建。
   // 其余类型值 (Nil / List / ...) 的 builtin_id 是 -1, 调用它们是错误。
   if (fn->tag == Tag::TypeVal) {
@@ -976,7 +1438,13 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
   // 这里**没有建帧**, 所以不能 do_return —— 那会弹掉调用者的帧, 整个调用链
   // 就从上面断掉, 后面的语句一条都不执行(表现是"没有输出, 退出码 0")。
   // 返回值直接压栈, 调用点的 Op::Call 接着往下走。
+  if (!kw.empty() && !(fn->tag == Tag::Fn && fn->fn && !fn->fn->extern_path.empty() == false && false)) {
+    // 关键字实参只对普通 Vela 函数有意义; 内建/外部函数/类型值一律拒绝。
+    if (!(fn->tag == Tag::Fn && fn->fn && fn->fn->extern_path.empty()))
+      fail("this function does not accept keyword arguments");
+  }
   if (fn->tag == Tag::Fn && fn->fn && !fn->fn->extern_path.empty()) {
+    if (!kw.empty()) fail("external function does not accept keyword arguments");
     const Fn* f = fn->fn.get();
     if (f->extern_slow) {
       // 标了 slow: 扔到 worker 线程, 立刻还一个 Pending。调度器看到 Pending
@@ -1013,6 +1481,7 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
   }
 
   if (fn->tag == Tag::Builtin) {
+    if (!kw.empty()) fail("builtin does not accept keyword arguments");
     const auto& tab = builtin_table();
     if (fn->builtin_id < 0 || (size_t)fn->builtin_id >= tab.size())
       fail("builtin id out of range");
@@ -1020,7 +1489,43 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
     if (e.arity >= 0 && (int)args.size() != e.arity)
       fail(std::string(e.name) + ": expected " + std::to_string(e.arity) +
            " arguments, got " + std::to_string(args.size()));
-    VP r = e.fn(args);
+    VP r;
+    const std::string bn = e.name;
+    auto special_str = [&](const VP& v) -> VP {
+      std::string why;
+      bool found = false;
+      VP s = call_special(v, "__str__", {}, &found, &why);
+      if (!found) s = call_special(v, "__repr__", {}, &found);
+      if (!found) return nullptr;
+      s = force(s);
+      if (!s || s->tag != Tag::Str)
+        fail("__str__/__repr__ must return Str, got " + type_name_s(s));
+      return s;
+    };
+    if (bn == "length" && args.size() == 1) {
+      bool found = false;
+      VP got = call_special(args[0], "__len__", {}, &found);
+      if (found) {
+        got = force(got);
+        if (!got || got->tag != Tag::Int)
+          fail("__len__ must return Int, got " + type_name_s(got));
+        r = std::move(got);
+      } else {
+        r = e.fn(args);
+      }
+    } else if ((bn == "Str" || bn == "print") && args.size() == 1) {
+      if (VP s = special_str(args[0])) {
+        if (bn == "Str") r = std::move(s);
+        else {
+          args[0] = std::move(s);
+          r = e.fn(args);
+        }
+      } else {
+        r = e.fn(args);
+      }
+    } else {
+      r = e.fn(args);
+    }
     if (tail) do_return(std::move(r));
     else stack.push_back(std::move(r));
     return;
@@ -1036,20 +1541,83 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
     if (code < 0)
       fail("internal: closure has no bytecode body" +
            (f->name.empty() ? std::string() : " (" + f->name + ")"));
-    if (f->params.size() != args.size())
-      fail("expected " + std::to_string(f->params.size()) + " arguments, got " +
-           std::to_string(args.size()));
-    // 顶层函数的 env 是 bind_defs 第二遍补上的。走到这里还没有, 说明是
-    // 「顶层值定义里调用了写在它下面的函数」: 那时它的定义处环境确实还没建好。
-    if (!f->env)
-      fail("function " + (f->name.empty() ? std::string("<lambda>") : f->name) +
-           " is called by a value defined above it"
-           " (move the function above that value)");
-    EnvP env = f->env;
-    // 自身在这里注入, 不存进闭包环境, 否则闭包和自己成环永不释放。
-    if (!f->name.empty()) env = env_extend(env, f->name, fn);
-    for (size_t k = 0; k < args.size(); ++k)
-      env = env_extend(env, f->params[k], args[k]);
+    bool has_def = false;
+    for (size_t k = 0; k < f->param_defaults.size(); ++k)
+      if (f->param_defaults[k] >= 0) { has_def = true; break; }
+    const bool simple = kw.empty() && !has_def && f->vararg.empty() &&
+                        f->kwarg.empty();
+    EnvP env;
+    if (simple) {
+      if (f->params.size() != args.size())
+        fail("expected " + std::to_string(f->params.size()) + " arguments, got " +
+             std::to_string(args.size()));
+      if (!f->env)
+        fail("function " + (f->name.empty() ? std::string("<lambda>") : f->name) +
+             " is called by a value defined above it"
+             " (move the function above that value)");
+      env = f->env;
+      if (!f->name.empty()) env = env_extend(env, f->name, fn);
+      for (size_t k = 0; k < args.size(); ++k) {
+        std::string ann = k < f->param_types.size() ? f->param_types[k] : "";
+        VP av = convert_param_record(args[k], ann, f->src_file);
+        env = env_extend(env, f->params[k], std::move(av));
+      }
+    } else {
+      const size_t np = f->params.size();
+      std::vector<VP> bound(np);
+      std::vector<char> has(np, 0);
+      const size_t npos = args.size() < np ? args.size() : np;
+      for (size_t k = 0; k < npos; ++k) { bound[k] = args[k]; has[k] = 1; }
+      std::vector<VP> rest;
+      if (args.size() > np) {
+        if (f->vararg.empty())
+          fail("expected at most " + std::to_string(np) + " arguments, got " +
+               std::to_string(args.size()));
+        for (size_t k = np; k < args.size(); ++k) rest.push_back(args[k]);
+      }
+      std::vector<std::pair<VP, VP>> kw_extra;
+      for (size_t q = 0; q < kw.size(); ++q) {
+        int idx = -1;
+        for (size_t k = 0; k < np; ++k)
+          if (f->params[k] == kw[q].first) { idx = (int)k; break; }
+        if (idx >= 0) {
+          if (has[(size_t)idx])
+            fail("multiple values for argument '" + kw[q].first + "'");
+          bound[(size_t)idx] = kw[q].second;
+          has[(size_t)idx] = 1;
+        } else if (!f->kwarg.empty()) {
+          kw_extra.push_back(std::make_pair(mk_str(kw[q].first), kw[q].second));
+        } else {
+          fail("unexpected keyword argument '" + kw[q].first + "'");
+        }
+      }
+      if (!f->env)
+        fail("function " + (f->name.empty() ? std::string("<lambda>") : f->name) +
+             " is called by a value defined above it"
+             " (move the function above that value)");
+      env = f->env;
+      if (!f->name.empty()) env = env_extend(env, f->name, fn);
+      for (size_t k = 0; k < np; ++k) {
+        if (has[k]) {
+          std::string ann = k < f->param_types.size() ? f->param_types[k] : "";
+          VP av = convert_param_record(bound[k], ann, f->src_file);
+          env = env_extend(env, f->params[k], std::move(av));
+          continue;
+        }
+        int d = k < f->param_defaults.size() ? f->param_defaults[k] : -1;
+        if (d < 0)
+          fail("missing argument '" + f->params[k] + "' for function " +
+               (f->name.empty() ? std::string("<lambda>") : f->name));
+        VM local;
+        local.b = b;
+        VP dv = local.exec(d, env);
+        env = env_extend(env, f->params[k], std::move(dv));
+      }
+      if (!f->vararg.empty())
+        env = env_extend(env, f->vararg, mk_list(std::move(rest)));
+      if (!f->kwarg.empty())
+        env = env_extend(env, f->kwarg, mk_map(std::move(kw_extra)));
+    }
 
     if (tail) {
       // 真尾调用: 覆盖当前帧的代码/环境/ip, 栈不涨。hook / sp_base / fors
@@ -1060,13 +1628,91 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail) {
       fr.env = std::move(env);
       fr.pat_env.reset();
       fr.saved.clear();
+      fr.is_block = true;   // 尾调用复用帧后, 这一帧是新的函数体作用域
       return;
     }
-    push_code(code, std::move(env), stack.size(), Hook::Push, 0, 0, true);
+    push_code(code, std::move(env), stack.size(), hk, ha, hb, true);
+    frames.back().is_block = true;
+    if (!htag.empty()) frames.back().hook_tag = std::move(htag);
     return;
   }
 
   fail("not callable: " + repr(fn));
+}
+
+void VM::call_kw_op(const Instr& in) {
+  const bool is_const = (in.op == Op::CallConstKw || in.op == Op::TailCallConstKw);
+  const bool tail = (in.op == Op::TailCallKw || in.op == Op::TailCallConstKw);
+  const int npos = in.b;
+  const int nkw = (int)(in.imm & 0xffffffffLL);
+  const bool has_star = ((in.imm >> 32) & 1) != 0;
+  const bool has_dstar = ((in.imm >> 33) & 1) != 0;
+  auto pop = [&]() -> VP {
+    VP v = stack.back();
+    stack.pop_back();
+    return v;
+  };
+  VP callee;
+  if (!is_const) callee = pop();
+  VP dmap;
+  if (has_dstar) dmap = pop();
+  std::vector<VP> kwvals((size_t)nkw);
+  for (int k = nkw - 1; k >= 0; --k) kwvals[(size_t)k] = pop();
+  VP starlist;
+  if (has_star) starlist = pop();
+  std::vector<VP> args((size_t)npos);
+  for (int k = npos - 1; k >= 0; --k) args[(size_t)k] = pop();
+
+  std::vector<std::pair<std::string, VP>> kw;
+  if (nkw > 0) {
+    if (in.c < 0 || (size_t)in.c >= b->names.size())
+      fail("vm internal: bad keyword name table index");
+    const std::string& names = b->names[(size_t)in.c];
+    size_t pos = 0;
+    for (int k = 0; k < nkw; ++k) {
+      size_t comma = names.find(',', pos);
+      std::string nm = names.substr(pos, comma == std::string::npos ? std::string::npos
+                                                                     : comma - pos);
+      pos = comma == std::string::npos ? names.size() : comma + 1;
+      kw.emplace_back(std::move(nm), kwvals[(size_t)k]);
+    }
+  }
+  // `...expr` 统一展开: List 进位置实参, Map 进关键字实参。
+  auto spread = [&](const VP& v) {
+    if (!v || (v->tag != Tag::List && v->tag != Tag::Map))
+      fail("... spread argument must be a List (positional) or Map (keyword), got " +
+           (v ? tag_type_name(v->tag) : std::string("nil")));
+    if (v->tag == Tag::List) {
+      for (size_t k = 0; k < v->items.size(); ++k) args.push_back(v->items[k]);
+      return;
+    }
+    for (auto& e : map_entries(v)) {
+      if (!e.first || e.first->tag != Tag::Str)
+        fail("... spread Map keys must be Str");
+      kw.emplace_back(e.first->s, e.second);
+    }
+  };
+  if (has_star) spread(starlist);
+  if (has_dstar) spread(dmap);
+  if (is_const) {
+    const std::string& nm = b->names[(size_t)in.a];
+    bool bound_ = env_lookup(frames.back().env, nm) != nullptr ||
+                  g_globals.find(nm) != g_globals.end();
+    if (!bound_ && !nm.empty() && std::isupper((unsigned char)nm[0])) {
+      if (!kw.empty()) fail("constructor does not accept keyword arguments");
+      VP v = mk_adt(nm, std::move(args));
+      if (tail) do_return(std::move(v));
+      else stack.push_back(std::move(v));
+      return;
+    }
+    callee = env_lookup(frames.back().env, nm);
+    if (!callee) {
+      auto it = g_globals.find(nm);
+      if (it != g_globals.end()) callee = it->second;
+    }
+    if (!callee) fail("undefined name: " + nm);
+  }
+  start_call(std::move(callee), std::move(args), tail, std::move(kw));
 }
 
 // 唯一的弹帧出口。时序统计、栈回收、依赖现场还原都在这里做完, 然后按 hook
@@ -1081,6 +1727,11 @@ void VM::do_return(VP v) {
   const Hook   hk = f.hook;
   const int    ha = f.hook_a;
   const int    hb = f.hook_b;
+  const std::string htag = f.hook_tag;
+  if (b && f.code >= 0 && (size_t)f.code < b->funcs.size()) {
+    const BcFn& rfn = b->funcs[(size_t)f.code];
+    v = convert_return_record(std::move(v), rfn.ret_type, rfn.file);
+  }
   const bool   dep_saved = f.dep_saved;
   const bool   dep_rec = f.dep_rec_prev;
   std::string* dep_cur = f.dep_cur_prev;
@@ -1111,26 +1762,57 @@ void VM::do_return(VP v) {
         push_body();
       } else {
         ForCtx& c = cur_for();
-        c.k++;
+        if (c.lazy) { c.lazy_have = false; c.k++; }
+        else c.k++;
         for_advance();
       }
       break;
     case Hook::ForBody: {
       ForCtx& c = cur_for();
       if (ctl == 1) {              // break: 这一轮不收, 直接结束
-        c.k = c.src ? c.src->items.size() : c.n_items;
+        if (c.lazy) { c.lazy_done = true; c.lazy_have = false; }
+        else c.k = c.src ? c.src->items.size() : c.n_items;
         for_advance();
         break;
       }
       if (ctl == 2) {              // continue: 这一轮不收, 下一轮
-        c.k++;
+        if (c.lazy) { c.lazy_have = false; c.k++; }
+        else c.k++;
         for_advance();
         break;
       }
       if (c.map_form) c.part.push_back(std::move(v));
       else c.acc = std::move(v);
-      c.k++;
+      if (c.lazy) { c.lazy_have = false; c.k++; }
+      else c.k++;
       for_advance();
+      break;
+    }
+    case Hook::MethodDone: {
+      VP tup = force(v);
+      const std::string mname = (hb >= 0 && (size_t)hb < b->names.size())
+                                    ? b->names[(size_t)hb] : std::string("?");
+      if (!tup || tup->tag != Tag::Tuple || tup->items.size() != 2)
+        fail("method `" + mname + "` must return a 2-tuple (new object, value)");
+      VP obj = tup->items[0];
+      VP ret = tup->items[1];
+      if (!obj || obj->tag != Tag::Record)
+        fail("method `" + mname + "` must return a record as the first tuple element, got " +
+             type_name_s(obj));
+      if (!htag.empty()) {
+        if (obj->s.empty()) obj = retag_record(obj, htag);
+        else if (obj->s != htag)
+          fail("method `" + mname + "` must return an object of the same record type");
+      }
+      if (ha >= 0 && (size_t)ha < b->names.size()) {
+        const std::string& vname = b->names[(size_t)ha];
+        for (size_t fi = frames.size(); fi-- > 0;) {
+          if (!frames[fi].is_block) continue;
+          frames[fi].env = env_extend(frames[fi].env, vname, obj);
+          break;
+        }
+      }
+      stack.push_back(std::move(ret));
       break;
     }
   }
@@ -1172,35 +1854,28 @@ void VM::start_for(int desc_idx, bool map_form, std::vector<VP> srcs, VP acc) {
   const ForDesc& d = b->fordescs[(size_t)desc_idx];
   if (srcs.empty()) fail("for requires a source");
   size_t nmin = (size_t)-1;
-  for (auto& sv : srcs) {
+  bool lazy = false;
+  std::vector<char> src_lazy(srcs.size(), 0);
+  std::vector<VP> lazy_iters(srcs.size());
+  for (size_t si = 0; si < srcs.size(); ++si) {
+    VP& sv = srcs[si];
     std::vector<VP> items;
     std::string why;
     if (!as_iterable(sv, items, why)) {
-      // 内建不认识。看看用户有没有给这个类型写 `iter(x) -> List` ——
-      // 那就是协议的全部: 一个约定名字的函数。
-      //
-      // 内建类型不走这条路(上面就返回了), 所以这里只在用户自定义类型上
-      // 发生, 热路径没有额外成本。
-      VP fn;
-      // 1) 按构造子查注册表 —— 主力路径。值身上的构造子名直接就是键,
-      //    所以跨模块也能认: a 里定义的 iter 已经登记在全局表上了。
-      if (sv && sv->tag == Tag::Adt) {
-        auto r = g_iter_by_ctor.find(sv->s);
-        if (r != g_iter_by_ctor.end()) fn = r->second;
-      }
-      // 2) 退回按名字找 —— 单文件里现写现用、没走类型注册的情况。
-      if (!fn) {
-        auto it = g_globals.find("iter");
-        if (it != g_globals.end()) fn = it->second;
-      }
-      if (!fn && frames.size()) fn = env_lookup(frames.back().env, "iter");
-      if (!fn)
+      // 内建不认识: 调 __iter__(this) -> (this, 迭代器), 走惰性路径。
+      std::string swhy;
+      bool sfound = false;
+      VP new_src;
+      VP it = call_special_pair(sv, "__iter__", {}, &sfound, &swhy, &new_src);
+      (void)new_src;
+      if (!sfound)
         fail("for cannot iterate over a value of type " + why +
-             "; define `iter(x) -> List` to make it iterable");
-      VP r = bc_call_value(fn, std::vector<VP>{sv});
-      std::string why2;
-      if (!as_iterable(r, items, why2))
-        fail("iter must return a List, got " + why2);
+             (swhy.empty() ? std::string() : "; " + swhy) +
+             "; define `__iter__(this: Type) -> (Type, Iter)` to make it iterable");
+      lazy = true;
+      src_lazy[si] = 1;
+      lazy_iters[si] = it;
+      continue;
     }
     sv = mk_list(std::move(items));
     if (sv->items.size() < nmin) nmin = sv->items.size();
@@ -1213,8 +1888,14 @@ void VM::start_for(int desc_idx, bool map_form, std::vector<VP> srcs, VP acc) {
   c->acc = std::move(acc);
   c->base_env = frames.back().env;
   c->map_form = map_form;
-  if (map_form) c->part.reserve(c->src->items.size());
-  if (map_form) {
+  if (lazy) {
+    c->lazy = true;
+    c->src_lazy = std::move(src_lazy);
+    c->lazy_iters = std::move(lazy_iters);
+    c->lazy_vals.resize(c->srcs.size());
+  }
+  if (map_form && !lazy) c->part.reserve(c->src->items.size());
+  if (map_form && !lazy) {
     // 分片探针的均分方案。片 0 由当前 nauta 跑, 也是它负责掐表。
     const size_t n = c->src->items.size();
     size_t hw = pool_size();
@@ -1254,6 +1935,69 @@ void VM::push_body() {
 void VM::for_advance() {
   ForCtx& c = cur_for();
   const ForDesc& d = *c.d;
+
+  // ---- 惰性迭代器路径: 每轮从每个源各取一个元素(zip), 有的源是 List ----
+  if (c.lazy) {
+    for (;;) {
+      if (!c.lazy_have) {
+        if (c.lazy_done) { finish_for(); return; }
+        for (size_t si = 0; si < c.srcs.size(); ++si) {
+          if (c.src_lazy[si]) {
+            bool sfound = false;
+            std::string why;
+            VP next_it;
+            VP res = call_special_pair(c.lazy_iters[si], "__next__", {}, &sfound,
+                                       &why, &next_it);
+            if (!sfound)
+              fail(std::string("iterator has no `__next__` method") +
+                   (why.empty() ? std::string() : ": " + why));
+            c.lazy_iters[si] = next_it;
+            res = force(res);
+            if (res && res->tag == Tag::Adt && res->s == "Ok" &&
+                res->items.size() == 1) {
+              c.lazy_vals[si] = res->items[0];
+            } else if (res && res->tag == Tag::Adt && res->s == "Err") {
+              c.lazy_done = true;
+              finish_for();
+              return;
+            } else {
+              fail("__next__ must return (iterator, Ok(value) | Err(...)), got " +
+                   (res ? repr(res) : std::string("nil")));
+            }
+          } else {
+            if (c.k >= c.srcs[si]->items.size()) {
+              c.lazy_done = true;
+              finish_for();
+              return;
+            }
+            c.lazy_vals[si] = c.srcs[si]->items[c.k];
+          }
+        }
+        c.lazy_have = true;
+      }
+      EnvP e2 = c.base_env;
+      bool ok_all = true;
+      for (size_t si = 0; si < c.srcs.size(); ++si) {
+        const int pid = si == 0 ? d.pat : d.extra_pats[si - 1];
+        if (!match_pattern(b->pats[(size_t)pid], c.lazy_vals[si], e2)) {
+          ok_all = false;
+          break;
+        }
+      }
+      if (!ok_all) {
+        c.lazy_have = false;
+        c.k++;
+        continue;
+      }
+      c.e2 = e2;
+      if (d.guard >= 0) {
+        push_code(d.guard, c.e2, stack.size(), Hook::ForGuard, 0, 0, true);
+        return;
+      }
+      push_body();
+      return;
+    }
+  }
 
   // ---- 分片探针: 只判一次, 只由 5ms 实测决定 ----
   // 第 0 片 (头 probe_k 个元素) 由当前 nauta 跑, 跑完掐表:
@@ -2296,12 +3040,61 @@ void VM::step() {
       break;
     }
 
+    case Op::MethodCall: {
+      const int argc = in.a;
+      const size_t n = stack.size();
+      if (n < (size_t)argc + 1)
+        fail("vm internal: stack underflow at method call");
+      const size_t base = n - (size_t)argc - 1;
+      std::vector<VP> margs(stack.end() - argc, stack.end());
+      VP recv = force(stack[base]);
+      stack.resize(base);
+      const std::string& mname = b->names[(size_t)in.b];
+      if (recv && recv->tag == Tag::Record) {
+        VP fld = field_of(recv, mname);
+        if (fld) {
+          if (block_should_yield(fld)) {
+            stack.resize(base);
+            stack.push_back(recv);
+            for (size_t k = 0; k < margs.size(); ++k) stack.push_back(std::move(margs[k]));
+            frames[fi].ip--;
+            preempt_now = true;
+            return;
+          }
+          start_call(std::move(fld), std::move(margs), false);
+          break;
+        }
+        VP mfn, mrecv;
+        std::string mtag, why;
+        if (!lookup_method(mname, recv, &mfn, &mrecv, &mtag, &why)) fail(why);
+        margs.insert(margs.begin(), std::move(mrecv));
+        start_call(std::move(mfn), std::move(margs), false, {}, Hook::MethodDone,
+                   in.c, in.b, mtag);
+        break;
+      }
+      fail("cannot call member `." + mname + "` from " + type_name_s(recv));
+    }
+
+    case Op::CallKw:
+    case Op::TailCallKw:
+    case Op::CallConstKw:
+    case Op::TailCallConstKw:
+      call_kw_op(in);
+      break;
+
     case Op::Bin: {
       VP r = stack.back();
       stack.pop_back();
       VP l = stack.back();
       stack.pop_back();
-      stack.push_back(bin_op(b->names[(size_t)in.a], l, r, in.b));
+      VP nw;
+      int which = 0;
+      VP res = bin_op_dispatch(b->names[(size_t)in.a], l, r, in.b, &nw, &which);
+      if (which == 1 && in.c >= 0 && (size_t)in.c < b->names.size())
+        bind_back(frames, b->names[(size_t)in.c], nw);
+      else if (which == 2 && in.imm >= 0 && (size_t)in.imm < b->names.size())
+        bind_back(frames, b->names[(size_t)in.imm], nw);
+      stack.push_back(std::move(res));
       break;
     }
 
@@ -2310,7 +3103,14 @@ void VM::step() {
       stack.pop_back();
       const std::string& op = b->names[(size_t)in.a];
       if (op == "-") {
-        if (v && v->tag == Tag::Float) {
+        bool sfound = false;
+        VP nw;
+        VP sres = call_special_pair(v, "__neg__", {}, &sfound, nullptr, &nw);
+        if (sfound) {
+          if (in.c >= 0 && (size_t)in.c < b->names.size())
+            bind_back(frames, b->names[(size_t)in.c], nw);
+          stack.push_back(std::move(sres));
+        } else if (v && v->tag == Tag::Float) {
           stack.push_back(mk_float(-v->f));
         } else if (v && v->tag == Tag::BigInt) {
           // 大数取负: 翻符号位。走 int64 会溢出(比如 -(-9223372036854775808))。
@@ -2447,6 +3247,18 @@ void VM::step() {
       break;
     }
 
+    case Op::MkSet0:
+      stack.push_back(mk_set({}));
+      break;
+
+    case Op::MkSet: {
+      const size_t n = (size_t)in.a;
+      std::vector<VP> ks(stack.end() - (long)n, stack.end());
+      stack.resize(stack.size() - n);
+      stack.push_back(mk_set(std::move(ks)));
+      break;
+    }
+
     case Op::MkRec: {
       const size_t n = (size_t)in.b;
       std::vector<std::pair<std::string, VP>> fs;
@@ -2479,7 +3291,11 @@ void VM::step() {
         // record 的形状是类型的一部分, `with` 只换值不加字段
         if (!hit) fail("`with` cannot add field " + nm + ": record has no such field");
       }
-      stack.push_back(mk_record(std::move(fs)));
+      {
+        VP nr = mk_record(std::move(fs));
+        nr->s = base->s;    // `with` 保留 record 的类型名 tag
+        stack.push_back(std::move(nr));
+      }
       break;
     }
 
@@ -2541,6 +3357,18 @@ void VM::step() {
       stack.pop_back();
       VP obj = stack.back();
       stack.pop_back();
+      if (obj && (obj->tag == Tag::Record || obj->tag == Tag::Adt)) {
+        bool sfound = false;
+        VP nw;
+        VP sres = call_special_pair(obj, "__getitem__", std::vector<VP>{idx},
+                                    &sfound, nullptr, &nw);
+        if (sfound) {
+          if (in.c >= 0 && (size_t)in.c < b->names.size())
+            bind_back(frames, b->names[(size_t)in.c], nw);
+          stack.push_back(std::move(sres));
+          break;
+        }
+      }
       if (obj && obj->tag == Tag::List) {
         if (!idx || idx->tag != Tag::Int)
           fail("list index must be Int, got " + type_name_s(idx));
@@ -2549,6 +3377,16 @@ void VM::step() {
           fail("index " + std::to_string(k) + " out of range (length " +
                std::to_string(obj->items.size()) + ")");
         stack.push_back(obj->items[(size_t)k]);
+        break;
+      }
+      if (obj && obj->tag == Tag::Bytes) {
+        if (!idx || idx->tag != Tag::Int)
+          fail("bytes index must be Int, got " + type_name_s(idx));
+        int64_t k = as_int(idx);
+        if (k < 0 || (size_t)k >= obj->s.size())
+          fail("index " + std::to_string(k) + " out of range (length " +
+               std::to_string(obj->s.size()) + ")");
+        stack.push_back(mk_int((int64_t)(unsigned char)obj->s[(size_t)k]));
         break;
       }
       if (obj && obj->tag == Tag::Str) {
@@ -2585,6 +3423,9 @@ void VM::step() {
       auto f = std::make_shared<Fn>();
       f->name = fc.name;
       f->params = fc.params;
+      f->param_defaults = fc.param_defaults;
+      f->vararg = fc.vararg;
+      f->kwarg = fc.kwarg;
       f->body = fc.ast;
       f->env = frames[fi].env;
       f->extern_path = fc.extern_path;
@@ -2606,6 +3447,7 @@ void VM::step() {
       // 必须记栈基线: 忘了它 sp_base 就是 0, 块返回时会把整个操作数栈清空 ——
       // 外面 match 压着的 scrutinee 就这么没了。
       push_code(in.a, std::move(e), sp, Hook::Push, 0, 0, false);
+      frames.back().is_block = true;
       break;
     }
 
@@ -2897,21 +3739,47 @@ LoaderState& loader_state() {
 // 「顶层值定义里调用了写在它下面的函数」这一种写法 —— 调用点那里这个函数的
 // 定义处环境确实还不存在(start_call 会报错, 见那里)。函数体内部的调用不受
 // 影响, 因为函数体是等 main 跑起来才执行的, 那时第二遍早就走完了。
-// 把本模块的 `iter(x: T)` 按 T 的构造子登记进去。
-//
-// 约定只有一条: 函数名叫 iter, 第一个参数标注了某个 ADT 类型。名字重复**不是
-// 问题** —— 不同 T 的 iter 登记到不同的构造子上, 各管各的。
-void register_iter(const std::vector<BcModule::TypeInfo>& types, const EnvP& env) {
-  for (const BcModule::TypeInfo& ti : types) {
-    VP fn = env_lookup(env, "iter");
-    if (!fn) continue;
-    for (const std::string& v : ti.variants)
-      if (!v.empty()) g_iter_by_ctor[v] = fn;
-  }
-}
-
 EnvP bind_defs(const std::shared_ptr<BcModule::Base>& base,
-               const std::vector<BcModule::TopDef>& defs, EnvP env) {
+               const std::vector<BcModule::TopDef>& defs, EnvP env,
+               const std::vector<BcModule::RecordInfo>& records = {},
+               const std::string& file = std::string(),
+               const std::vector<BcModule::TypeInfo>& types = {}) {
+  // 先登记本模块的具名 record 类型（tag = 源文件::类型名）。
+  std::map<std::string, std::string> rec_tag;
+  std::map<std::string, std::vector<std::string>> rec_fields;
+  for (const BcModule::RecordInfo& ri : records) {
+    register_record_kind(file, ri);
+    rec_tag[ri.name] = record_tag_for(file, ri.name);
+    rec_fields[ri.name] = ri.fields;
+  }
+  std::map<std::string, std::vector<std::string>> adt_keys;
+  for (const BcModule::TypeInfo& ti : types) {
+    for (const std::string& v : ti.variants)
+      if (!v.empty()) adt_keys[ti.name].push_back("#adt:" + v);
+    g_adt_keys[file + "::" + ti.name] = adt_keys[ti.name];
+  }
+  // REPL 里类型声明和函数定义是两段: 本模块 records/types 可能为空, 退回
+  // 全局登记表按同一源文件名找。
+  auto lookup_rec_tag = [&](const std::string& rb) -> std::string {
+    auto it = rec_tag.find(rb);
+    if (it != rec_tag.end()) return it->second;
+    std::string tag = record_tag_for(file, rb);
+    return find_record_kind(tag, nullptr) ? tag : std::string();
+  };
+  auto lookup_rec_fields = [&](const std::string& rb) -> std::vector<std::string> {
+    auto it = rec_fields.find(rb);
+    if (it != rec_fields.end()) return it->second;
+    RecordKindR k;
+    if (find_record_kind(record_tag_for(file, rb), &k)) return k.fields;
+    return {};
+  };
+  auto lookup_adt_keys = [&](const std::string& rb) -> std::vector<std::string> {
+    auto it = adt_keys.find(rb);
+    if (it != adt_keys.end()) return it->second;
+    auto gt = g_adt_keys.find(file + "::" + rb);
+    if (gt != g_adt_keys.end()) return gt->second;
+    return {};
+  };
   std::vector<VP> fns(defs.size());   // 下标对齐 defs, 非函数留在空里
   // 每个 def 对应**它自己那个** Fn。重载时 fns[k] 指向重载集的头(同一个 VP),
   // 但第二遍设 env 是逐定义设的 —— 每个实现的定义处环境不同, 所以不能都往
@@ -2927,6 +3795,9 @@ EnvP bind_defs(const std::shared_ptr<BcModule::Base>& base,
     auto f = std::make_shared<Fn>();
     f->name = td.name;
     f->params = fc.params;
+    f->param_defaults = fc.param_defaults;
+    f->vararg = fc.vararg;
+    f->kwarg = fc.kwarg;
     f->param_types = fc.param_types;
     f->ret_type = fc.ret_type;
     f->body = fc.ast;
@@ -2939,6 +3810,30 @@ EnvP bind_defs(const std::shared_ptr<BcModule::Base>& base,
     self->fn = f;
     self->builtin_id = td.func;
     f->code = td.func;
+    // 方法: 第一个参数名 this、标注是它所属模块的具名 record。
+    if (!is_special_name(td.name) && f->params.size() >= 1 &&
+        f->params[0] == "this" && !f->param_types.empty()) {
+      std::string rb = record_ann_base(f->param_types[0]);
+      std::string rtag = lookup_rec_tag(rb);
+      if (!rtag.empty()) {
+        std::vector<std::string> flds = lookup_rec_fields(rb);
+        if (std::find(flds.begin(), flds.end(), td.name) != flds.end())
+          fail("method `" + td.name + "` conflicts with field `" + td.name +
+               "` of record " + rb);
+        register_method(rtag, td.name, flds, f, td.func);
+      }
+    }
+    // 特殊方法: 名字 __xxx__, 第一个参数 this, 标注是本模块的具名 record
+    // 或 ADT 类型。返回值是运算结果本身, 不走二元组约定。
+    if (is_special_name(td.name) && f->params.size() >= 1 &&
+        f->params[0] == "this" && !f->param_types.empty()) {
+      std::string rb = record_ann_base(f->param_types[0]);
+      std::string rtag = lookup_rec_tag(rb);
+      if (!rtag.empty())
+        register_special(td.name, rtag, lookup_rec_fields(rb), f, td.func);
+      for (const std::string& k : lookup_adt_keys(rb))
+        register_special(td.name, k, {}, f, td.func);
+    }
     own[k] = f;
     fns[k] = self;
     // 同名合并: 后者成为重载集的一员, 而不是把前者盖掉。
@@ -3106,6 +4001,7 @@ ModExports load_module_file(const std::string& abs, const std::string& label) {
       }
       BcCompiled c = bc_compile_into(prog, g_base);
       unit.types = c.types;
+      unit.records = c.records;
       unit.defs = c.defs;
       unit.imports = prog.imports;
       unit.exports = prog.exports;
@@ -3130,10 +4026,7 @@ ModExports load_module_file(const std::string& abs, const std::string& label) {
       }
     }
 
-    menv = bind_defs(g_base, unit.defs, menv);
-    // 这个模块里如果有 `iter(x: T)`, 按 T 的构造子登记 —— 跨模块的 for
-    // 靠这张表找到它。
-    register_iter(unit.types, menv);
+    menv = bind_defs(g_base, unit.defs, menv, unit.records, abs, unit.types);
 
     for (size_t k = 0; k < unit.exports.size(); ++k) {
       VP v = env_lookup(menv, unit.exports[k]);
@@ -3239,6 +4132,235 @@ EnvP load_module_ex(const std::string& base_dir, const std::string& spec,
 
 }  // namespace
 
+// ---------------- 只编译不执行 (vela check) ----------------
+//
+// 走和加载器同一套路径解析 (相对文件 / 包导入 / std.* 的 .vela 文件)。
+// 主文件 (命令行上点名的那个) 由 bc_check_file 做完整检查: lex/parse/类型
+// 检查/编译; 导入闭包里的模块只做 lex/parse/编译 —— 这和运行时的加载器一致
+// (运行时也只对主文件跑 checker), 所以"check 过了, 运行时加载到某个模块却
+// 失败"不会发生。
+
+namespace {
+
+std::vector<std::string>& check_stack() {
+  static thread_local std::vector<std::string> st;
+  return st;
+}
+
+std::string check_key(const std::string& p) {
+  return vela::pkg::normalize(vela::pkg::absolute(p));
+}
+
+void check_closure_file(const std::string& abs, const std::string& label,
+                        std::vector<BcDiag>& diags, std::set<std::string>& seen, int& count);
+
+void check_closure_imports(const std::string& from_file, const std::vector<ImportDecl>& imports,
+                           std::vector<BcDiag>& diags, std::set<std::string>& seen, int& count) {
+  const std::string base_dir = from_file.empty() ? std::string(".") : module_dir_of(from_file);
+  for (size_t k = 0; k < imports.size(); ++k) {
+    const ImportDecl& imp = imports[k];
+    std::string abs;
+    if (is_builtin_module(imp.module)) {
+      const std::string lib = stdlib_dir();
+      std::string rel;
+      for (size_t i = 0; i < imp.module.size(); ++i)
+        rel += (imp.module[i] == '.') ? '/' : imp.module[i];
+      abs = lib.empty() ? std::string() : resolve_path(lib, rel);
+      if (lib.empty() || abs.empty()) {
+        BcDiag d;
+        d.kind = "load";
+        d.message = lib.empty()
+            ? "cannot load module '" + imp.module + "': standard library not found (set VELA_STDLIB)"
+            : "cannot load module '" + imp.module + "': not found in standard library (" + lib + ")";
+        diags.push_back(d);
+        continue;
+      }
+    } else {
+      abs = resolve_path(base_dir, imp.module);
+      if (abs.empty() && vela::pkg::valid_import_path(imp.module)) {
+        try {
+          abs = resolve_package(imp.module, base_dir);
+        } catch (const vela::pkg::PkgError& e) {
+          BcDiag d;
+          d.kind = "load";
+          d.message = e.what();
+          diags.push_back(d);
+          continue;
+        }
+      }
+      if (abs.empty()) {
+        BcDiag d;
+        d.kind = "load";
+        d.message = "cannot load module '" + imp.module + "': file not found (base dir " +
+                    (trim_ws(base_dir).empty() ? std::string(".") : base_dir) + ")";
+        diags.push_back(d);
+        continue;
+      }
+      try {
+        check_containment(base_dir, abs);
+      } catch (const VelaError& e) {
+        diags.push_back(bc_split_diag(e.what(), "load"));
+        continue;
+      }
+    }
+
+    const std::string key = check_key(abs);
+    std::vector<std::string>& st = check_stack();
+    bool on_stack = false;
+    for (size_t i = 0; i < st.size(); ++i)
+      if (st[i] == key) { on_stack = true; break; }
+    if (on_stack) {
+      // 和加载器同样的判定: 环是错误, 不是"看过就跳过"。
+      std::string msg = "circular import: ";
+      size_t from = 0;
+      for (size_t i = 0; i < st.size(); ++i)
+        if (st[i] == key) { from = i; break; }
+      for (size_t i = from; i < st.size(); ++i) msg += st[i] + " -> ";
+      msg += key;
+      BcDiag d;
+      d.kind = "load";
+      d.message = msg;
+      diags.push_back(d);
+      continue;
+    }
+    if (!seen.insert(key).second) continue;
+    ++count;
+    check_closure_file(abs, imp.module, diags, seen, count);
+  }
+}
+
+void check_closure_file(const std::string& abs, const std::string& label,
+                        std::vector<BcDiag>& diags, std::set<std::string>& seen, int& count) {
+  std::vector<std::string>& st = check_stack();
+  st.push_back(check_key(abs));
+  std::ifstream in(abs.c_str(), std::ios::binary);
+  if (!in) {
+    BcDiag d;
+    d.kind = "io";
+    d.message = "cannot load module '" + label + "': cannot open file " + abs;
+    diags.push_back(d);
+    st.pop_back();
+    return;
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  const std::string src = ss.str();
+
+  std::vector<Token> toks;
+  Program prog;
+  try {
+    toks = lex(src, abs);
+    prog = parse(toks, abs);
+  } catch (const VelaError& e) {
+    diags.push_back(bc_split_diag(e.what(), "syntax"));
+    st.pop_back();
+    return;
+  } catch (const std::exception& e) {
+    BcDiag d;
+    d.kind = "syntax";
+    d.message = "cannot load module '" + label + "': " + e.what();
+    diags.push_back(d);
+    st.pop_back();
+    return;
+  }
+  // 类型检查只对命令行上点名的文件做 (bc_check_file), 导入模块这里只走
+  // 加载器同款的 parse + 编译。理由: 运行时加载器本来就不过 checker, 检查
+  // 结论要和"加载会不会失败"一致; 另外 checker 目前在泛型高阶调用上会
+  // 栈溢出 (flat_map 那种), 对整条 std 闭包跑它会把 vela check 整个带崩。
+  try {
+    if (!g_base) g_base = std::make_shared<BcModule::Base>();
+    (void)bc_compile_into(prog, g_base);
+  } catch (const VelaError& e) {
+    diags.push_back(bc_split_diag(e.what(), "syntax"));
+  }
+  check_closure_imports(abs, prog.imports, diags, seen, count);
+  st.pop_back();
+}
+
+}  // namespace
+
+void bc_check_imports(const std::string& from_file, const std::vector<ImportDecl>& imports,
+                      std::vector<BcDiag>& diags, std::set<std::string>& seen, int& count) {
+  if (!g_base) g_base = std::make_shared<BcModule::Base>();
+  // 最外层调用时把"正在检查的文件"压进环检测栈 —— 主文件自己不在自己的
+  // import 列表里, 不压的话 A -> B -> A 这条环会被当成"已经看过"跳过。
+  // 递归进来时栈非空 (check_closure_file 已经压了当前文件), 不再重复压。
+  std::vector<std::string>& st = check_stack();
+  const bool pushed = st.empty() && !from_file.empty();
+  if (pushed) st.push_back(check_key(from_file));
+  check_closure_imports(from_file, imports, diags, seen, count);
+  if (pushed) st.pop_back();
+}
+
+// ---------------- 测试模块加载 (vela test) ----------------
+//
+// 测试文件当普通模块加载: 导入照跑、顶层定义按书写顺序绑定 (值此时求值),
+// 只是**不跑 main**。然后把顶层 test_* 函数按定义顺序交出去, 由调用方逐个
+// 调用并捕获失败。顶层裸表达式 (fixture 的副作用) 和正式运行一样会执行。
+
+namespace {
+
+// 测试与基准共用: 把 path 当模块加载, 收集顶层定义里以 prefix 开头的零参函数。
+std::vector<BcTestCase> load_suite_functions(const std::string& path, const std::string& prefix) {
+  bc_install_globals();
+  reset_loader();
+
+  std::ifstream in(path.c_str(), std::ios::binary);
+  if (!in) fail("cannot open file " + path);
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  const std::string src = ss.str();
+
+  const std::string abs = vela::pkg::normalize(vela::pkg::absolute(path));
+  std::vector<Token> toks = lex(src, abs);
+  Program prog = parse(toks, abs);
+  auto type_errors = check_program(prog, abs);
+  if (!type_errors.empty()) throw VelaError(type_errors.front(), "type");
+
+  std::shared_ptr<BcModule> m = bc_compile(prog, abs);
+
+  EnvP env = std::make_shared<Env>();
+  {
+    auto it = g_globals.find("__builtins");
+    if (it != g_globals.end()) env = env_extend(env, "__builtins", it->second);
+  }
+  for (size_t k = 0; k < m->imports.size(); ++k) {
+    const ImportDecl& imp = m->imports[k];
+    env = load_module_ex(module_dir_of(abs), imp.module, imp.alias, imp.names, env);
+  }
+  env = bind_defs(m->base, m->defs, env, m->records, m->file, m->types);
+
+  std::vector<BcTestCase> out;
+  for (size_t k = 0; k < m->defs.size(); ++k) {
+    const BcModule::TopDef& td = m->defs[k];
+    if (!td.is_fn || td.name.rfind(prefix, 0) != 0) continue;
+    VP fn = env_lookup(env, td.name);
+    if (!fn) continue;
+    BcTestCase tc;
+    tc.name = td.name;
+    tc.fn = fn;
+    for (size_t i = 0; i < prog.defs.size(); ++i) {
+      const Definition& d = prog.defs[i];
+      if (d.is_fn && d.name == td.name) {
+        tc.params = (int)d.params.size();
+        break;
+      }
+    }
+    out.push_back(tc);
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<BcTestCase> bc_load_test_suite(const std::string& path) {
+  return load_suite_functions(path, "test_");
+}
+
+std::vector<BcTestCase> bc_load_bench_suite(const std::string& path) {
+  return load_suite_functions(path, "bench_");
+}
+
 // ---------------- rt 的回调 ----------------
 
 void reset_loader() {
@@ -3272,7 +4394,7 @@ VP bc_exec_module(const std::shared_ptr<BcModule>& m) {
   VM vm;
   vm.b = m->base.get();
   (void)vm;   // 顶层定义各自起 VM (bind_defs), 这里只是保留一句"代码库是这一份"
-  env = bind_defs(m->base, m->defs, env);
+  env = bind_defs(m->base, m->defs, env, m->records, m->file, m->types);
 
   VP mainfn = env_lookup(env, "main");
   if (!mainfn) {
@@ -3346,6 +4468,45 @@ size_t env_depth(const EnvP& e) {
 
 }  // namespace
 
+static std::string tref_text(const TypeRefP& r) {
+  if (!r) return "Any";
+  switch (r->k) {
+    case TypeRef::K::Named: return r->name;
+    case TypeRef::K::Var:   return "'" + r->name;
+    case TypeRef::K::List:  return "List(" + (r->args.empty() ? std::string("Any") : tref_text(r->args[0])) + ")";
+    case TypeRef::K::Map:
+      return "Map(" + (r->args.size() > 0 ? tref_text(r->args[0]) : std::string("Any")) + ", " +
+             (r->args.size() > 1 ? tref_text(r->args[1]) : std::string("Any")) + ")";
+    case TypeRef::K::Tuple: {
+      std::string s = "(";
+      for (size_t k = 0; k < r->args.size(); ++k) { if (k) s += ", "; s += tref_text(r->args[k]); }
+      s += ")";
+      return s;
+    }
+    case TypeRef::K::Record: {
+      std::string s = "( ";
+      for (size_t k = 0; k < r->fields.size(); ++k) {
+        if (k) s += ", ";
+        s += r->fields[k].first + ": " + tref_text(r->fields[k].second);
+      }
+      s += " )";
+      return s;
+    }
+    case TypeRef::K::Fn: {
+      std::string s = "fn(";
+      for (size_t k = 0; k < r->args.size(); ++k) { if (k) s += ", "; s += tref_text(r->args[k]); }
+      s += ") -> " + tref_text(r->ret);
+      return s;
+    }
+    case TypeRef::K::Union: {
+      std::string s;
+      for (size_t k = 0; k < r->args.size(); ++k) { if (k) s += " | "; s += tref_text(r->args[k]); }
+      return s;
+    }
+  }
+  return "Any";
+}
+
 BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
                            EnvP env, bool is_def,
                            const std::map<std::string, OuterSig>* outer) {
@@ -3391,6 +4552,12 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
     // Point 是个类型, 而不是"未定义的名字"。
     for (const TypeDef& td : prog.types) {
       OuterSig sg;
+      sg.is_type = true;
+      sg.is_record = td.is_record;
+      if (td.is_record) {
+        for (const auto& f : td.fields)
+          sg.record_fields.push_back(f.first + ": " + tref_text(f.second));
+      }
       out.sigs[td.name] = std::move(sg);
     }
     std::shared_ptr<BcModule> m = bc_compile(prog, file);
@@ -3403,7 +4570,7 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
     }
     EnvP after_imports = env;
 
-    env = bind_defs(m->base, m->defs, env);
+    env = bind_defs(m->base, m->defs, env, m->records, m->file, m->types);
 
     // 环境是不可变链: 绑定顺序就是"从新头往回数"的顺序, 所以取链头那段新增的
     // 节点再倒过来。空名字的节点 (根) 跳过 —— 它只是链的锚点, 不是绑定。

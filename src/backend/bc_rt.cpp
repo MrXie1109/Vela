@@ -22,6 +22,7 @@
 
 #include "bc_cache.h"
 #include "config.h"
+#include "pkg/fsutil.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -63,6 +64,8 @@ void setup_globals() {
 }
 
 }  // namespace
+
+void bc_install_globals() { setup_globals(); }
 
 // ---------------- run 入口 ----------------
 
@@ -210,4 +213,79 @@ void bc_reset() {
   g_base.reset();
   reset_loader();
   g_globals.clear();
+}
+
+// ---------------- 只编译不执行 (vela check) ----------------
+
+// 诊断文字 "<file>:<line>: <msg>" -> 结构化。拆不出位置就整体当消息。
+// Windows 路径自带冒号, 所以和 diag.cpp 一样从右往左找 ":<数字>:"。
+BcDiag bc_split_diag(const std::string& what, const std::string& kind) {
+  BcDiag d;
+  d.kind = kind;
+  d.message = what;
+  size_t colon = std::string::npos, num_beg = 0, num_end = 0;
+  for (size_t i = what.size(); i-- > 0;) {
+    if (what[i] != ':') continue;
+    size_t j = i + 1, e = j;
+    while (e < what.size() && what[e] >= '0' && what[e] <= '9') ++e;
+    if (e == j) continue;
+    if (e >= what.size() || what[e] != ':') continue;
+    colon = i; num_beg = j; num_end = e;
+    break;
+  }
+  if (colon == std::string::npos || colon == 0) return d;
+  d.file = what.substr(0, colon);
+  d.line = std::atoi(what.substr(num_beg, num_end - num_beg).c_str());
+  std::string msg = what.substr(num_end + 1);
+  if (!msg.empty() && msg[0] == ' ') msg.erase(0, 1);
+  const std::string tag = "type error: ";
+  if (msg.rfind(tag, 0) == 0) {
+    d.kind = "type";
+    msg = msg.substr(tag.size());
+  }
+  d.message = msg;
+  return d;
+}
+
+int bc_check_file(const std::string& path, std::vector<BcDiag>& diags) {
+  std::ifstream in(path.c_str(), std::ios::binary);
+  if (!in) {
+    diags.push_back(BcDiag{"", 0, "io", "cannot open file " + path});
+    return 0;
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  const std::string src = ss.str();
+
+  int count = 1;
+  std::set<std::string> seen;
+  seen.insert(vela::pkg::normalize(vela::pkg::absolute(path)));
+
+  std::vector<Token> toks;
+  Program prog;
+  try {
+    toks = lex(src, path);
+    prog = parse(toks, path);
+  } catch (const VelaError& e) {
+    diags.push_back(bc_split_diag(e.what(), "syntax"));
+    return count;
+  } catch (const std::exception& e) {
+    diags.push_back(BcDiag{"", 0, "syntax", e.what()});
+    return count;
+  }
+
+  auto type_errors = check_program(prog, path);
+  for (auto& m : type_errors) diags.push_back(bc_split_diag(m, "type"));
+
+  // 编出字节码但不执行: 建起 g_base (导入闭包的编译往它里面追加), 也把
+  // "checker 放行、编译器过不去"的情况挡在这里。有类型错也照样编 ——
+  // 诊断已经记下了, 这一步只为让后面的导入检查有代码库可用。
+  try {
+    (void)bc_compile(prog, path);
+  } catch (const VelaError& e) {
+    diags.push_back(bc_split_diag(e.what(), "syntax"));
+  }
+
+  bc_check_imports(path, prog.imports, diags, seen, count);
+  return count;
 }

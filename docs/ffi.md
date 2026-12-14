@@ -22,7 +22,7 @@ Two positions take `extern`:
 add(a: Int, b: Int) -> Int = extern "build/libdemo.so"
 
 # 2. value binding — same thing, written as a typed value
-take: (List('T), Int) -> List('T) = extern "build/libdemo.so" "take"
+take: Fn(List('T), Int) -> List('T) = extern "build/libdemo.so" "take"
 ```
 
 The second form needs the explicit symbol name; the first takes it from the
@@ -224,14 +224,14 @@ The project produces exactly one shared library. The libcurl underneath `net.*`
 is linked **statically**, so a consumer still deals with a single file and no
 extra runtime dependency.
 
-Everything else is written in Vela. `list.take`, `list.zip`, `string.lower`,
-`list.filter` are ordinary Vela source — they are short, and writing them in Vela
+Everything else is written in Vela. `core.take`, `core.zip`, `string.lower`,
+`core.filter` are ordinary Vela source — they are short, and writing them in Vela
 keeps the type parameters connected. Only two things stay in C++ that do not look
 like they should:
 
-- `map.get` / `map.set` — the persistent hash trie is the interpreter's own data
+- `core.get` / `core.set` — the persistent hash trie is the interpreter's own data
   structure; the language has no primitive that reaches it.
-- `list.sort_by` — an order of magnitude slower written in Vela.
+- `core.sort_by` — an order of magnitude slower written in Vela.
 
 That is the rule: **C is for speed and for reaching the host, not for
 convenience.**

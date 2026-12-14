@@ -33,7 +33,9 @@ field-type  = ident ":" type ;
 ```
 
 17.3.1 A record type is written with parentheses, `( x: Float, y: Float )`.
-Braces are never a record type — in value position `{ … }` is a Map literal.
+Braces are never a record type — in value position `{ … }` is a Map literal
+(or a Set literal `{ e1, e2, … }`; `{/}` is the empty Set literal, `{}` the
+empty Map).
 
 17.3.2 `type Result(T) = Ok(T) | Err(Str)` declares a parameterised type. The
 parameters are names; there is no separate declaration for them.
@@ -41,10 +43,13 @@ parameters are names; there is no separate declaration for them.
 ## 17.4 Definitions
 
 ```ebnf
-definition  = ident "(" [ param { "," param } ] ")" [ "->" type ] "=" body
+definition  = ident "(" [ params ] ")" [ "->" type ] "=" body
             | ident ":" type "=" expr
             | ident "=" expr ;
-param       = ident [ ":" type ] ;
+params      = param { "," param } [ "*" ident ] [ "..." ident ]
+            | "*" ident [ "..." ident ]
+            | "..." ident ;
+param       = ident [ ":" type ] [ "=" expr ] ;
 ```
 
 ## 17.5 Expressions
@@ -79,13 +84,20 @@ primary     = literal
             | "[" expr ".." expr "]"
             | "{" "}"
             | "{" expr ":" expr { "," expr ":" expr } "}"
+            | "{" expr { "," expr } "}"
             | lambda | match-expr | for-expr | while-expr | if-expr
             | typeof-expr | break-expr | continue-expr | block ;
 
 field-init  = ident ":" expr ;
 
-literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
+literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "Nil" ;
 ```
+
+17.4.1 `= expr` in `param` is a default; `*ident` collects extra positional
+arguments into a `List`, and `...ident` collects unknown keyword arguments into a
+`Map(Str, T)`. At call sites `name = expr` is a keyword argument; `...expr` is
+the unified spread: a `List` spreads positional arguments and a `Map` (with
+`Str` keys) spreads keyword arguments.
 
 17.5.1 The levels run from loosest to tightest:
 `||` `&&` comparisons `|` `^` `&` `..` shift `+ -` `* / %` `**`. The bitwise
@@ -116,7 +128,7 @@ so `f(x)?.y` parses.
 ```ebnf
 lambda      = "fn" lambda-params "=" body ;
 lambda-params = [ ident ]
-              | "(" [ ident { "," ident } ] ")" ;
+              | "(" [ params ] ")" ;
 
 match-expr  = "match" expr { arm } ;
 arm         = pat-or [ "if" expr ] "=>" body ;

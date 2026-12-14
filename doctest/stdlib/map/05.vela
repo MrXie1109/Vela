@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.keys({"a": 1})))

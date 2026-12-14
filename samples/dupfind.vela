@@ -6,8 +6,8 @@
 import std.fs
 import std.os
 import std.hash
-import std.map
-import std.list (sort_by, filter, append)
+import std.core
+import std.core (sort_by, filter, append)
 import std.string
 import std.math
 
@@ -27,9 +27,12 @@ main() =
   real = filter(pairs, fn(kv) = kv[1] != "")
 
   groups = for kv in real, acc = {} =>
-    map.set(acc, kv[1], append(map.get(acc, kv[1], []), [kv[0]]))
+    key = kv[1]
+    old = if core.has(acc, key) then acc[key] else []
+    acc[key] = append(old, [kv[0]])
+    acc
 
-  dups = filter(for k in map.keys(groups) => (k, map.get(groups, k, [])),
+  dups = filter(for k in core.keys(groups) => (k, groups[k]),
                 fn(kv) = length(kv[1]) > 1)
 
   if length(dups) == 0 then print("no duplicates")

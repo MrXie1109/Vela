@@ -28,6 +28,11 @@ struct OuterSig {
   bool                     is_module = false;
   std::vector<std::string> params;
   std::string              ret;
+  // 上一段 REPL 声明的类型(record): 字段类型按 "name: type" 文本带过来,
+  // 让下一段的类型检查器和同一文件里一样认识它。
+  bool                     is_type = false;
+  bool                     is_record = false;
+  std::vector<std::string> record_fields;
 };
 
 /// 返回错误消息列表, 空表示通过。消息形如 "<file>:<line>: 类型错误: ..."

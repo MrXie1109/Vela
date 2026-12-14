@@ -1,0 +1,5 @@
+b"hi"
+length(b"hi")
+b"hi"[0]
+append(b"hi", b" there")
+b"\x00\xff"

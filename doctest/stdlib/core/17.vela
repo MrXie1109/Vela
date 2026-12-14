@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.index_of(["a", "b"], "b")))

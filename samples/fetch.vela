@@ -4,7 +4,7 @@
 
 import std.net
 import std.regex
-import std.list (sort_by)
+import std.core (sort_by)
 import std.string
 
 main() =

@@ -1,0 +1,2 @@
+apply(f: (Int) -> Int) -> Int = f(1)
+print(1)

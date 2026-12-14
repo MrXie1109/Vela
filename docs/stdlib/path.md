@@ -87,4 +87,28 @@ vela> print(Str(path.set_extension("a.txt", ".md")))
 a.md
 ```
 
+### relative(base: Str, target: Str) -> Str
+Relative path from `base` to `target`. Both sides are normalized first, the
+common prefix is removed, the remaining `base` segments become `..`, and the
+remaining `target` segments are appended; identical paths give `"."`. When no
+relative path can be formed — different roots (absolute vs relative, different
+drive/UNC roots) or either side still has a leading `..` after normalization —
+it returns `normalize(target)`.
+
+    path.relative("a/b/c", "a/b/d/e.txt")   # "../d/e.txt"
+    path.relative("a/b", "a/b")             # "."
+
+### match_glob(path: Str, pattern: Str) -> Bool
+Whole-path wildcard match, purely lexical (no file system, no `.`/`..`
+resolution). Separators are normalized to `/` on both sides and the roots must
+match. Segments are compared one by one, so `*`, `?` and `[...]` never cross
+`/`: `*` is zero or more characters, `?` exactly one, `[abc]` / `[a-z]` /
+`[!0-9]` (or `[^0-9]`) a character class with negation. `**` as a whole segment
+matches zero or more full segments; consecutive `*` inside a segment behave
+like `*`. `*` also matches a leading dot, and an unclosed `[` is a literal.
+
+    path.match_glob("a/b.txt", "a/*.txt")   # true
+    path.match_glob("a/b/c.txt", "a/**/*.txt") # true
+    path.match_glob("a/b/c.txt", "a/*.txt") # false
+
 ---

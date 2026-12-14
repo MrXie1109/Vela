@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.each({"a": 1}, fn(k, v) = print(k))))

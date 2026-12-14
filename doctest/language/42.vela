@@ -1,0 +1,11 @@
+import std.memory
+import std.serialize
+raw = serialize.encode(( name: "vela", n: 2 ))
+serialize.decode(raw)
+mem_demo() =
+  p = memory.alloc(b"hi")
+  memory.awrite(p, b"ok")
+  v = memory.read(p)
+  memory.free(p)
+  v
+mem_demo()

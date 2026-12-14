@@ -1,3 +1,0 @@
-import std.list
-
-print(Str(list.starts_with([1, 2, 3], [1, 2])))

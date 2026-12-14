@@ -1,2 +1,2 @@
-import std.list
-list.sort_by([3, 1, 2], fn(x) = x)
+import std.core
+core.sort_by([3, 1, 2], fn(x) = x)

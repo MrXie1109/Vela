@@ -22,8 +22,7 @@ import std.io
 import std.net
 import std.fs
 import std.string
-import std.list
-import std.map
+import std.core
 import std.math
 import std.json
 import "../programs/cache_deps_a" as a
@@ -41,23 +40,24 @@ unwrap(r) =
 type WordCount = ( word: Str, count: Int )
 
 count_words(text: Str) -> Map(Str, Int) =
-  words = text |> string.split(" ")
+  words = unwrap(string.split(text, " "))
   words = for w in words if length(w) > 0 => string.lower(w)
   for w in words, acc = {} =>
-    map.set(acc, w, map.get(acc, w, 0) + 1)
+    acc[w] = if core.has(acc, w) then acc[w] + 1 else 1
+    acc
 
 top(counts: Map(Str, Int), n: Int) -> List(WordCount) =
   rows = for (k, v) in (counts) => ( word: k, count: v )
-  rows = list.sort_by(rows, fn(r) = 0 - r.count)
-  list.take(rows, n)
+  rows = core.sort_by(rows, fn(r) = 0 - r.count)
+  core.take(rows, n)
 
 case_tool() =
   # 路径相对工作目录, 从仓库根跑
   text = unwrap(*fs.read_file("goal/sample.txt"))
   counts = count_words(text)
   best = top(counts, 2)
-  assert(map.get(counts, "the", 0) == 3, "count the")
-  assert(map.get(counts, "cat", 0) == 2, "count cat")
+  assert(core.get(counts, "the", 0) == 3, "count the")
+  assert(core.get(counts, "cat", 0) == 2, "count cat")
   assert(length(best) == 2, "top 2")
   assert(best[0].word == "the", "first is the")
   assert(best[1].word == "cat", "second is cat")
@@ -342,20 +342,20 @@ case_parse_int() =
 # io.write_err / net.post 需要外部环境, 不在这里。
 case_stdlib_more() =
   # ---- list: reverse / drop / concat / find / index_of ----
-  print(Str(list.reverse([1, 2, 3])))
-  print(Str(list.reverse([])))
-  print(Str(list.drop([1, 2, 3, 4], 2)))
-  print(Str(list.drop([1, 2], 5)))                    # 超过长度给空表
-  print(Str(list.concat([[1, 2], [], [3]])))
-  print(Str(list.find([1, 2, 3], fn(x) = x > 1, 0)))
-  print(Str(list.find([1, 2, 3], fn(x) = x > 9, -1))) # 找不到给默认值
-  print(Str(list.index_of(["a", "b"], "b")))
-  print(Str(list.index_of(["a"], "z")))               # 找不到给 -1
+  print(Str(core.reverse([1, 2, 3])))
+  print(Str(core.reverse([])))
+  print(Str(core.drop([1, 2, 3, 4], 2)))
+  print(Str(core.drop([1, 2], 5)))                    # 超过长度给空表
+  print(Str(core.concat([[1, 2], [], [3]])))
+  print(Str(core.find([1, 2, 3], fn(x) = x > 1)))
+  print(Str(core.find([1, 2, 3], fn(x) = x > 9))) # 找不到给 -1
+  print(Str(core.index_of(["a", "b"], "b")))
+  print(Str(core.index_of(["a"], "z")))               # 找不到给 -1
 
   # ---- map: has ----
   m = {"k": 1}
-  print(Str(map.has(m, "k")))
-  print(Str(map.has(m, "nope")))
+  print(Str(core.has(m, "k")))
+  print(Str(core.has(m, "nope")))
 
   # ---- string: trim 三兄弟 / upper / parse_float ----
   print("[" + string.trim("  hi  ") + "]")
@@ -406,7 +406,7 @@ main() =
 # [3, 4]
 # []
 # [1, 2, 3]
-# 2
+# 1
 # -1
 # 1
 # -1

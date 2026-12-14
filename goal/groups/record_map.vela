@@ -6,8 +6,8 @@
 #
 # 所以花括号里一律是表达式对（Map），圆括号里 `名字: 值` 才是 Record。
 
-import std.map
-import std.list (zip)
+import std.core
+import std.core (zip)
 
 type Point = ( x: Int, y: Int )
 
@@ -23,8 +23,13 @@ describe(x: Float) -> Str = "float"
 
 # 迭代协议的示范: 任何类型 + 一个 iter 函数 = 可迭代
 type T1 = T1(Int)
-iter(t: T1) = match t
-  T1(n) => [n]
+type T1Iter = T1Iter(Int, Bool)
+
+__iter__(this: T1) -> (T1, T1Iter) = match this
+  T1(n) => (this, T1Iter(n, false))
+
+__next__(this: T1Iter) -> (T1Iter, Any) = match this
+  T1Iter(n, done) => if done then (this, Err("done")) else (T1Iter(n, true), Ok(n))
 
 shift(p: Point, dx: Int) -> Point =
   # 字段赋值是糖：p.x = v 展开成 p = (p with x: v)
@@ -55,28 +60,28 @@ main() =
   # ---- Map ----
   m = {"a": 1, "b": 2}
   assert(m["a"] == 1, "map literal")
-  assert(map.get(m, "b", 0) == 2, "map.get")
+  assert(core.get(m, "b", 0) == 2, "core.get")
 
   # 键可以是任意表达式
   k = "key"
   m2 = {k: 1, "x" + "y": 2}
-  assert(map.get(m2, "key", 0) == 1, "computed key")
-  assert(map.get(m2, "xy", 0) == 2, "concatenated key")
+  assert(core.get(m2, "key", 0) == 1, "computed key")
+  assert(core.get(m2, "xy", 0) == 2, "concatenated key")
 
   # 键可以是数字
   m3 = {1: "one", 2: "two"}
-  assert(map.get(m3, 1, "") == "one", "int key")
+  assert(core.get(m3, 1, "") == "one", "int key")
 
   # 空花括号是空 Map
   e = {}
-  assert(map.len(e) == 0, "empty map")
+  assert(core.len(e) == 0, "empty map")
   assert(type(e) == Map, "{} is a Map")
 
   # 动态构造用 from_entries
   ks = ["a", "b"]
   vs = [1, 2]
-  m4 = map.from_entries(zip(ks, vs))
-  assert(map.get(m4, "a", 0) == 1, "from_entries")
+  m4 = core.from_entries(zip(ks, vs))
+  assert(core.get(m4, "a", 0) == 1, "from_entries")
 
   # ---- 多层字段赋值 ----
   # 展开成嵌套的 with: a.b.c = v  ==>  a = (a with b: (a.b with c: v))
@@ -109,7 +114,7 @@ main() =
   assert((for (k, v) in {"a": 1} => k) == ["a"], "map iter gives pairs")
   assert(length({"a": 1, "b": 2}) == 2, "length of map is key count")
 
-  # 自定义类型: 写一个 iter(x) -> List 就能被 for 遍历
+  # 自定义类型: __iter__ 返回迭代器, __next__ 用 (新迭代器, Ok/Err) 推进
   assert((for x in T1(7) => x + 1) == [8], "custom iter")
 
   # ---- 元组和分组不受影响 ----

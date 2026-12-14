@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.ends_with([1, 2, 3], [3])))

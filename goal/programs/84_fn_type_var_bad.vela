@@ -1,0 +1,3 @@
+﻿use_pair(f: Fn('T, 'T) -> 'T) -> Any = 1
+bad(a: Int, b: Str) -> Int = a
+main() = print(Str(use_pair(bad)))

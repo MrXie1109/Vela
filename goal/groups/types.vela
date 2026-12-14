@@ -20,7 +20,7 @@
 
 # 规范 7.5、7.9: 字段类型写对了, 记录就按那个类型流转。`with` 产出一个新
 # 记录, 原记录一个字段都不动。
-import std.map
+import std.core
 
 type Point = ( x: Float, y: Float )
 
@@ -265,7 +265,7 @@ tree_sum(t: Tree) -> Int =
     Node(l, v, r) => tree_sum(l) + v + tree_sum(r)
 
 # ---- 函数类型 ----
-apply(f: (Int) -> Int, x: Int) -> Int = f(x)
+apply(f: Fn(Int) -> Int, x: Int) -> Int = f(x)
 
 # ---- 返回联合 ----
 may_fail(n: Int) -> Int | Str =

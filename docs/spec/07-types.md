@@ -23,6 +23,7 @@ diagnostic.
 | Float | `Float` | IEEE 754 binary64 |
 | Bool | `Bool` | |
 | Str | `Str` | UTF-8 text |
+| Bytes | `Bytes` | immutable byte sequence |
 | Nil | `Nil` | the one empty value |
 | List | `List(T)` | ordered, variable length |
 | Tuple | `(T1, T2, …)` | fixed length, positional access |
@@ -30,6 +31,7 @@ diagnostic.
 | Range | `Range` | lazy integer interval |
 | Adt | **constructor name** (`Ok` / `Circle` / `Empty`) | tagged union |
 | Map | `Map(K, V)` | key-value pairs |
+| Set | `Set(T)` | unique elements (unordered, persistent HAMT) |
 | Fn | function | closure |
 | Builtin | built-in function | standard library |
 | Pending | — | pending value, see 7.7 |
@@ -49,7 +51,7 @@ number of **characters** (UTF-8 code points), not the number of bytes.
 
 7.2.5 `Nil` is a value, not "missing". There are no uninitialized bindings.
 
-7.2.6 `List`, `Tuple`, `Record` and `Map` are immutable (see 3.1.1).
+7.2.6 `List`, `Tuple`, `Record`, `Map` and `Set` are immutable (see 3.1.1).
 
 7.2.7 **Pending** is the tag of a pending value, see 7.7. It is not a type that
 user code can construct.
@@ -104,7 +106,27 @@ is incompatible.
 7.4.5 A `Record` type MUST be compared field by field by name. A different number
 of fields, or the same name with a different type, is incompatible.
 
-7.4.6 `Map(K, V)` MUST be compared on both the key and the value side.
+7.4.5a A named `Record` type declared by `type T = ( … )` is distinguished by its
+name: two named record types are never the same type, even with isomorphic
+fields (same-named types in different modules are unrelated). Anonymous record
+types written inline as `( … )` remain structural per 7.4.5.
+
+7.4.5b An anonymous record value MAY be converted to a named record type at a
+position expecting that name (parameter, return, annotated top-level constant);
+a named record value MUST NOT be implicitly converted to another named type. At
+runtime a named record value carries a tag derived from the type name and its
+module.
+
+7.4.6 `Map(K, V)` MUST be compared on both the key and the value side. `Set(T)` MUST be compared as a key set, independent of order; an empty Set (written `{/}`) is not equal to an empty Map (`{}`).
+
+
+7.4.7 A function type is written `Fn(T1, T2, …) -> R`; omitting the return type
+means `R = Any`, and `Fn(...)` alone also returns `Any`. `Fn(Int)` is a
+one-parameter function; `Fn(Int) -> Int` takes `Int` and returns `Int`.
+
+7.4.8 Omitting the parameter list (`Fn` or `Fn -> R`) means any number of
+positional and keyword arguments, all of type `Any`; an omitted return type is
+`Any`. `Fn()` is explicitly zero positional parameters, not arbitrary arity.
 
 ## 7.5 Where Annotations May Appear
 
@@ -112,18 +134,14 @@ of fields, or the same name with a different type, is incompatible.
 
 a) function parameter: `f(a: Int) = …`;
 b) function return: `f(a: Int) -> Str = …`;
-c) constant definition: `x: Int = …`.
+c) constant definition: `x: Int = …`;
+d) block variable binding: `a: Int = 5`.
 
-7.5.2 A binding (a `=` inside a block) MUST NOT carry a type annotation. This is a
-grammar restriction:
-
-```console
-vela> f() =
-  ...   x: Int = 1
-  File "<repl>", line 2
-    x: Int = 1
-SyntaxError: binding requires =
-```
+7.5.2 A block variable may carry a type annotation. A later unannotated rebind
+`a = v` MUST have `v` accepted by the current annotated type, otherwise it is a
+type diagnostic; to change the type explicitly write `a: Str = "str"` again.
+An unannotated `a = 5` is equivalent to `a: Any = 5`: later rebinds such as
+`a = "str"` do not report a type error (reads still use the inferred value type).
 
 7.5.3 Without an annotation the type is determined by inference; a type that
 cannot be inferred falls under 7.6.
@@ -145,12 +163,17 @@ f) use of a record field that does not exist;
 g) an undefined constructor name, or the wrong number of arguments for one;
 h) two definitions with the same name and signature;
 i) a type parameter of a definition that no parameter determines (7.10.3);
-j) a type parameter that cannot be inferred at a call site (7.10.4).
+j) a type parameter that cannot be inferred at a call site (7.10.4);
+k) within one call or one annotation check, the same type variable `'T` must not
+   be inferred as two different types: `Fn('T, 'T) -> 'T` must reject
+   `(Int, Str) -> Int`, and a generic `f(x: 'T, y: 'T)` must reject
+   `f(1, "s")`. A type variable must not degrade to `Any` on an inference
+   conflict; only an explicit `Any` disables checking.
 
 7.6.2 An implementation MAY let the following through (this is not a defect):
 
-a) a position annotated with a function type (`(Int) -> Int`) accepts any function
-   value;
+a) `Fn` / `Fn -> T` with an omitted parameter list only requires a function
+   value; any parameters are accepted, while the return type is still compared;
 b) the type arguments of a named type are compared only when both sides spell them
    out: `Result(Int)` against `Result(Str)` MUST be rejected, while a bare
    `Result` against `Result(Int)` compares names only. A type whose structure is
@@ -169,8 +192,7 @@ g) when a named type is expected and the argument is a non-constructor value, no
 h) when a type parameter name appears in a type declaration (`T` in
    `type Result(T)`), it is treated as undetermined everywhere inside that
    declaration and takes no part in comparison;
-i) when one type parameter receives different types in different argument
-   positions, it is treated as undetermined.
+i) a position annotated `Any` is not type-checked.
 
 7.6.3 An implementation MUST NOT reject a legal program from 7.6.2 in order to be
 "stricter". A false positive is a defect; a false negative is not.

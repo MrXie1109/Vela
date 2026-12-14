@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.filter({"a": 1, "b": 2}, fn(k, v) = v > 1)))

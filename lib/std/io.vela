@@ -9,7 +9,7 @@
 #   write_err 走 stderr, 而且立刻刷 (报错晚到就没有意义了)
 #   flush     把有序通道灌干之后刷 stdout —— "什么时候落地"是它的事
 
-type Result(T) = Ok(T) | Err(Str)
+import std.core (Result)
 
 export read_line, read_all, prompt, write, write_err, flush
 

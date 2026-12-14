@@ -1,0 +1,150 @@
+# stdlib-iter: std.iter 惰性迭代器的接口面与惰性验证。
+#
+# 固定的几条约定:
+#   - 构造器只是包一层状态, 不取元素; take 作用在无限序列 (nats) 上必须能停
+#   - 成员方法是 (当前对象, 新迭代器): 原迭代器可继续用, 表达式值是新迭代器
+#   - 模块函数 iter.map(it, f) 与成员方法 it.map(f) 两个入口都通
+#   - 终结操作 (any/all/find) 找到答案就停, collect 之外不物化
+#
+# 无限自然数 nats(): repeat(0) 无限 0, enumerate 配上序号, 取序号就是 0,1,2,...
+
+import std.iter
+
+nats() = iter.repeat(0).enumerate().map(fn(p) = p[0])
+
+case_construct() =
+  assert(iter.empty().collect() == [], "empty")
+  assert(iter.from_list([1, 2, 3]).collect() == [1, 2, 3], "from_list")
+  assert(iter.range(1, 5).collect() == [1, 2, 3, 4], "range half open")
+  assert(iter.range(1, 5, 2).collect() == [1, 3], "range step")
+  assert(iter.range(5, 1, 0 - 2).collect() == [5, 3], "range negative step")
+  assert(iter.range(3, 3).collect() == [], "range empty")
+  assert(iter.range(1, 5, 0).collect() == [], "range zero step")
+  assert(iter.once(7).collect() == [7], "once")
+  assert(iter.repeat("a").take(3).collect() == ["a", "a", "a"], "repeat")
+  assert(iter.cycle([1, 2]).take(5).collect() == [1, 2, 1, 2, 1], "cycle")
+  assert(iter.cycle([]).collect() == [], "cycle empty")
+  assert(iter.from_list(["a", "b", "c"]).take(2).collect() == ["a", "b"], "take")
+  assert(iter.from_list([1, 2, 3]).take(0).collect() == [], "take 0")
+  assert(iter.from_list([1, 2, 3]).take(9).collect() == [1, 2, 3], "take overshoot")
+  print("  construct")
+
+case_transform() =
+  assert(iter.from_list([1, 2, 3]).map(fn(x) = x * 2).collect() == [2, 4, 6], "map")
+  assert(iter.map([1, 2, 3], fn(x) = x * 2).collect() == [2, 4, 6], "map list")
+  even = fn(x) = x % 2 == 0
+  assert(iter.from_list([1, 2, 3, 4]).filter(even).collect() == [2, 4], "filter")
+  assert(iter.filter([1, 2, 3, 4], even).collect() == [2, 4], "filter list")
+  assert(iter.from_list([1, 2, 3]).skip(2).collect() == [3], "skip")
+  assert(iter.from_list([1, 2, 3]).skip(0).collect() == [1, 2, 3], "skip 0")
+  assert(iter.from_list([1, 2, 3]).skip(9).collect() == [], "skip overshoot")
+  small = fn(x) = x < 3
+  assert(iter.from_list([1, 2, 3, 1]).take_while(small).collect() == [1, 2], "take_while")
+  assert(iter.take_while(iter.from_list([3, 1]), small).collect() == [], "take_while none")
+  za = iter.from_list([1, 2]).zip(iter.from_list(["a", "b", "c"])).collect()
+  assert(za == [(1, "a"), (2, "b")], "zip short")
+  zb = iter.from_list([1, 2]).zip(["a", "b"]).collect()
+  assert(zb == [(1, "a"), (2, "b")], "zip list")
+  zc = iter.zip(iter.from_list([1]), iter.from_list([9])).collect()
+  assert(zc == [(1, 9)], "module zip")
+  assert(iter.from_list([5, 6]).enumerate().collect() == [(0, 5), (1, 6)], "enumerate")
+  assert(iter.enumerate([7]).collect() == [(0, 7)], "enumerate list")
+  chained = iter.from_list([1, 2]).chain(iter.from_list([3, 4])).collect()
+  assert(chained == [1, 2, 3, 4], "chain")
+  assert(iter.from_list([]).chain([1, 2]).collect() == [1, 2], "chain list")
+  ch2 = iter.chain(iter.from_list([1]), [2, 3]).collect()
+  assert(ch2 == [1, 2, 3], "module chain")
+  print("  transform")
+
+case_terminal() =
+  add = fn(acc, x) = acc + x
+  even = fn(x) = x % 2 == 0
+  assert(iter.fold(iter.from_list([1, 2, 3]), 0, add) == 6, "module fold")
+  assert(iter.from_list([1, 2, 3]).fold(10, fn(acc, x) = acc - x) == 4, "method fold")
+  assert(iter.from_list([1, 2]).fold("", fn(acc, x) = acc + Str(x)) == "12", "fold str")
+  assert(iter.empty().fold(5, add) == 5, "fold empty")
+  assert(iter.collect(iter.from_list([1, 2])) == [1, 2], "module collect")
+  assert(iter.from_list([1, 2, 3]).count() == 3, "count")
+  assert(iter.empty().count() == 0, "count empty")
+  assert(iter.count(iter.from_list([1, 2])) == 2, "module count")
+  assert(iter.range(0, 1000000).any(fn(x) = x == 7), "any short circuit")
+  assert(!iter.from_list([1, 3]).any(even), "any false")
+  assert(iter.from_list([2, 4]).all(even), "all")
+  assert(iter.empty().all(even), "all empty")
+  assert(!iter.range(0, 1000000).all(fn(x) = x < 5), "all short circuit")
+  assert(iter.range(0, 1000000).find(fn(x) = x > 10) == Ok(11), "find")
+  assert(iter.from_list([1, 2]).find(fn(x) = x > 9) == Err("iter: not found"), "find miss")
+  assert(iter.find(iter.from_list([4, 5]), fn(x) = x == 5) == Ok(5), "module find")
+  assert(iter.from_list([1, 2, 3]).last() == Ok(3), "last")
+  assert(iter.empty().last() == Err("iter: empty"), "last empty")
+  assert(iter.last(iter.from_list([4, 5])) == Ok(5), "module last")
+  print("  terminal")
+
+case_module_entry() =
+  it = iter.from_list([1, 2, 3])
+  assert(iter.map(it, fn(x) = x * 2).collect() == [2, 4, 6], "module map entry")
+  assert(iter.filter(it, fn(x) = x > 1).collect() == [2, 3], "module filter entry")
+  assert(iter.take(it, 2).collect() == [1, 2], "module take entry")
+  assert(iter.take_while(it, fn(x) = x < 2).collect() == [1], "module take_while entry")
+  assert(iter.skip(it, 1).collect() == [2, 3], "module skip entry")
+  assert(iter.from_list([1, 2, 3]).collect() == [1, 2, 3], "original untouched")
+  print("  module")
+
+case_for() =
+  squares = for x in iter.from_list([1, 2, 3]) => x * x
+  assert(squares == [1, 4, 9], "for iterator")
+  assert((for x in iter.empty() => x) == [], "for empty")
+  guarded = for x in iter.from_list([1, 2, 3, 4]) if x % 2 == 0 => x
+  assert(guarded == [2, 4], "for guard")
+  total = for x in iter.from_list([1, 2, 3]), acc = 0 => acc + x
+  assert(total == 6, "for accumulator")
+  pairs = for x in iter.from_list([1, 2, 3]), y in ["a", "b"] => (x, y)
+  assert(pairs == [(1, "a"), (2, "b")], "for zip clauses")
+  cut = for x in nats() =>
+    if x >= 4 then break
+    x
+  assert(cut == [0, 1, 2, 3], "for infinite break")
+  print("  for")
+
+case_lazy() =
+  assert(nats().take(5).collect() == [0, 1, 2, 3, 4], "infinite take 5")
+  assert(nats().skip(3).take(3).collect() == [3, 4, 5], "infinite skip")
+  assert(nats().take_while(fn(x) = x < 3).collect() == [0, 1, 2], "infinite take_while")
+  assert(nats().map(fn(x) = x * 10).take(3).collect() == [0, 10, 20], "infinite map")
+  first = nats().filter(fn(x) = x % 3 == 0).take(4).collect()
+  assert(first == [0, 3, 6, 9], "infinite filter")
+  zipped = nats().zip(nats().map(fn(x) = x + 100)).take(2).collect()
+  assert(zipped == [(0, 100), (1, 101)], "infinite zip")
+  assert(nats().enumerate().take(2).collect() == [(0, 0), (1, 1)], "infinite enumerate")
+  assert(nats().chain(iter.from_list([99])).take(3).collect() == [0, 1, 2], "chain lazy")
+  assert(iter.repeat(1).map(fn(x) = x + 1).take(2).collect() == [2, 2], "repeat map")
+  print("  lazy")
+
+case_receiver() =
+  base = iter.from_list([1, 2, 3])
+  evens = base.filter(fn(x) = x % 2 == 0)
+  assert(base.collect() == [1, 2, 3], "method leaves receiver")
+  assert(evens.collect() == [2], "new iterator")
+  plus = base.map(fn(x) = x + 1)
+  assert(plus.collect() == [2, 3, 4], "receiver reusable")
+  assert(base.collect() == [1, 2, 3], "still untouched")
+  print("  receiver")
+
+*case_construct()
+*case_transform()
+*case_terminal()
+*case_module_entry()
+*case_for()
+*case_lazy()
+*case_receiver()
+print("iter ok")
+
+# --- 期望输出 ---
+#   construct
+#   transform
+#   terminal
+#   module
+#   for
+#   lazy
+#   receiver
+# iter ok

@@ -39,7 +39,12 @@ enum class Tag {
   // 惰性整数区间: `1..10` 不带方括号时的样子。左边端点是 items[0], 右边是
   // items[1], 闭区间。它不物化成 List —— `for x in 1..10` 直接按索引走。
   // 加在末尾: 前面的编号不动。
-  Range
+  Range,
+  // 字节串: 内容是不可变字节序列, 存在 s 里。
+  Bytes,
+  // 集合: 和 Map 共用持久化哈希 trie, hamt 里每个键映射到 Nil。
+  // 加在末尾: 前面的编号不动。
+  Set
 };
 
 struct Value;
@@ -60,6 +65,10 @@ using EnvP = std::shared_ptr<Env>;
 struct Fn {
   std::string              name;    // 具名函数才能做尾调用优化, lambda 是空
   std::vector<std::string> params;
+  // 默认值: 与 params 等长; 下标是该默认值表达式的字节码函数号, -1 = 没有。
+  std::vector<int>         param_defaults;
+  std::string              vararg;   // *args 的名字, 空 = 没有
+  std::string              kwarg;    // **kw 的名字, 空 = 没有
   // 参数的**类型标注**, 与 params 等长, 空串表示没标注(任何类型都行)。
   // 重载解析靠它 —— 没标注的参数在匹配时算"永远接受"。
   std::vector<std::string> param_types;   // 与 params 等长, 空串 = 没标注
@@ -159,6 +168,8 @@ bool is_int(const VP& v);
 VP mk_float(double v);
 VP mk_bool(bool v);
 VP mk_str(const std::string& v);
+/// 字节串字面量 / 序列化结果的载体。内容是原始字节, 可以含 NUL。
+VP mk_bytes(const std::string& v);
 VP mk_list(std::vector<VP> xs);
 VP mk_tuple(std::vector<VP> xs);
 
@@ -174,15 +185,18 @@ VP mk_tuple(std::vector<VP> xs);
 ///   Map   -> (键, 值) 二元组, 按插入顺序
 ///   Str   -> 单个字符(按码点, 不是字节)
 ///
-/// 都不认时, for 会去找用户定义的 `iter(x) -> List` —— 协议是开放的,
-/// 自定义类型实现这个函数就能被遍历。
+/// 都不认时, for 会去找用户定义的特殊方法 `__iter__(this) -> List` ——
+/// 协议是开放的, 自定义类型实现这个方法就能被遍历。
 ///
 /// 返回 false 表示不满足协议, why 里写清是什么挡住了它 —— 那条消息会原样
 /// 出现在 `for` 的报错里。
 bool as_iterable(const VP& v, std::vector<VP>& out, std::string& why);
 VP mk_adt(const std::string& name, std::vector<VP> args);
 VP mk_record(std::vector<std::pair<std::string, VP>> fs);
+/// 返回带类型名 tag 的 record 拷贝; 已带同一 tag 时原样返回。
+VP retag_record(const VP& v, const std::string& tag);
 VP mk_map(std::vector<std::pair<VP, VP>> es);
+VP mk_set(std::vector<VP> keys);
 /// 惰性整数闭区间 lo..hi。不建表, 迭代时按索引算。
 VP mk_range(int64_t lo, int64_t hi);
 /// 类型值的"零值": `Int()` 是 0、`Str()` 是 ""。认不出的类型给 nullptr。
@@ -257,6 +271,12 @@ VP  map_get(const VP& m, const VP& k);
 bool map_has(const VP& m, const VP& k);
 VP  map_set(const VP& m, const VP& k, const VP& v);
 VP  map_remove(const VP& m, const VP& k);
+
+// Set 与 Map 共用 HAMT; 这些操作只收 Set (map_get/map_entries 也收 Set)。
+VP  mk_set(std::vector<VP> keys);
+bool set_has(const VP& s, const VP& k);
+VP  set_add(const VP& s, const VP& k);
+VP  set_remove(const VP& s, const VP& k);
 
 /// Map 的键值对序列, 按**哈希顺序**。第一次访问时从 trie 展开并缓存。
 const std::vector<std::pair<VP, VP>>& map_entries(const VP& v);

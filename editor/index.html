@@ -1,0 +1,3027 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vela 编辑器</title>
+<link rel="icon" href="data:,">
+<script>
+/* 尽早确定主题，避免首屏闪一下：读取 localStorage 的 vela-editor-theme，缺省跟随系统 */
+(function () {
+  try {
+    var p = localStorage.getItem('vela-editor-theme') || 'system';
+    var t = (p === 'light' || p === 'dark') ? p : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  }
+})();
+</script>
+<style>
+  /* ============ 主题变量：深色（默认） / 浅色 ============ */
+  :root {
+    color-scheme: dark;
+    --bg: #1b1d21;
+    --panel: #202327;
+    --panel-2: #262a2f;
+    --panel-3: #2c3138;
+    --border: #32363d;
+    --border-strong: #424852;
+    --text: #d7dae0;
+    --text-dim: #aab1bc;
+    --muted: #808894;
+    --accent: #4f8cc9;
+    --accent-bg: #22344a;
+    --accent-bg-hover: #29405c;
+    --accent-border: #3c6590;
+    --accent-text: #d3e5f8;
+    --err: #f26d6d;
+    --err-text: #ff8f8f;
+    --err-soft: rgba(242, 109, 109, 0.10);
+    --err-band: rgba(242, 109, 109, 0.085);
+    --err-band-border: rgba(242, 109, 109, 0.55);
+    --ok: #74bf93;
+    --warn: #e0b060;
+    --gutter-bg: #181a1e;
+    --gutter-text: #5d6570;
+    --gutter-cur: #b6bec9;
+    --gutter-err-text: #ff9090;
+    --gutter-err-bg: rgba(242, 109, 109, 0.10);
+    --caret: #eef1f5;
+    --sel-bg: rgba(78, 128, 194, 0.40);
+    --btn-bg: #262a2f;
+    --btn-hover: #2c3138;
+    --btn-active: #323942;
+    --diag-hover: #262a2f;
+    --cons-bg: #1a1c20;
+    --cons-text: #cfd4dc;
+    --cons-meta: #7d8694;
+    --cons-err: #ff9a9a;
+    --cons-ok: #74bf93;
+    --cons-warn: #e0b060;
+    --popup-bg: #23262b;
+    --popup-border: #3f454f;
+    --popup-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+    --popup-hover: #2b3037;
+    --popup-active: #2c3e54;
+    --popup-text: #e8ebef;
+    --popup-detail: #7d8694;
+    --badge-bg: #31363e;
+    --badge-text: #aab1bc;
+    --scroll-thumb: #3a3f47;
+    --scroll-thumb-hover: #4a515c;
+    --hl-kw: #c678dd;
+    --hl-type: #e5c07b;
+    --hl-builtin: #56b6c2;
+    --hl-module: #4ec9b0;
+    --hl-member: #61afef;
+    --hl-fn: #61afef;
+    --hl-string: #98c379;
+    --hl-fstr-brace: #e06c75;
+    --hl-fstr-spec: #d19a66;
+    --hl-bytes: #ce9178;
+    --hl-number: #d19a66;
+    --hl-comment: #6a737d;
+    --hl-op: #aab1bc;
+    --hl-punct: #7f8895;
+    --hl-plain: #d7dae0;
+    --hl-invalid: #ff7b7b;
+    --gutter-w: 56px;
+    --line-h: 22px;
+    --pad-y: 12px;
+    --pad-x: 14px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --bg: #fbfbf9;
+    --panel: #f2f2ef;
+    --panel-2: #e9e9e5;
+    --panel-3: #e0e0db;
+    --border: #d8d8d3;
+    --border-strong: #bfbfb8;
+    --text: #2a2e35;
+    --text-dim: #4a505a;
+    --muted: #737a85;
+    --accent: #2f6fb0;
+    --accent-bg: #e3eefb;
+    --accent-bg-hover: #d5e6f8;
+    --accent-border: #a8c6e6;
+    --accent-text: #1d4f82;
+    --err: #c93a3a;
+    --err-text: #b22f2f;
+    --err-soft: rgba(201, 58, 58, 0.07);
+    --err-band: rgba(201, 58, 58, 0.065);
+    --err-band-border: rgba(201, 58, 58, 0.45);
+    --ok: #2c7a4b;
+    --warn: #9a6a12;
+    --gutter-bg: #f1f1ee;
+    --gutter-text: #9aa0a8;
+    --gutter-cur: #3f454d;
+    --gutter-err-text: #b22f2f;
+    --gutter-err-bg: rgba(201, 58, 58, 0.08);
+    --caret: #1f2328;
+    --sel-bg: rgba(64, 120, 242, 0.22);
+    --btn-bg: #fbfbf9;
+    --btn-hover: #e9e9e5;
+    --btn-active: #e0e0db;
+    --diag-hover: #e9e9e5;
+    --cons-bg: #f6f6f3;
+    --cons-text: #2a2e35;
+    --cons-meta: #737a85;
+    --cons-err: #b22f2f;
+    --cons-ok: #2c7a4b;
+    --cons-warn: #9a6a12;
+    --popup-bg: #ffffff;
+    --popup-border: #cfcfc8;
+    --popup-shadow: 0 8px 22px rgba(40, 50, 70, 0.16);
+    --popup-hover: #eef2f8;
+    --popup-active: #dbe8f8;
+    --popup-text: #23272e;
+    --popup-detail: #7b838e;
+    --badge-bg: #ecece8;
+    --badge-text: #5a616c;
+    --scroll-thumb: #c9c9c3;
+    --scroll-thumb-hover: #b1b1aa;
+    --hl-kw: #a626a4;
+    --hl-type: #986801;
+    --hl-builtin: #0184bc;
+    --hl-module: #0b7a6b;
+    --hl-member: #3b6fd8;
+    --hl-fn: #3b6fd8;
+    --hl-string: #4f9a45;
+    --hl-fstr-brace: #d14b3e;
+    --hl-fstr-spec: #b5760a;
+    --hl-bytes: #b85c1e;
+    --hl-number: #986801;
+    --hl-comment: #989fa8;
+    --hl-op: #4a505a;
+    --hl-punct: #7c8490;
+    --hl-plain: #2a2e35;
+    --hl-invalid: #ca1243;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  button { font-family: inherit; }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .brand .mark { color: var(--accent); font-weight: 700; font-size: 15px; letter-spacing: 0.02em; }
+  .brand .name { color: var(--text); font-weight: 600; font-size: 15px; letter-spacing: 0.02em; }
+  .brand .tag { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .actions .sep { width: 1px; height: 16px; background: var(--border); margin: 0 2px; }
+  .btn {
+    background: var(--btn-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    line-height: 18px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--btn-hover); border-color: var(--border-strong); }
+  .btn:active { background: var(--btn-active); }
+  .btn:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+  .btn:disabled { opacity: 0.65; cursor: default; }
+  .btn.primary { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-text); font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-bg-hover); }
+  .btn.tiny { padding: 1px 8px; font-size: 11px; line-height: 16px; color: var(--text-dim); }
+  .hint { color: var(--muted); font-size: 12px; margin-left: 4px; white-space: nowrap; }
+
+  /* ---------- 编辑区 ---------- */
+  .editor-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    position: relative;
+    background: var(--bg);
+  }
+  .gutter {
+    flex: 0 0 var(--gutter-w);
+    position: relative;
+    overflow: hidden;
+    background: var(--gutter-bg);
+    border-right: 1px solid var(--border);
+    user-select: none;
+  }
+  .gutter-inner {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding-top: var(--pad-y);
+    padding-bottom: 24px;
+    will-change: transform;
+  }
+  .ln {
+    height: var(--line-h);
+    line-height: var(--line-h);
+    padding: 0 10px 0 4px;
+    text-align: right;
+    color: var(--gutter-text);
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: default;
+  }
+  .ln.cur { color: var(--gutter-cur); }
+  .ln.err { color: var(--gutter-err-text); background: var(--gutter-err-bg); box-shadow: inset 2px 0 0 var(--err); }
+  .code-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .bands { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .bands-inner { position: absolute; top: 0; left: 0; width: 100%; will-change: transform; }
+  .eband {
+    position: absolute;
+    left: 0; right: 0;
+    height: var(--line-h);
+    background: var(--err-band);
+    border-left: 2px solid var(--err-band-border);
+  }
+  pre.highlight {
+    position: absolute;
+    top: 0; left: 0;
+    margin: 0;
+    min-width: 100%;
+    width: max-content;
+    padding: var(--pad-y) var(--pad-x) 96px var(--pad-x);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: var(--line-h);
+    white-space: pre;
+    tab-size: 2;
+    color: var(--text);
+    pointer-events: none;
+    overflow: hidden;
+    will-change: transform;
+  }
+  pre.highlight code { display: block; font: inherit; }
+  #code {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: var(--pad-y) var(--pad-x) 96px var(--pad-x);
+    border: 0;
+    outline: 0;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--caret);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: var(--line-h);
+    letter-spacing: 0;
+    word-spacing: 0;
+    white-space: pre;
+    overflow: auto;
+    tab-size: 2;
+  }
+  #code::selection { background: var(--sel-bg); color: transparent; }
+  #code::-webkit-scrollbar, .diag-list::-webkit-scrollbar, .console-out::-webkit-scrollbar, .completion-list::-webkit-scrollbar { width: 10px; height: 10px; }
+  #code::-webkit-scrollbar-thumb, .diag-list::-webkit-scrollbar-thumb, .console-out::-webkit-scrollbar-thumb, .completion-list::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box;
+  }
+  #code::-webkit-scrollbar-thumb:hover, .diag-list::-webkit-scrollbar-thumb:hover, .console-out::-webkit-scrollbar-thumb:hover, .completion-list::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
+  #code::-webkit-scrollbar-corner { background: transparent; }
+  #code::-webkit-scrollbar-track, .diag-list::-webkit-scrollbar-track, .console-out::-webkit-scrollbar-track, .completion-list::-webkit-scrollbar-track { background: transparent; }
+  * { scrollbar-color: var(--scroll-thumb) transparent; scrollbar-width: thin; }
+
+  /* ---------- 语法着色（颜色全部来自主题变量） ---------- */
+  .hl-kw { color: var(--hl-kw); }
+  .hl-type { color: var(--hl-type); }
+  .hl-builtin { color: var(--hl-builtin); }
+  .hl-module { color: var(--hl-module); }
+  .hl-member { color: var(--hl-member); }
+  .hl-fn { color: var(--hl-fn); }
+  .hl-string { color: var(--hl-string); }
+  .hl-fstr-brace { color: var(--hl-fstr-brace); }
+  .hl-fstr-spec { color: var(--hl-fstr-spec); }
+  .hl-bytes { color: var(--hl-bytes); }
+  .hl-number { color: var(--hl-number); }
+  .hl-comment { color: var(--hl-comment); }
+  .hl-op { color: var(--hl-op); }
+  .hl-punct { color: var(--hl-punct); }
+  .hl-plain { color: var(--hl-plain); }
+  .hl-invalid { color: var(--hl-invalid); text-decoration: underline wavy var(--hl-invalid); }
+
+  /* ---------- 底部停靠：诊断 + 输出 ---------- */
+  .dock {
+    flex: 0 0 auto;
+    display: flex;
+    height: 152px;
+    min-height: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+  }
+  .dock > section {
+    flex: 1 1 50%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .dock > .console { border-left: 1px solid var(--border); }
+  .panel-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 29px;
+  }
+  .panel-title { color: var(--text-dim); letter-spacing: 0.04em; white-space: nowrap; }
+  .head-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .diag-summary.ok { color: var(--ok); white-space: nowrap; }
+  .diag-summary.bad { color: var(--err-text); white-space: nowrap; }
+  .lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  .seg {
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    padding: 1px 7px;
+    font: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+  }
+  .seg + .seg { border-left: 1px solid var(--border); }
+  .seg:hover { color: var(--text); background: var(--diag-hover); }
+  .seg.active { background: var(--accent-bg); color: var(--accent-text); }
+  .seg:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .diag-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+  }
+  .diag-list li {
+    display: flex;
+    gap: 10px;
+    padding: 2px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 20px;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .diag-list li.err { cursor: pointer; }
+  .diag-list li.err:hover { background: var(--diag-hover); }
+  .diag-list li.err:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .diag-list .dloc { flex: 0 0 auto; min-width: 42px; color: var(--err-text); }
+  .diag-list .dtype { color: var(--hl-kw); }
+  .diag-list .dtype.type-error { color: var(--hl-type); }
+  .diag-list .dmsg { min-width: 0; }
+  .diag-list li.diag-empty { color: var(--ok); cursor: default; }
+  .diag-list li.diag-empty:hover { background: transparent; }
+  .runtime-meta { color: var(--muted); font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+  .runtime-meta.ok { color: var(--ok); }
+  .runtime-meta.bad { color: var(--err-text); }
+  .runtime-meta.warn { color: var(--warn); }
+  .console-out {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 6px 12px 8px;
+    overflow: auto;
+    background: var(--cons-bg);
+    color: var(--cons-text);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 19px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    outline: none;
+  }
+  .console-out .c-meta { color: var(--cons-meta); }
+  .console-out .c-err { color: var(--cons-err); }
+  .console-out .c-ok { color: var(--cons-ok); }
+  .console-out .c-warn { color: var(--cons-warn); }
+  .console-out .c-hint { color: var(--text-dim); }
+  .console-out .c-prompt { color: var(--cons-meta); }
+
+  /* ---------- 状态栏 ---------- */
+  .statusbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    padding: 4px 12px;
+    background: var(--gutter-bg);
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .statusbar .spacer { flex: 1 1 auto; }
+  .statusbar .st-err.bad { color: var(--err-text); }
+  .statusbar .st-err.ok { color: var(--ok); }
+  .statusbar .st-service.ok { color: var(--ok); }
+  .statusbar .st-service.warn { color: var(--warn); }
+  .statusbar .st-service.bad { color: var(--err-text); }
+
+  /* ---------- 补全弹层 ---------- */
+  .completions {
+    position: fixed;
+    z-index: 40;
+    width: 340px;
+    max-width: calc(100vw - 16px);
+    background: var(--popup-bg);
+    border: 1px solid var(--popup-border);
+    border-radius: 5px;
+    box-shadow: var(--popup-shadow);
+    overflow: hidden;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .completions[hidden] { display: none; }
+  .completion-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 216px;
+    overflow-y: auto;
+  }
+  .completion-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 20px;
+  }
+  .completion-item:hover { background: var(--popup-hover); }
+  .completion-item.active { background: var(--popup-active); }
+  .completion-item .ck {
+    flex: 0 0 auto;
+    min-width: 34px;
+    padding: 0 4px;
+    text-align: center;
+    font-size: 10px;
+    line-height: 16px;
+    border-radius: 3px;
+    color: var(--badge-text);
+    background: var(--badge-bg);
+    letter-spacing: 0.02em;
+  }
+  .ck.kw { color: var(--hl-kw); }
+  .ck.fn { color: var(--hl-member); }
+  .ck.var { color: var(--hl-bytes); }
+  .ck.type { color: var(--hl-type); }
+  .ck.builtin { color: var(--hl-builtin); }
+  .ck.module { color: var(--hl-module); }
+  .ck.const { color: var(--hl-bytes); }
+  .completion-item .cl { color: var(--popup-text); flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .completion-item .cd { color: var(--popup-detail); font-size: 11px; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .completion-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 10px;
+    border-top: 1px solid var(--border);
+    color: var(--popup-detail);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .caret-mirror {
+    position: fixed;
+    top: 0; left: -10000px;
+    visibility: hidden;
+    white-space: pre;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 900px) {
+    .dock { flex-direction: column; height: 244px; }
+    .dock > .console { border-left: 0; border-top: 1px solid var(--border); }
+    .runtime-meta { max-width: 60vw; }
+  }
+  @media (max-width: 720px) {
+    .brand .tag, .hint { display: none; }
+    .topbar { padding: 6px 10px; }
+    .brand { flex: 1 1 auto; }
+    .actions { flex: 1 1 auto; }
+    pre.highlight, #code { font-size: 13px; }
+  }
+  @media (max-width: 560px) {
+    .brand { flex: 1 1 100%; }
+    .actions { flex: 1 1 100%; justify-content: flex-start; }
+    .actions .sep { display: none; }
+  }
+  @media (max-height: 640px) {
+    .dock { height: 112px; }
+  }
+  @media (max-height: 640px) and (max-width: 900px) {
+    .dock { height: 176px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark">Vela</span>
+    <span class="name" id="brandName">编辑器</span>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn primary" id="btnRun" title="用本机 vela 运行当前代码（Ctrl+Enter）">▶ 运行</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button type="button" class="btn" id="btnSample" title="载入内置示例">示例</button>
+    <button type="button" class="btn" id="btnClear" title="清空编辑区">清空</button>
+    <button type="button" class="btn" id="btnCopy" title="复制全部代码">复制</button>
+    <button type="button" class="btn" id="btnDownload" title="下载为 main.vela（Ctrl+S）">下载 .vela</button>
+    <span class="sep" aria-hidden="true"></span>
+    <button type="button" class="btn" id="btnTheme" title="切换主题：跟随系统 → 浅色 → 深色">主题：跟随系统</button>
+    <span class="hint" id="keyHint">Ctrl+Enter 运行 · Ctrl+Space 补全</span>
+  </div>
+</header>
+
+<div class="editor-body">
+  <div class="gutter" id="gutter" aria-hidden="true"><div class="gutter-inner" id="gutterInner"></div></div>
+  <div class="code-wrap">
+    <div class="bands" aria-hidden="true"><div class="bands-inner" id="bandsInner"></div></div>
+    <pre class="highlight" id="highlight" aria-hidden="true"><code id="highlightCode"></code></pre>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Vela code editor" placeholder="在这里写 Vela 代码…"></textarea>
+  </div>
+</div>
+
+<div class="dock">
+  <section class="diag" aria-label="诊断">
+    <div class="panel-head">
+      <span class="panel-title" id="diagTitle">诊断</span>
+      <span class="head-right">
+        <span class="lang-switch" id="langSwitch" role="group" aria-label="诊断语言">
+          <button type="button" class="seg active" id="langZh" data-lang="zh" aria-pressed="true" title="中文诊断">中文</button>
+          <button type="button" class="seg" id="langEn" data-lang="en" aria-pressed="false" title="English diagnostics">EN</button>
+        </span>
+        <span class="diag-summary ok" id="diagSummary">OK</span>
+      </span>
+    </div>
+    <ul class="diag-list" id="diagList"></ul>
+  </section>
+  <section class="console" aria-label="输出">
+    <div class="panel-head">
+      <span class="panel-title" id="consoleTitle">输出</span>
+      <span class="head-right">
+        <span class="runtime-meta" id="runtimeMeta">未运行</span>
+        <button type="button" class="btn tiny" id="btnClearConsole" title="清空输出（不影响代码）">清空</button>
+      </span>
+    </div>
+    <pre class="console-out" id="consoleOut" tabindex="0" aria-live="polite"></pre>
+  </section>
+</div>
+
+<footer class="statusbar">
+  <span id="statusPos">行 1，列 1</span>
+  <span id="statusCount" class="st-err ok">0 个错误</span>
+  <span id="statusSave">就绪</span>
+  <span class="spacer"></span>
+  <span id="statusService" class="st-service">未连接本地服务</span>
+  <span id="statusIndent">缩进 2 空格</span>
+  <span>Vela</span>
+</footer>
+
+<div class="completions" id="completions" hidden>
+  <ul class="completion-list" id="completionList" role="listbox" aria-label="补全候选"></ul>
+  <div class="completion-foot" id="completionFoot"><span id="completionHint">↑↓ 选择 · Enter/Tab 接受 · Esc 关闭</span><span id="completionCount"></span></div>
+</div>
+<div class="caret-mirror" id="caretMirror" aria-hidden="true"></div>
+
+<script id="vela-editor-script">
+(function (global) {
+  'use strict';
+
+  /* =====================================================================
+   * 1. 语言数据（关键字、内建、标准库导出）
+   * ===================================================================== */
+
+  const KEYWORDS = ['type', 'export', 'import', 'as', 'from', 'break', 'continue', 'extern', 'yield',
+    'if', 'then', 'else', 'match', 'for', 'in', 'while', 'fn', 'with', 'true', 'false', 'Nil'];
+  const KEYWORD_SET = new Set(KEYWORDS);
+
+  const BUILTINS = ['length', 'append', 'Str', 'Int', 'Float', 'Bool', 'format', 'format_value', 'type',
+    'type_of', 'print', 'assert', 'panic', 'char_code', 'char_from', 'int_of_float', 'float_of_int', 'str'];
+  const BUILTIN_SET = new Set(BUILTINS);
+
+  const BUILTIN_TYPES = ['Int', 'Float', 'Str', 'Bool', 'Bytes', 'List', 'Tuple', 'Record', 'Map', 'Set',
+    'Range', 'Type', 'Fn', 'Any', 'Result'];
+  const TYPE_SET = new Set(BUILTIN_TYPES);
+
+  // 常见错误提示：名字未定义时给出更贴近 Vela 的说明
+  const NAME_HINTS = {
+    'return': { en: 'Vela has no return; the last expression of a function body is its result', zh: 'Vela 没有 return，函数体最后一个表达式的值就是返回值' },
+    'let': { en: 'Vela has no let; bind values with name = value', zh: 'Vela 不用 let，直接写 name = value' },
+    'var': { en: 'Vela has no var; bind values with name = value', zh: 'Vela 不用 var，直接写 name = value' },
+    'const': { en: 'Vela has no const; name = value already binds an immutable value', zh: 'Vela 不用 const，name = value 绑定的就是不可变的值' },
+    'def': { en: 'define functions as name(args) = expression', zh: '函数定义写成 name(args) = 表达式' },
+    'function': { en: 'define functions as name(args) = expression', zh: '函数定义写成 name(args) = 表达式' },
+    'elif': { en: 'Vela has no elif; use else with an indented block or write another if', zh: '没有 elif：用 else 加缩进，或者再写一个 if' },
+    'null': { en: 'the empty value is Nil', zh: '空值写作 Nil' },
+    'None': { en: 'the empty value is Nil', zh: '空值写作 Nil' },
+    'True': { en: 'boolean true is lowercase true', zh: '布尔真写作 true' },
+    'False': { en: 'boolean false is lowercase false', zh: '布尔假写作 false' },
+    'len': { en: 'use the builtin length(x)', zh: '求长度用内建 length(x)' },
+    'console': { en: 'use the builtin print(x)', zh: '输出用内建 print(x)' },
+    'lambda': { en: 'anonymous functions are written fn(x) = expression', zh: '匿名函数写成 fn(x) = 表达式' },
+    'undefined': { en: 'the empty value is Nil', zh: '空值写作 Nil' }
+  };
+
+  // 每个标准库模块的导出名（来自 lib/std/*.vela 的 export 与类型定义）
+  const STD_MODULES = {
+    core: ('Result Ok Err is_ok is_err unwrap unwrap_err unwrap_or unwrap_or_else map map_err and_then or_else flatten collect ' +
+      'filter fold reverse take drop take_while drop_while concat flat_map any all find contains index_of position zip enumerate ' +
+      'chunks windows partition dedup unique intersperse scan repeat slice insert remove_at swap first last init tail nth sum product ' +
+      'min_by max_by frequencies starts_with ends_with sort sort_by get set keys values has remove get_or len is_empty merge ' +
+      'map_values map_keys invert from_entries update each').split(' '),
+    string: ('split split_lines split_whitespace split_at join trim trim_start trim_end upper lower capitalize char_at substring ' +
+      'chars bytes repeat reverse replace starts_with ends_with contains index_of last_index_of count strip_prefix strip_suffix ' +
+      'is_empty is_digit is_alpha is_alnum is_space pad_start pad_end truncate parse_int parse_float parse_bool to_snake to_camel to_kebab').split(' '),
+    math: ('pi e abs min max clamp sign floor ceil round trunc sqrt cbrt pow isqrt exp log log2 log10 sin cos tan asin acos atan ' +
+      'atan2 hypot gcd lcm factorial is_nan is_inf lerp deg_to_rad rad_to_deg').split(' '),
+    json: 'parse stringify pretty is_valid get_path merge'.split(' '),
+    fs: ('read_file write_file remove_file exists list_dir append_file read_bytes write_bytes append_bytes read_lines write_lines ' +
+      'mkdir mkdir_all remove_dir remove_dir_all copy rename walk metadata canonicalize cwd temp_dir mkdtemp glob').split(' '),
+    io: 'read_line read_all prompt write write_err flush'.split(' '),
+    time: 'now_ms now_us now_ns monotonic_ms sleep_ms unix_ms from_unix_ms format_ms'.split(' '),
+    net: 'get post head request download url_encode url_decode query_parse query_build'.split(' '),
+    path: 'join basename dirname extension stem is_abs normalize split_parts parent set_extension relative match_glob'.split(' '),
+    os: 'args env set_env exit platform hostname pid cwd chdir system'.split(' '),
+    date: ('now from_unix_ms to_unix_ms parse format add_ms add_days diff_ms iso is_leap days_in_month weekday_name ' +
+      'month_name').split(' '),
+    hash: 'sha256 md5 crc32 sha256_file'.split(' '),
+    regex: 'is_match find find_all captures capture_all replace replace_all split'.split(' '),
+    csv: 'parse stringify parse_with'.split(' '),
+    random: 'int float bool choice shuffle'.split(' '),
+    memory: 'alloc free read write aread awrite aexchange'.split(' '),
+    serialize: 'encode decode'.split(' '),
+    test: 'eq neq approx is_true is_false fail'.split(' '),
+    bench: 'measure'.split(' '),
+    encoding: 'hex_encode hex_decode base64_encode base64_decode utf8_encode utf8_decode'.split(' '),
+    iter: ('Iterator IterKind empty from_list range once repeat cycle map filter take take_while skip zip enumerate chain fold ' +
+      'collect count any all find last').split(' '),
+    set: ('empty singleton from_list to_list contains has add remove union intersect difference is_subset len is_empty map filter ' +
+      'fold').split(' '),
+    url: 'Url parse build query_param query_pairs to_str with_query with_fragment with_path with_port with_scheme with_host query_get'.split(' '),
+    crypto: 'sha512 hmac_sha256 constant_time_eq random_bytes'.split(' '),
+    stats: ('Dataset Summary dataset summary sum min max range mean median mode modes variance stddev percentile').split(' '),
+    cli: ('FlagSpec OptionSpec Parser Parsed parser flag option parse parse_args help_text get_flag get_option positionals ' +
+      'wants_help with_flag with_option parse_argv parse_env format_help parsed_flag parsed_option').split(' '),
+    log: ('DEBUG INFO WARN ERROR Logger logger level_name parse_level should_log target_for format_line render_line with_level ' +
+      'with_target with_time with_clock with_template enabled render log debug info warn error set_level set_target set_time ' +
+      'set_clock set_template emit').split(' '),
+    process: 'ProcessResult run run_argv shell run_raw success check is_success require_ok'.split(' ')
+  };
+  // 去重（core 的 map/filter/flatten 等有重载，export 行里出现两次）
+  for (const m of Object.keys(STD_MODULES)) STD_MODULES[m] = Array.from(new Set(STD_MODULES[m]));
+  const STD_MODULE_NAMES = Object.keys(STD_MODULES);
+  const STD_MODULE_SET = new Set(STD_MODULE_NAMES);
+
+  const MULTI_OPS = ['...', '**', '<<', '>>', '==', '!=', '<=', '>=', '->', '=>', '|>', '&&', '||',
+    '+=', '-=', '*=', '/=', '%=', '^=', '&=', '|=', '<-', '..'];
+  const SINGLE_OPS = '=<>+-*/%^|&.:,()[]{}!@?';
+  const PUNCT_SET = new Set(['(', ')', '[', ']', '{', '}', ',', '.', ':']);
+  const OPEN_TO_CLOSE = { '(': ')', '[': ']', '{': '}' };
+  // 可以出现在行尾并让表达式续到下一行的二元运算符（与 parser 的 continuation_op 一致）
+  const CONT_OPS = new Set(['+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '==', '!=', '<', '<=', '>', '>=', '&&', '||', '|>']);
+  const ASSIGN_OPS = new Set(['+=', '-=', '*=', '/=', '%=', '^=', '&=', '|=']);
+  const EXPR_START_OPS = new Set(['=', '=>', '(', '[', '{', ',', ':', '|>', '&&', '||', '!', '+', '-', '*', '/', '%', '**',
+    '<', '>', '<=', '>=', '==', '!=', '&', '|', '^', '<<', '>>']);
+
+  const SAMPLE_ZH = [
+    '# 统计一段文本里的单词频次',
+    'import std.core',
+    'import std.string',
+    '',
+    'type Token = Word(Str) | Number(Int) | End',
+    '',
+    'describe(t: Token) -> Str =',
+    '  match t',
+    '    Word(w) if length(w) > 3 => f"{w}: {length(w)} 个字符"',
+    '    Word(w) => f"短词 {w}"',
+    '    Number(n) => f"{n:08d}"',
+    '    End => "结束"',
+    '',
+    'count_words(text: Str) -> List(( word: Str, count: Int )) =',
+    '  words = core.filter(core.unwrap(string.split(string.trim(text), " ")), fn(w) = length(w) > 0)',
+    '  counts = for w in words, acc = {} => core.set(acc, w, core.get_or(acc, w, 0) + 1)',
+    '  core.map(core.keys(counts), fn(w) = ( word: w, count: core.get_or(counts, w, 0) ))',
+    '',
+    'main() =',
+    '  text = "vela makes writing vela pleasant and vela is small"',
+    '  table = count_words(text)',
+    '  print(describe(Word("vela")))',
+    '  for row in core.sort_by(table, fn(r) = -r.count) =>',
+    '    print(f"{row.word}: {row.count}")',
+    '  length(b"vela\\x00\\xff") + length(table)',
+    ''
+  ].join('\n');
+  const SAMPLE_EN = [
+    '# Count word frequency in a short text',
+    'import std.core',
+    'import std.string',
+    '',
+    'type Token = Word(Str) | Number(Int) | End',
+    '',
+    'describe(t: Token) -> Str =',
+    '  match t',
+    '    Word(w) if length(w) > 3 => f"{w}: {length(w)} chars"',
+    '    Word(w) => f"short word {w}"',
+    '    Number(n) => f"{n:08d}"',
+    '    End => "end"',
+    '',
+    'count_words(text: Str) -> List(( word: Str, count: Int )) =',
+    '  words = core.filter(core.unwrap(string.split(string.trim(text), " ")), fn(w) = length(w) > 0)',
+    '  counts = for w in words, acc = {} => core.set(acc, w, core.get_or(acc, w, 0) + 1)',
+    '  core.map(core.keys(counts), fn(w) = ( word: w, count: core.get_or(counts, w, 0) ))',
+    '',
+    'main() =',
+    '  text = "vela makes writing vela pleasant and vela is small"',
+    '  table = count_words(text)',
+    '  print(describe(Word("vela")))',
+    '  for row in core.sort_by(table, fn(r) = -r.count) =>',
+    '    print(f"{row.word}: {row.count}")',
+    '  length(b"vela\\x00\\xff") + length(table)',
+    ''
+  ].join('\n');
+  const SAMPLE = { zh: SAMPLE_ZH, en: SAMPLE_EN };
+
+  /* =====================================================================
+   * 2. 词法分析（供高亮与诊断共用）
+   * ===================================================================== */
+
+  function esc(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function hex4(cp) {
+    return 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+  }
+
+  function syn(l, c, en, zh) { return { line: l, col: c, type: 'SyntaxError', en: en, zh: zh, severity: 'error' }; }
+  function typ(l, c, en, zh) { return { line: l, col: c, type: 'TypeError', en: en, zh: zh, severity: 'error' }; }
+
+  function tokenize(src) {
+    const tokens = [];
+    const errors = [];
+    const n = src.length;
+    let i = 0, line = 1, col = 1, fstrDepth = 0;
+
+    const isDigit = (c) => c >= '0' && c <= '9';
+    const hexVal = (c) => {
+      if (c >= '0' && c <= '9') return c.charCodeAt(0) - 48;
+      if (c >= 'a' && c <= 'f') return c.charCodeAt(0) - 87;
+      if (c >= 'A' && c <= 'F') return c.charCodeAt(0) - 55;
+      return -1;
+    };
+    const isHex = (c) => hexVal(c) >= 0;
+
+    function adv(count) {
+      const k = count === undefined ? 1 : count;
+      for (let q = 0; q < k && i < n; q++) {
+        if (src.charCodeAt(i) === 10) { line++; col = 1; } else { col++; }
+        i++;
+      }
+    }
+    function isDigitAt(k) { return k < n && isDigit(src[k]); }
+    function isHexAt(k) { return k < n && isHex(src[k]); }
+    function isIdentStartAt(k) {
+      if (k >= n) return false;
+      const c = src.charCodeAt(k);
+      return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c >= 128;
+    }
+    function isIdentContAt(k) {
+      if (k >= n) return false;
+      const c = src.charCodeAt(k);
+      return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c >= 128;
+    }
+    function err(l, c, en, zh) { errors.push(syn(l, c, en, zh)); }
+    function add(kind, start, end, l, c) {
+      const t = { kind: kind, start: start, end: end, line: l, col: c, text: src.slice(start, end) };
+      if (fstrDepth > 0) t.inFstr = true;
+      tokens.push(t);
+      return t;
+    }
+    function matchMultiOpAt(k) {
+      for (let q = 0; q < MULTI_OPS.length; q++) {
+        const op = MULTI_OPS[q];
+        if (src.startsWith(op, k)) return op;
+      }
+      return null;
+    }
+    function skipInnerString() {
+      adv(); // opening quote
+      while (i < n && src[i] !== '"' && src[i] !== '\n' && src[i] !== '\r') {
+        if (src[i] === '\\') { adv(); if (i < n && src[i] !== '\n' && src[i] !== '\r') adv(); }
+        else adv();
+      }
+      if (i < n && src[i] === '"') adv();
+    }
+    // 解析 \u{...} 转义；进入时 i 指向 'u'。错误位置用 (el, ec)（反斜杠处）
+    function scanUnicodeEscape(el, ec) {
+      adv(); // 'u'
+      if (src[i] !== '{') { err(el, ec, '\\u must be followed by {XXXX}', '\\u 转义必须写成 \\u{XXXX}'); return; }
+      adv();
+      let digits = 0, bad = false, cp = 0;
+      while (i < n && src[i] !== '}' && src[i] !== '\n' && src[i] !== '\r') {
+        const h = hexVal(src[i]);
+        if (h < 0) bad = true; else cp = cp * 16 + h;
+        digits++; adv();
+      }
+      if (i < n && src[i] === '}') {
+        if (bad) err(el, ec, '\\u{...} accepts hex digits only', '\\u{...} 只接受十六进制数字');
+        else if (digits === 0) err(el, ec, '\\u{} has no digits', '\\u{} 里没有数字');
+        else if (digits > 6) err(el, ec, '\\u{...} allows at most 6 hex digits', '\\u{...} 最多 6 位十六进制');
+        else if (cp > 0x10FFFF) err(el, ec, '\\u{...} code point exceeds U+10FFFF', '\\u{...} 码点超过 U+10FFFF');
+        adv();
+      } else {
+        err(el, ec, '\\u{...} missing closing }', '\\u{...} 缺少收尾的 }');
+      }
+    }
+
+    function scanTypeVar() {
+      const sl = line, sc = col, start = i;
+      adv(); // '
+      if (!isIdentStartAt(i)) {
+        err(sl, sc, "' must be followed by a type parameter name", "' 后面必须跟类型参数名（例如 'T）");
+        add('invalid', start, i, sl, sc);
+        return;
+      }
+      while (isIdentContAt(i)) adv();
+      add('typevar', start, i, sl, sc);
+    }
+
+    function scanNumber() {
+      const sl = line, sc = col, start = i;
+      if (src[i] === '0' && (src[i + 1] === 'x' || src[i + 1] === 'X') && isHexAt(i + 2)) {
+        adv(2);
+        while (isHexAt(i)) adv();
+        add('number', start, i, sl, sc);
+        return;
+      }
+      while (isDigitAt(i)) adv();
+      if (i < n && src[i] === '.' && src[i + 1] !== '.') {
+        adv();
+        while (isDigitAt(i)) adv();
+      }
+      if (i < n && (src[i] === 'e' || src[i] === 'E')) {
+        let j = i + 1;
+        if (j < n && (src[j] === '+' || src[j] === '-')) j++;
+        if (j < n && isDigit(src[j])) {
+          adv(j - i);
+          while (isDigitAt(i)) adv();
+        }
+      }
+      add('number', start, i, sl, sc);
+    }
+
+    function scanIdent() {
+      const sl = line, sc = col, start = i;
+      while (isIdentContAt(i)) adv();
+      const text = src.slice(start, i);
+      let kind;
+      if (text === '_') kind = 'op';
+      else if (KEYWORD_SET.has(text)) kind = 'keyword';
+      else if (text.charCodeAt(0) >= 65 && text.charCodeAt(0) <= 90) kind = 'type';
+      else kind = 'ident';
+      add(kind, start, i, sl, sc);
+    }
+
+    function scanString() {
+      const sl = line, sc = col, start = i;
+      adv(); // opening "
+      let closed = false, hadError = false;
+      while (i < n) {
+        const ch = src[i];
+        if (ch === '"') { adv(); closed = true; break; }
+        if (ch === '\n' || ch === '\r') break;
+        if (ch === '\\') {
+          const el = line, ec = col;
+          adv();
+          if (i >= n) { hadError = true; break; }
+          const e = src[i];
+          if (e === 'u') {
+            scanUnicodeEscape(el, ec);
+          } else if (e === 'n' || e === 't' || e === 'r' || e === '0' || e === '\\' || e === '"' || e === "'" || e === '$') {
+            adv();
+          } else if (e === '\n' || e === '\r') {
+            break;
+          } else {
+            err(el, ec, 'unknown escape \\' + e, '未知的转义序列 \\' + e);
+            hadError = true; adv();
+          }
+        } else if (ch === '$' && src[i + 1] === '{') {
+          const il = line, ic = col;
+          adv(2);
+          let depth = 1;
+          while (i < n && depth > 0) {
+            const c2 = src[i];
+            if (c2 === '\n' || c2 === '\r') break;
+            if (c2 === '"') { skipInnerString(); continue; }
+            if (c2 === '{') depth++;
+            else if (c2 === '}') depth--;
+            adv();
+          }
+          if (depth > 0) { err(il, ic, 'unterminated ${...} in string', "字符串里的 ${...} 未闭合（缺少 '}'）"); hadError = true; break; }
+        } else {
+          adv();
+        }
+      }
+      if (!closed && !hadError) {
+        if (i < n && (src[i] === '\n' || src[i] === '\r')) err(sl, sc, 'string literal cannot span lines', '字符串字面量不能跨行（缺少收尾的 "）');
+        else err(sl, sc, 'unterminated escape in string', '字符串字面量未闭合（缺少收尾的 "）');
+      }
+      add('string', start, i, sl, sc);
+    }
+
+    function scanBytes() {
+      const sl = line, sc = col, start = i;
+      adv(2); // b"
+      let closed = false, hadError = false;
+      const simple = ['n', 't', 'r', '0', '\\', '"', "'"];
+      while (i < n) {
+        const ch = src[i];
+        if (ch === '"') { adv(); closed = true; break; }
+        if (ch === '\n' || ch === '\r') break;
+        if (ch === '\\') {
+          const el = line, ec = col;
+          adv();
+          if (i >= n) { hadError = true; break; }
+          const e = src[i];
+          if (e === 'x') {
+            adv();
+            if (isHexAt(i) && isHexAt(i + 1)) adv(2);
+            else {
+              err(el, ec, '\\x needs exactly two hex digits', '\\x 后面需要正好两位十六进制数字');
+              hadError = true;
+              if (isHexAt(i)) adv();
+            }
+          } else if (simple.indexOf(e) >= 0) {
+            adv();
+          } else if (e === '\n' || e === '\r') {
+            break;
+          } else {
+            err(el, ec, 'unknown escape \\' + e, 'Bytes 字面量里未知的转义序列 \\' + e);
+            hadError = true; adv();
+          }
+        } else {
+          adv();
+        }
+      }
+      if (!closed && !hadError) {
+        if (i < n && (src[i] === '\n' || src[i] === '\r')) err(sl, sc, 'bytes literal cannot span lines', 'Bytes 字面量不能跨行（缺少收尾的 "）');
+        else err(sl, sc, 'unterminated escape in bytes literal', 'Bytes 字面量未闭合（缺少收尾的 "）');
+      }
+      add('bytes', start, i, sl, sc);
+    }
+
+    function scanFString() {
+      const sl = line, sc = col;
+      add('fstr-delim', i, i + 2, line, col);
+      adv(2);
+      let segStart = i, segLine = line, segCol = col, closed = false;
+      function flushText() { if (i > segStart) add('fstr-text', segStart, i, segLine, segCol); }
+      while (i < n) {
+        const ch = src[i];
+        if (ch === '"') { flushText(); add('fstr-delim', i, i + 1, line, col); adv(); closed = true; break; }
+        if (ch === '\n' || ch === '\r') break;
+        if (ch === '\\') {
+          const el = line, ec = col;
+          adv();
+          if (i >= n) break;
+          const e = src[i];
+          if (e === 'u') {
+            scanUnicodeEscape(el, ec);
+          } else if ('ntr0\\"\'${'.indexOf(e) >= 0) {
+            adv();
+          } else if (e === '\n' || e === '\r') {
+            break;
+          } else {
+            err(el, ec, 'unknown escape \\' + e, '未知的转义序列 \\' + e); adv();
+          }
+          continue;
+        }
+        if (ch === '{' && src[i + 1] === '{') { adv(2); continue; }
+        if (ch === '}' && src[i + 1] === '}') { adv(2); continue; }
+        if (ch === '{') {
+          flushText();
+          const bl = line, bc = col;
+          add('fstr-brace', i, i + 1, bl, bc);
+          adv();
+          const ok = scanFStringExpr(bl, bc);
+          if (!ok) return;
+          segStart = i; segLine = line; segCol = col;
+          continue;
+        }
+        adv();
+      }
+      if (!closed) {
+        flushText();
+        if (i < n && (src[i] === '\n' || src[i] === '\r')) err(sl, sc, 'f-string cannot span lines', 'f-string 不能跨行（缺少收尾的 "）');
+        else err(sl, sc, 'unterminated escape in string', 'f-string 未闭合（缺少收尾的 "）');
+      }
+    }
+
+    function scanFStringExpr(openL, openC) {
+      fstrDepth++;
+      let depth = 0, closed = false;
+      while (i < n) {
+        const ch = src[i];
+        if (ch === '\n' || ch === '\r') break;
+        if (ch === ' ' || ch === '\t') { adv(); continue; }
+        if (ch === '"') { scanString(); continue; }
+        if (ch === 'f' && src[i + 1] === '"') { scanFString(); continue; }
+        if (ch === 'b' && src[i + 1] === '"') { scanBytes(); continue; }
+        if (ch === "'") { scanTypeVar(); continue; }
+        if (isDigit(ch)) { scanNumber(); continue; }
+        const cp = src.codePointAt(i);
+        if (cp >= 0xFF01 && cp <= 0xFF5E) {
+          const half = String.fromCharCode(cp - 0xFEE0);
+          err(line, col, "full-width '" + src[i] + "' (" + hex4(cp) + "); use the ASCII '" + half + "' here", "全角字符 '" + src[i] + "'（" + hex4(cp) + "）；这里应写半角 '" + half + "'");
+          add('invalid', i, i + 1, line, col); adv(); continue;
+        }
+        if (isIdentStartAt(i)) { scanIdent(); continue; }
+        if (ch === '{' || ch === '(' || ch === '[') {
+          add('op', i, i + 1, line, col); adv(); depth++; continue;
+        }
+        if (ch === ')' || ch === ']') {
+          add('op', i, i + 1, line, col); adv(); if (depth > 0) depth--; continue;
+        }
+        if (ch === '}') {
+          if (depth > 0) { add('op', i, i + 1, line, col); adv(); depth--; continue; }
+          add('fstr-brace', i, i + 1, line, col); adv(); closed = true; break;
+        }
+        if (ch === ':' && depth === 0) {
+          adv(); // ':'
+          const specLine = line, specCol = col, specStart = i;
+          let d = 0, bad = false;
+          while (i < n) {
+            const c2 = src[i];
+            if (c2 === '\n' || c2 === '\r') { bad = true; break; }
+            if (c2 === '{') { d++; adv(); continue; }
+            if (c2 === '}') { if (d === 0) break; d--; adv(); continue; }
+            adv();
+          }
+          if (i > specStart) add('fstr-spec', specStart, i, specLine, specCol);
+          if (!bad && i < n && src[i] === '}' && d === 0) {
+            add('fstr-brace', i, i + 1, line, col); adv(); closed = true;
+          } else {
+            err(openL, openC, 'unterminated {...} in f-string', "f-string 的格式说明未闭合（缺少 '}'）");
+          }
+          break;
+        }
+        const mo = matchMultiOpAt(i);
+        if (mo) { add('op', i, i + mo.length, line, col); adv(mo.length); continue; }
+        if (SINGLE_OPS.indexOf(ch) >= 0) { add('op', i, i + 1, line, col); adv(); continue; }
+        err(line, col, 'unrecognized character ' + hex4(cp), "无法识别的字符 '" + ch + "'（" + hex4(cp) + "）");
+        add('invalid', i, i + 1, line, col); adv();
+      }
+      fstrDepth--;
+      if (!closed) {
+        err(openL, openC, 'unterminated {...} in f-string', "f-string 的 {...} 插值未闭合（缺少 '}'）");
+        return false;
+      }
+      return true;
+    }
+
+    while (i < n) {
+      const ch = src[i];
+      if (ch === ' ' || ch === '\t' || ch === '\r') { adv(); continue; }
+      if (ch === '\n') { adv(); continue; }
+      if (ch === '#') {
+        const sl = line, sc = col, start = i;
+        while (i < n && src[i] !== '\n') adv();
+        add('comment', start, i, sl, sc);
+        continue;
+      }
+      if (ch === 'f' && src[i + 1] === '"') { scanFString(); continue; }
+      if (ch === 'b' && src[i + 1] === '"') { scanBytes(); continue; }
+      if (ch === '"') { scanString(); continue; }
+      if (ch === "'") { scanTypeVar(); continue; }
+      if (isDigit(ch)) { scanNumber(); continue; }
+      const cp = src.codePointAt(i);
+      if (cp >= 0xFF01 && cp <= 0xFF5E) {
+        const half = String.fromCharCode(cp - 0xFEE0);
+        err(line, col, "full-width '" + src[i] + "' (" + hex4(cp) + "); use the ASCII '" + half + "' here", "全角字符 '" + src[i] + "'（" + hex4(cp) + "）；这里应写半角 '" + half + "'");
+        add('invalid', i, i + 1, line, col); adv(); continue;
+      }
+      if (isIdentStartAt(i)) { scanIdent(); continue; }
+      const mo = matchMultiOpAt(i);
+      if (mo) { add('op', i, i + mo.length, line, col); adv(mo.length); continue; }
+      if (SINGLE_OPS.indexOf(ch) >= 0) { add('op', i, i + 1, line, col); adv(); continue; }
+      err(line, col, 'unrecognized character ' + hex4(cp), "无法识别的字符 '" + ch + "'（" + hex4(cp) + "）");
+      add('invalid', i, i + 1, line, col); adv();
+    }
+
+    const sig = [];
+    for (const t of tokens) {
+      if (t.kind !== 'comment') { t.si = sig.length; sig.push(t); }
+    }
+    return { tokens: tokens, sig: sig, errors: errors };
+  }
+
+  /* =====================================================================
+   * 3. 结构分析：括号、缩进、语句、定义收集、轻量语义
+   * 消息措辞对齐 Vela 解释器（lexer.cpp / parser.cpp / checker.cpp），每条带中英两版
+   * ===================================================================== */
+
+  function matchBrackets(sig) {
+    const errors = [];
+    const stack = [];
+    function push(tok, open, close) { stack.push({ open: open, close: close, tok: tok }); }
+    function unclosed(entry) {
+      errors.push(syn(entry.tok.line, entry.tok.col, 'expected ' + entry.close, "未闭合的 '" + entry.open + "'：缺少配对的 '" + entry.close + "'（第 " + entry.tok.line + " 行第 " + entry.tok.col + " 列打开）"));
+    }
+    function close(tok) {
+      const want = tok.text;
+      if (!stack.length) {
+        errors.push(syn(tok.line, tok.col, "unexpected '" + want + "'", "多余的 '" + want + "'：没有与之配对的开括号"));
+        return;
+      }
+      const top = stack[stack.length - 1];
+      if (top.close === want) { stack.pop(); return; }
+      let k = stack.length - 1;
+      while (k >= 0 && stack[k].close !== want) k--;
+      if (k >= 0) {
+        while (stack.length - 1 > k) unclosed(stack.pop());
+        stack.pop();
+      } else {
+        errors.push(syn(tok.line, tok.col, "unexpected '" + want + "'", "括号不配对：'" + want + "' 与第 " + top.tok.line + " 行第 " + top.tok.col + " 列的 '" + top.open + "' 不匹配"));
+      }
+    }
+    for (const tok of sig) {
+      if (tok.kind === 'op' && (tok.text === '(' || tok.text === '[' || tok.text === '{')) push(tok, tok.text, OPEN_TO_CLOSE[tok.text]);
+      else if (tok.kind === 'op' && (tok.text === ')' || tok.text === ']' || tok.text === '}')) close(tok);
+      else if (tok.kind === 'fstr-brace') {
+        if (tok.text === '{') push(tok, '{', '}'); else close(tok);
+      }
+    }
+    while (stack.length) unclosed(stack.pop());
+    return errors;
+  }
+
+  function buildLines(src, sig) {
+    const rawLines = src.split('\n');
+    const lines = [];
+    let cur = null, topDepth = 0;
+    for (const tok of sig) {
+      if (!cur || cur.line !== tok.line) {
+        cur = { line: tok.line, tokens: [], top: [], startDepth: topDepth, endDepth: topDepth, indent: 0, lead: '', raw: rawLines[tok.line - 1] || '' };
+        const m = /^[ \t]*/.exec(cur.raw);
+        cur.lead = m ? m[0] : '';
+        cur.indent = cur.lead.length;
+        lines.push(cur);
+      }
+      cur.tokens.push(tok);
+      if (!tok.inFstr && tok.kind !== 'fstr-brace') {
+        tok.topDepth = topDepth;
+        cur.top.push(tok);
+        if (tok.kind === 'op') {
+          if (tok.text === '(' || tok.text === '[' || tok.text === '{') topDepth++;
+          else if (tok.text === ')' || tok.text === ']' || tok.text === '}') topDepth = Math.max(0, topDepth - 1);
+        }
+      }
+      cur.endDepth = topDepth;
+    }
+    return { lines: lines, rawLines: rawLines };
+  }
+
+  function isContOp(tok) {
+    return !!(tok && tok.kind === 'op' && CONT_OPS.has(tok.text));
+  }
+
+  function checkIndentation(lines) {
+    const errors = [];
+    const levels = [0];
+    let prev = null;
+    for (const L of lines) {
+      const T = L.top;
+      if (!T.length || L.startDepth !== 0) { continue; }
+      const spaces = L.lead.length;
+      if (L.lead.indexOf('\t') >= 0) {
+        errors.push(syn(L.line, 1, 'tab in indentation; use spaces', '缩进里用了 Tab；请改用空格'));
+      }
+      if (spaces % 2 !== 0) {
+        errors.push(syn(L.line, 1, 'indentation must be a multiple of 2 spaces (this line has ' + spaces + ')', '缩进必须是 2 个空格的倍数（这一行缩进了 ' + spaces + ' 个空格）'));
+      }
+      let cont = false;
+      if (prev) {
+        const prevLast = prev.top[prev.top.length - 1];
+        const first = T[0];
+        if (isContOp(prevLast)) cont = true;
+        else if (spaces > prev.indent && first.kind === 'op' && isContOp(first) && first.text !== '*') cont = true;
+      }
+      if (!cont) {
+        const lvl = Math.floor(spaces / 2);
+        const top = levels[levels.length - 1];
+        if (lvl > top) {
+          levels.push(lvl);
+        } else if (lvl < top) {
+          while (levels.length > 1 && levels[levels.length - 1] > lvl) levels.pop();
+          if (levels[levels.length - 1] !== lvl) {
+            errors.push(syn(L.line, 1, 'indentation does not match any outer level, this line has ' + lvl + ' level', '缩进与外层任何一级都不匹配（这一行是第 ' + lvl + ' 级）'));
+            levels.push(lvl);
+          }
+        }
+      }
+      prev = L;
+    }
+    return errors;
+  }
+
+  const TRAILING_BAD_KEYWORDS = ['in', 'if', 'while', 'for', 'match', 'fn', 'as', 'with', 'import', 'export', 'type'];
+  const NEXT_BAD_KEYWORDS = ['import', 'export', 'type', 'else', 'then', 'in'];
+
+  function looksLikeFunctionHeader(T) {
+    if (T.length < 3) return false;
+    if (T[0].kind !== 'ident' && T[0].kind !== 'type') return false;
+    if (!(T[1].kind === 'op' && T[1].text === '(')) return false;
+    const openD = T[1].topDepth;
+    let close = -1;
+    for (let k = 2; k < T.length; k++) {
+      if (T[k].kind === 'op' && T[k].text === ')' && T[k].topDepth === openD + 1) { close = k; break; }
+    }
+    if (close < 0) return false;
+    for (let k = close + 1; k < T.length; k++) {
+      if (T[k].topDepth === openD && T[k].kind === 'op' && T[k].text === '=') return true;
+    }
+    return false;
+  }
+
+  function checkStatements(lines) {
+    const errors = [];
+    const add = (e) => errors.push(e);
+    for (let li = 0; li < lines.length; li++) {
+      const L = lines[li], T = L.top;
+      if (!T.length) continue;
+      const next = li + 1 < lines.length ? lines[li + 1] : null;
+      const first = T[0], last = T[T.length - 1];
+
+      if (L.startDepth === 0) {
+        if (first.kind === 'keyword' && first.text === 'import') {
+          const t1 = T[1];
+          if (!t1) add(syn(first.line, first.col, 'import requires a module name', 'import 后缺少模块名'));
+          else if (t1.kind === 'ident' && t1.text === 'std') {
+            if (!(T[2] && T[2].kind === 'op' && T[2].text === '.' && T[3] && (T[3].kind === 'ident' || T[3].kind === 'type'))) add(syn(t1.line, t1.col, "import requires a module name after 'std.'", 'import std. 后缺少模块名'));
+          } else if (t1.kind !== 'string') add(syn(t1.line, t1.col, 'import path must be std.<module> or a quoted path', 'import 路径要写成 std.<模块> 或 "./file.vela"'));
+        } else if (first.kind === 'keyword' && first.text === 'export') {
+          if (T.length === 1) add(syn(first.line, first.col, 'export requires at least one name', 'export 后缺少要导出的名字'));
+        } else if (first.kind === 'keyword' && first.text === 'type') {
+          let hasEq = false;
+          for (const t of T) if (t.kind === 'op' && t.text === '=' && t.topDepth === 0) { hasEq = true; break; }
+          if (!hasEq) {
+            // 允许把 `type Name` 与下一行缩进的 `= Ctor(...)` / `| Ctor(...)` 分开写
+            const nf = next ? next.top[0] : null;
+            const continued = !!(next && next.startDepth === 0 && next.indent > L.indent && nf && nf.kind === 'op' && (nf.text === '=' || nf.text === '|'));
+            if (!continued) add(syn(first.line, first.col, 'type definition requires = or record', "type 声明缺少 '=' 和类型定义"));
+          }
+        }
+      }
+
+      // 只有在本行起止都在括号外时，才做“行尾是否完整”的判断
+      if (L.startDepth !== 0 || L.endDepth !== 0) continue;
+
+      const prev = li > 0 ? lines[li - 1] : null;
+      const prevLast = prev ? prev.top[prev.top.length - 1] : null;
+      const prevCont = isContOp(prevLast);
+      const nextFirst = next ? next.top[0] : null;
+
+      if (!prevCont) {
+        const prevIsTypeHeader = !!(prev && prev.top[0].kind === 'keyword' && prev.top[0].text === 'type');
+        const typeContinuation = !!(prevIsTypeHeader && L.indent > prev.indent && (first.text === '=' || first.text === '|'));
+        if (first.kind === 'op' && first.text === '=' && !typeContinuation) add(syn(first.line, first.col, 'unexpected operator =', "行首出现了意外的 '='：这里缺少左边的绑定目标"));
+        else if (first.kind === 'op' && first.text === '=>') add(syn(first.line, first.col, 'unexpected operator =>', "行首出现了意外的 '=>'：它应跟在模式或 for/while 头部之后"));
+        else if (first.kind === 'op' && first.text === '->') add(syn(first.line, first.col, 'unexpected operator ->', "行首出现了意外的 '->'"));
+      }
+
+      const hasBlockAfter = !!(next && next.startDepth === 0 && next.indent > L.indent);
+
+      if (last.kind === 'op') {
+        const tx = last.text;
+        if (tx === '=') {
+          if (!hasBlockAfter) {
+            if (first.kind === 'keyword' && first.text === 'type') add(syn(last.line, last.col, 'type definition requires an indented body', 'type 声明缺少缩进的类型定义'));
+            else if (looksLikeFunctionHeader(T)) add(syn(last.line, last.col, 'expected an indented block', '函数体不能为空：这里需要一个缩进块'));
+            else add(syn(last.line, last.col, 'expected an expression', "绑定 '=' 后缺少右侧表达式或缩进块（空块）"));
+          }
+        } else if (ASSIGN_OPS.has(tx)) {
+          if (!hasBlockAfter) add(syn(last.line, last.col, 'expected an expression', "赋值 '" + tx + "' 后缺少右侧表达式或缩进块（空块）"));
+        } else if (tx === '=>') {
+          if (!hasBlockAfter) add(syn(last.line, last.col, 'expected an indented block', "'=>' 后缺少缩进的分支体（空块）"));
+        } else if (CONT_OPS.has(tx)) {
+          // 行尾运算符会把下一行接过来当操作数；若下一行自己是一条绑定（顶层出现 '=' / 复合赋值），
+          // 那它看起来是新语句而不是续写，按解释器的报错风格提示缺少右操作数
+          let nextLooksLikeBinding = false;
+          if (next && next.startDepth === 0 && next.indent <= L.indent) {
+            for (let q = 0; q < next.top.length; q++) {
+              const u = next.top[q];
+              if (u.topDepth !== 0) continue;
+              if (u.kind === 'op' && (u.text === '=' || ASSIGN_OPS.has(u.text))) { nextLooksLikeBinding = q > 0; break; }
+            }
+          }
+          if (!next) add(syn(last.line, last.col, 'expected an expression', "表达式不完整：行尾的 '" + tx + "' 后缺少右操作数"));
+          else if (nextFirst && nextFirst.kind === 'keyword' && NEXT_BAD_KEYWORDS.indexOf(nextFirst.text) >= 0) {
+            add(syn(last.line, last.col, 'expected an expression', "表达式不完整：'" + tx + "' 后缺少右操作数，下一行却是 '" + nextFirst.text + "'"));
+          } else if (nextLooksLikeBinding) {
+            add(syn(last.line, last.col, 'expected an expression', "表达式不完整：行尾的 '" + tx + "' 后缺少右操作数（下一行像是新的绑定或语句）"));
+          }
+        } else if (tx === '->') add(syn(last.line, last.col, 'expected a type', "返回类型标注不完整：'->' 后缺少类型"));
+        else if (tx === '.') add(syn(last.line, last.col, 'expected field name', "成员访问不完整：行尾的 '.' 后缺少成员名"));
+        else if (tx === ':') add(syn(last.line, last.col, 'expected an expression', "行尾的 ':' 后缺少内容"));
+        else if (tx === '!') add(syn(last.line, last.col, 'expected an expression', "表达式不完整：'!' 后缺少操作数"));
+      } else if (last.kind === 'keyword') {
+        if (last.text === 'then' || last.text === 'else') {
+          if (!hasBlockAfter) add(syn(last.line, last.col, 'expected an indented block', "'" + last.text + "' 后缺少表达式或缩进块（空块）"));
+        } else if (TRAILING_BAD_KEYWORDS.indexOf(last.text) >= 0) {
+          add(syn(last.line, last.col, 'expected an expression', "表达式不完整：'" + last.text + "' 后缺少内容"));
+        }
+      }
+
+      // if 后面没有 then：只检查位于表达式起始位置的 if（排除 for 守卫与 match 分支守卫）
+      for (let k = 0; k < T.length; k++) {
+        const t = T[k];
+        if (!(t.kind === 'keyword' && t.text === 'if')) continue;
+        let hasThen = false;
+        for (let q = k + 1; q < T.length; q++) if (T[q].kind === 'keyword' && T[q].text === 'then') { hasThen = true; break; }
+        if (hasThen) continue;
+        const pt = k > 0 ? T[k - 1] : null;
+        let canStart = !pt;
+        if (pt) {
+          if (pt.kind === 'op' && EXPR_START_OPS.has(pt.text)) canStart = true;
+          else if (pt.kind === 'keyword' && (pt.text === 'then' || pt.text === 'else' || pt.text === 'yield')) canStart = true;
+        }
+        if (canStart) add(syn(t.line, t.col, 'if requires `then`', 'if 表达式缺少 then（写法：if 条件 then 值 else 值）'));
+      }
+
+      // for / while 循环头必须有 =>
+      for (let k = 0; k < T.length; k++) {
+        const t = T[k];
+        if (!(t.kind === 'keyword' && (t.text === 'for' || t.text === 'while'))) continue;
+        const d = t.topDepth;
+        let hasArrow = false;
+        for (let q = k + 1; q < T.length; q++) if (T[q].topDepth === d && T[q].kind === 'op' && T[q].text === '=>') { hasArrow = true; break; }
+        if (!hasArrow) {
+          if (t.text === 'for') add(syn(t.line, t.col, 'for clause requires =>', "for 循环缺少 '=>' 与循环体"));
+          else add(syn(t.line, t.col, 'while requires =>', "while 循环缺少 '=>' 与循环体"));
+        }
+      }
+
+      // match 头部后面必须有缩进的分支
+      for (let k = 0; k < T.length; k++) {
+        const t = T[k];
+        if (!(t.kind === 'keyword' && t.text === 'match' && t.topDepth === 0)) continue;
+        if (k === T.length - 1) continue; // 行尾的 match 由行尾规则报错
+        if (!hasBlockAfter) add(syn(t.line, t.col, 'match arms must be indented on new lines', 'match 的分支必须缩进写在后面的行里（空块）'));
+      }
+    }
+    return errors;
+  }
+
+  function collectDoc(sig, lines) {
+    const doc = {
+      defined: new Set(), functions: new Set(), vars: new Set(), params: new Set(), binders: new Set(),
+      types: new Set(), constructors: new Set(), namedImports: new Set(), modules: new Set(),
+      importedModules: new Set(), importedAliases: new Map(), stdImports: [], importLines: new Set(),
+      exportLines: new Set(), flatImport: false, errors: []
+    };
+    for (const b of BUILTINS) doc.defined.add(b);
+    for (const t of BUILTIN_TYPES) doc.defined.add(t);
+    doc.defined.add('__builtins');
+    doc.defined.add('slow'); // extern "lib" "sym" slow 里的调度标记
+    const errors = doc.errors;
+    const errAt = (tok, kind, en, zh) => errors.push({ line: tok.line, col: tok.col, type: kind, en: en, zh: zh, severity: 'error' });
+
+    // 从 tokens[start] 开始收集 ADT 构造器（tokens 是该层的 top 序列，depthBase 是所在括号深度）
+    function collectCtors(tokens, start, depthBase) {
+      let expectCtor = true;
+      for (let j = start; j < tokens.length; j++) {
+        const t = tokens[j];
+        if (t.topDepth !== depthBase) continue;
+        if (t.kind === 'op' && t.text === '|') { expectCtor = true; continue; }
+        if (!expectCtor) continue;
+        if (t.kind === 'type' || t.kind === 'ident') {
+          expectCtor = false;
+          if (TYPE_SET.has(t.text)) continue;
+          let ok = false;
+          const q = j + 1;
+          if (q < tokens.length && tokens[q].topDepth === depthBase && tokens[q].kind === 'op' && tokens[q].text === '(') {
+            const close = findMatch(tokens, q);
+            if (close > 0) {
+              const after = tokens[close + 1];
+              ok = !after || after.topDepth !== depthBase || (after.kind === 'op' && after.text === '|');
+              j = close;
+            }
+          } else {
+            ok = q >= tokens.length || tokens[q].topDepth !== depthBase || (tokens[q].kind === 'op' && tokens[q].text === '|');
+          }
+          if (ok) { doc.constructors.add(t.text); doc.defined.add(t.text); }
+        } else {
+          expectCtor = false;
+        }
+      }
+    }
+
+    function addParams(T, openIdx, closeIdx, fnName) {
+      const openDepth = T[openIdx].topDepth + 1;
+      const segs = [];
+      let cur = [];
+      for (let j = openIdx + 1; j < closeIdx; j++) {
+        const t = T[j];
+        if (t.kind === 'op' && t.text === ',' && t.topDepth === openDepth) { segs.push(cur); cur = []; }
+        else cur.push(t);
+      }
+      segs.push(cur);
+      const seen = new Map();
+      let ordinal = 0;
+      for (const seg of segs) {
+        if (!seg.length) continue;
+        let q = 0;
+        while (q < seg.length && seg[q].kind === 'op' && (seg[q].text === '*' || seg[q].text === '...')) q++;
+        const t = seg[q];
+        if (!t || (t.kind !== 'ident' && t.kind !== 'type')) continue;
+        ordinal++;
+        if (seen.has(t.text)) {
+          const firstOrd = seen.get(t.text);
+          errAt(t, 'TypeError',
+            'duplicate parameter `' + t.text + '` in ' + fnName + ' (parameter ' + firstOrd + ' and ' + ordinal + ')',
+            fnName + ' 的参数 `' + t.text + '` 重复（第 ' + firstOrd + ' 个和第 ' + ordinal + ' 个参数）');
+        } else {
+          seen.set(t.text, ordinal);
+        }
+        doc.params.add(t.text);
+        doc.defined.add(t.text);
+      }
+    }
+
+    function findMatch(T, openIdx) {
+      // '(' 的 topDepth 是括号前深度 d；')' 记录的是弹出前的深度，也就是 d + 1
+      const d = T[openIdx].topDepth;
+      for (let j = openIdx + 1; j < T.length; j++) {
+        const t = T[j];
+        if (t.kind === 'op' && t.text === ')' && t.topDepth === d + 1) return j;
+      }
+      return -1;
+    }
+
+    // 跨行的顶层 token 序列：用于识别参数表跨行的函数定义与 lambda
+    const topSig = [];
+    const topIndex = new Map();
+    for (const t of sig) {
+      if (!t.inFstr && t.kind !== 'fstr-brace') { topIndex.set(t, topSig.length); topSig.push(t); }
+    }
+    function findCloseFlat(openIdx) {
+      const d = topSig[openIdx].topDepth;
+      for (let j = openIdx + 1; j < topSig.length; j++) {
+        const t = topSig[j];
+        if (t.kind === 'op' && t.text === ')' && t.topDepth === d + 1) return j;
+        if (t.topDepth <= d) return -1; // 走到同层/外层 token 还没闭合
+      }
+      return -1;
+    }
+
+    function collectPatternBinders(T, a, b) {
+      for (let k = a; k < b; k++) {
+        const t = T[k];
+        if (t.kind !== 'ident') continue;
+        const prev = k > a ? T[k - 1] : null;
+        const next = k + 1 < b ? T[k + 1] : null;
+        if (next && next.kind === 'op' && (next.text === '(' || next.text === ':' || next.text === '.')) continue;
+        if (prev && prev.kind === 'op' && prev.text === '.') continue;
+        doc.binders.add(t.text);
+        doc.defined.add(t.text);
+      }
+    }
+
+    for (let li = 0; li < lines.length; li++) {
+      const L = lines[li];
+      const T = L.top;
+      if (!T.length) continue;
+      const base = L.startDepth;
+      const t0 = T[0];
+
+      if (t0.kind === 'keyword' && t0.text === 'export') {
+        doc.exportLines.add(L.line);
+        continue;
+      }
+
+      // import
+      if (t0.kind === 'keyword' && t0.text === 'import') {
+        doc.importLines.add(L.line);
+        const t1 = T[1];
+        if (t1 && t1.kind === 'ident' && t1.text === 'std') {
+          t1.forceCls = 'module';
+          if (T[2] && T[2].kind === 'op' && T[2].text === '.' && T[3] && T[3].kind === 'ident') {
+            const modTok = T[3];
+            modTok.forceCls = 'module';
+            const mod = modTok.text;
+            const named = [];
+            let alias = mod, j = 4;
+            doc.importedModules.add(mod);
+            if (T[j] && T[j].kind === 'op' && T[j].text === '(') {
+              const d = T[j].topDepth;
+              j++;
+              for (; j < T.length; j++) {
+                const t = T[j];
+                if (t.kind === 'op' && t.text === ')' && t.topDepth === d + 1) { j++; break; }
+                if (t.kind === 'ident' || t.kind === 'type') {
+                  named.push(t.text);
+                  t.forceCls = 'member';
+                  doc.namedImports.add(t.text);
+                  doc.defined.add(t.text);
+                }
+              }
+            }
+            if (T[j] && T[j].kind === 'keyword' && T[j].text === 'as' && T[j + 1] && (T[j + 1].kind === 'ident' || T[j + 1].kind === 'type')) {
+              alias = T[j + 1].text;
+              T[j + 1].forceCls = 'plain';
+            }
+            doc.importedAliases.set(alias, mod);
+            doc.modules.add(alias);
+            doc.defined.add(alias);
+            doc.stdImports.push({ module: mod, alias: alias, named: named });
+          }
+        } else if (t1 && t1.kind === 'string') {
+          if (T[2] && T[2].kind === 'keyword' && T[2].text === 'as' && T[3] && (T[3].kind === 'ident' || T[3].kind === 'type')) {
+            doc.defined.add(T[3].text);
+            T[3].forceCls = 'plain';
+          } else {
+            doc.flatImport = true; // 平铺导入会绑定未知名字，跳过未定义名字检查
+          }
+        }
+        continue;
+      }
+
+      // type 声明：类型名与构造器
+      if (t0.kind === 'keyword' && t0.text === 'type') {
+        if (T[1] && (T[1].kind === 'ident' || T[1].kind === 'type')) {
+          doc.types.add(T[1].text);
+          doc.defined.add(T[1].text);
+        }
+        let eq = -1;
+        for (let j = 2; j < T.length; j++) {
+          if (T[j].kind === 'op' && T[j].text === '=' && T[j].topDepth === base) { eq = j; break; }
+        }
+        if (eq >= 0) {
+          collectCtors(T, eq + 1, base);
+        } else {
+          // 多行 type 声明：后面的缩进行以 '=' 或 '|' 开头
+          for (let k = li + 1; k < lines.length; k++) {
+            const N = lines[k];
+            if (N.indent <= L.indent) break;
+            const NT = N.top;
+            if (!NT.length) continue;
+            const f = NT[0];
+            if (f.kind === 'op' && (f.text === '|' || f.text === '=')) collectCtors(NT, f.text === '=' ? 1 : 0, N.startDepth);
+            else break;
+          }
+        }
+        continue;
+      }
+
+      // 匿名函数参数（fn(x, y) = ... 或旧写法 fn x = ...；参数表可跨行）
+      for (let j = 0; j < T.length; j++) {
+        if (!(T[j].kind === 'keyword' && T[j].text === 'fn')) continue;
+        const n1 = T[j + 1];
+        if (n1 && n1.kind === 'op' && n1.text === '(') {
+          const oi = topIndex.get(n1);
+          if (oi === undefined) continue;
+          const ci = findCloseFlat(oi);
+          if (ci < 0) continue;
+          const after = topSig[ci + 1];
+          if (after && after.kind === 'op' && after.text === '=') addParams(topSig, oi, ci, '<lambda>');
+        } else if (n1 && n1.kind === 'ident') {
+          const n2 = T[j + 2];
+          if (n2 && n2.kind === 'op' && n2.text === '=') { doc.params.add(n1.text); doc.defined.add(n1.text); }
+        }
+      }
+
+      // for / while 头部：循环变量与累积变量
+      for (let j = 0; j < T.length; j++) {
+        const t = T[j];
+        if (!(t.kind === 'keyword' && (t.text === 'for' || t.text === 'while'))) continue;
+        const d = t.topDepth, isFor = t.text === 'for';
+        let end = T.length;
+        for (let k = j + 1; k < T.length; k++) {
+          const u = T[k];
+          if (u.topDepth === d && u.kind === 'op' && u.text === '=>') { end = k; break; }
+        }
+        const segs = [];
+        let segStart = j + 1;
+        for (let k = j + 1; k <= end; k++) {
+          const u = k < end ? T[k] : null;
+          if (k === end || (u && u.topDepth === d && u.kind === 'op' && u.text === ',')) { segs.push([segStart, k]); segStart = k + 1; }
+        }
+        for (let si = 0; si < segs.length; si++) {
+          const a = segs[si][0], b = segs[si][1];
+          if (!isFor && si === 0) continue;
+          let inIdx = -1, eqIdx = -1;
+          for (let k = a; k < b; k++) {
+            const u = T[k];
+            if (u.topDepth !== d) continue;
+            if (u.kind === 'keyword' && u.text === 'in' && inIdx < 0 && eqIdx < 0) inIdx = k;
+            if (u.kind === 'op' && u.text === '=' && eqIdx < 0) eqIdx = k;
+          }
+          if (isFor && inIdx >= 0) collectPatternBinders(T, a, inIdx);
+          else if (eqIdx >= 0) collectPatternBinders(T, a, eqIdx);
+        }
+      }
+
+      // match 分支模式里的绑定（形如 `Word(w) if cond => body`）
+      for (let j = 0; j < T.length; j++) {
+        const t = T[j];
+        if (!(t.kind === 'op' && t.text === '=>')) continue;
+        const d = t.topDepth;
+        let loopKw = false;
+        for (let q = 0; q < j; q++) {
+          const u = T[q];
+          if (u.topDepth === d && u.kind === 'keyword' && (u.text === 'for' || u.text === 'while')) { loopKw = true; break; }
+        }
+        if (loopKw) continue;
+        let startIdx = 0;
+        for (let q = 0; q < j; q++) if (T[q].topDepth < d) startIdx = q + 1;
+        let guardIdx = -1;
+        for (let q = startIdx; q < j; q++) {
+          const u = T[q];
+          if (u.topDepth === d && u.kind === 'keyword' && u.text === 'if') { guardIdx = q; break; }
+        }
+        collectPatternBinders(T, startIdx, guardIdx >= 0 ? guardIdx : j);
+        break;
+      }
+
+      // 顶层函数定义 / 变量绑定 / 元组解构绑定
+      if (L.startDepth === 0 && t0.kind === 'ident') {
+        const t1 = T[1];
+        if (t1 && t1.kind === 'op' && t1.text === '(') {
+          const oi = topIndex.get(t1);
+          if (oi !== undefined) {
+            const ci = findCloseFlat(oi);
+            if (ci > 0) {
+              // 参数表可以跨行；')' 之后同一行里（返回类型标注之后）出现 '=' 才算函数定义
+              const closeLine = topSig[ci].line;
+              let eq = -1;
+              for (let k = ci + 1; k < topSig.length && topSig[k].line === closeLine; k++) {
+                const u = topSig[k];
+                if (u.topDepth === 0 && u.kind === 'op' && u.text === '=') { eq = k; break; }
+              }
+              if (eq > 0) {
+                doc.functions.add(t0.text);
+                doc.defined.add(t0.text);
+                addParams(topSig, oi, ci, t0.text);
+              }
+            }
+          }
+        } else if (t1 && t1.kind === 'op' && (t1.text === '=' || ASSIGN_OPS.has(t1.text))) {
+          doc.vars.add(t0.text);
+          doc.defined.add(t0.text);
+        } else if (t1 && t1.kind === 'op' && t1.text === ':') {
+          let eq = -1;
+          for (let k = 2; k < T.length; k++) {
+            const u = T[k];
+            if (u.topDepth === 0 && u.kind === 'op' && u.text === '=') { eq = k; break; }
+          }
+          if (eq > 0) { doc.vars.add(t0.text); doc.defined.add(t0.text); }
+        }
+      } else if (L.startDepth === 0 && t0.kind === 'op' && t0.text === '(') {
+        const close = findMatch(T, 0);
+        if (close > 0 && T[close + 1] && T[close + 1].topDepth === 0 && T[close + 1].kind === 'op' && T[close + 1].text === '=') {
+          collectPatternBinders(T, 1, close);
+        }
+      }
+    }
+    return doc;
+  }
+
+  function editDistance(a, b) {
+    const m = a.length, n = b.length;
+    const prev = new Array(n + 1), cur = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      cur[0] = i;
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      }
+      for (let j = 0; j <= n; j++) prev[j] = cur[j];
+    }
+    return prev[n];
+  }
+
+  // 与 checker.cpp 的 closest_name 同一套启发：前缀关系或编辑距离在阈值内
+  function closestName(want, pool) {
+    let best = '', bestD = 1 << 30;
+    const limit = want.length <= 3 ? 1 : 2;
+    for (const cand of pool) {
+      if (!cand || cand === want) continue;
+      if (cand.length > want.length && cand.startsWith(want) && cand[0].toLowerCase() === want[0].toLowerCase()) {
+        const d = cand.length - want.length;
+        if (d < bestD) { bestD = d; best = cand; }
+        continue;
+      }
+      const d = editDistance(want, cand);
+      if (d <= limit && d < bestD) { bestD = d; best = cand; }
+    }
+    return best;
+  }
+
+  function checkUndefined(sig, doc) {
+    const errors = [];
+    const reported = new Set();
+    const pool = Array.from(doc.defined).concat(KEYWORDS, STD_MODULE_NAMES);
+    for (let k = 0; k < sig.length; k++) {
+      const tok = sig[k];
+      if (tok.kind !== 'ident') continue;
+      const name = tok.text;
+      if (doc.defined.has(name)) continue;
+      if (doc.importLines.has(tok.line)) continue;
+      const prev = sig[k - 1], next = sig[k + 1];
+      if (prev && prev.kind === 'op' && prev.text === '.') continue;
+      if (next && next.kind === 'op' && (next.text === ':' || next.text === '=')) continue;
+      const onExport = doc.exportLines.has(tok.line);
+      const key = (onExport ? 'export:' : 'name:') + name;
+      if (reported.has(key)) continue;
+      reported.add(key);
+      if (onExport) {
+        errors.push(typ(tok.line, tok.col, 'export of undefined name: ' + name, '导出未定义的名字：' + name));
+        continue;
+      }
+      const hint = Object.prototype.hasOwnProperty.call(NAME_HINTS, name) ? NAME_HINTS[name] : null;
+      if (hint) {
+        errors.push(typ(tok.line, tok.col, 'undefined name: ' + name + ' (' + hint.en + ')', '未定义的名字：' + name + '（' + hint.zh + '）'));
+        continue;
+      }
+      const suggestion = closestName(name, pool);
+      if (suggestion) {
+        errors.push(typ(tok.line, tok.col, 'undefined name: ' + name + ' (did you mean `' + suggestion + '`?)', '未定义的名字：' + name + '（你想写的是 `' + suggestion + '` 吗？）'));
+      } else {
+        errors.push(typ(tok.line, tok.col, 'undefined name: ' + name, '未定义的名字：' + name));
+      }
+    }
+    return errors;
+  }
+
+  function finalizeErrors(errors) {
+    const sorted = errors.slice().sort((a, b) => (a.line - b.line) || (a.col - b.col) || (a.en < b.en ? -1 : a.en > b.en ? 1 : 0));
+    const out = [], seen = new Set();
+    for (const e of sorted) {
+      const key = e.line + ':' + e.col + ':' + e.type + ':' + e.en;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(e);
+    }
+    return out;
+  }
+
+  // 诊断文本：与解释器同款的 `SyntaxError:` / `TypeError:` 前缀 + 选中语言的正文
+  function formatDiagnostic(e, lang) {
+    return e.type + ': ' + (lang === 'en' ? e.en : e.zh);
+  }
+
+  // 只做定义收集（供补全使用，不算诊断），保证刚输入的定义立刻能补全
+  function analyzeDoc(src) {
+    const lex = tokenize(src);
+    const built = buildLines(src, lex.sig);
+    return collectDoc(lex.sig, built.lines);
+  }
+
+  function analyze(src) {
+    const lex = tokenize(src);
+    const sig = lex.sig;
+    const errors = lex.errors.slice();
+    for (const e of matchBrackets(sig)) errors.push(e);
+    const built = buildLines(src, sig);
+    const lines = built.lines;
+    for (const e of checkIndentation(lines)) errors.push(e);
+    for (const e of checkStatements(lines)) errors.push(e);
+    const doc = collectDoc(sig, lines);
+    for (const e of doc.errors) errors.push(e);
+    if (!doc.flatImport) {
+      for (const e of checkUndefined(sig, doc)) errors.push(e);
+    }
+    return { tokens: lex.tokens, sig: sig, lines: lines, errors: finalizeErrors(errors), doc: doc };
+  }
+
+  /* =====================================================================
+   * 4. 语法高亮
+   * ===================================================================== */
+
+  function tokenClass(tok, sig, doc) {
+    if (tok.kind === 'comment') return 'hl-comment';
+    if (tok.kind === 'invalid') return 'hl-invalid';
+    if (tok.forceCls) return 'hl-' + tok.forceCls;
+    const si = tok.si;
+    const prev = si !== undefined && si > 0 ? sig[si - 1] : null;
+    const prev2 = si !== undefined && si > 1 ? sig[si - 2] : null;
+    const next = si !== undefined ? sig[si + 1] : null;
+    switch (tok.kind) {
+      case 'keyword': return 'hl-kw';
+      case 'typevar': return 'hl-type';
+      case 'string': return 'hl-string';
+      case 'bytes': return 'hl-bytes';
+      case 'number': return 'hl-number';
+      case 'fstr-delim': return 'hl-string';
+      case 'fstr-text': return 'hl-string';
+      case 'fstr-brace': return 'hl-fstr-brace';
+      case 'fstr-spec': return 'hl-fstr-spec';
+      case 'type': return (prev && prev.kind === 'op' && prev.text === '.') ? 'hl-member' : 'hl-type';
+      case 'op': return PUNCT_SET.has(tok.text) ? 'hl-punct' : 'hl-op';
+      case 'ident': {
+        const name = tok.text;
+        const afterDot = !!(prev && prev.kind === 'op' && prev.text === '.');
+        const beforeDot = !!(next && next.kind === 'op' && next.text === '.');
+        if (afterDot) {
+          if (prev2 && prev2.text === 'std' && prev2.kind === 'ident') return 'hl-module';
+          if (prev2 && prev2.kind === 'ident' && (STD_MODULE_SET.has(prev2.text) || (doc && doc.importedAliases && doc.importedAliases.has(prev2.text)))) return 'hl-member';
+          return 'hl-plain';
+        }
+        if (name === 'std' && beforeDot) return 'hl-module';
+        if (beforeDot && STD_MODULE_SET.has(name)) return 'hl-module';
+        if (doc && doc.namedImports && doc.namedImports.has(name)) return 'hl-member';
+        if (BUILTIN_SET.has(name)) return 'hl-builtin';
+        if (doc && doc.functions && doc.functions.has(name)) return 'hl-fn';
+        if (doc && doc.types && doc.types.has(name)) return 'hl-type';
+        return 'hl-plain';
+      }
+      default: return 'hl-plain';
+    }
+  }
+
+  function highlightFromTokens(src, tokens, sig, doc) {
+    let html = '', last = 0;
+    for (const tok of tokens) {
+      if (tok.start > last) html += esc(src.slice(last, tok.start));
+      html += '<span class="' + tokenClass(tok, sig, doc) + '">' + esc(tok.text) + '</span>';
+      last = tok.end;
+    }
+    if (last < src.length) html += esc(src.slice(last));
+    return html + '\n';
+  }
+
+  function highlightHTML(src) {
+    const a = analyze(src);
+    return highlightFromTokens(src, a.tokens, a.sig, a.doc);
+  }
+
+  /* =====================================================================
+   * 5. 自动补全（纯函数部分）
+   * ===================================================================== */
+
+  function exportKind(mod, name) {
+    if (name && name.charCodeAt(0) >= 65 && name.charCodeAt(0) <= 90) {
+      if (mod === 'log' && (name === 'DEBUG' || name === 'INFO' || name === 'WARN' || name === 'ERROR')) return 'const';
+      if ((mod === 'math' && (name === 'pi' || name === 'e'))) return 'const';
+      return 'type';
+    }
+    return 'fn';
+  }
+
+  function getCompletionContext(text, caret) {
+    const before = text.slice(0, caret);
+    let m = /(?:^|\n)[ \t]*import[ \t]+std\.([A-Za-z_][A-Za-z0-9_]*)?$/.exec(before);
+    if (m) {
+      const prefix = m[1] || '';
+      return { type: 'import-module', prefix: prefix, start: caret - prefix.length };
+    }
+    m = /(?:^|\n)[ \t]*import[ \t]+std\.([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(([^()\n]*)$/.exec(before);
+    if (m) {
+      const seg = m[2];
+      const pm = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(seg);
+      const prefix = pm ? pm[1] : '';
+      return { type: 'import-named', module: m[1], prefix: prefix, start: caret - prefix.length };
+    }
+    m = /([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)?$/.exec(before);
+    if (m) {
+      const prefix = m[2] || '';
+      return { type: 'member', owner: m[1], prefix: prefix, start: caret - prefix.length };
+    }
+    m = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(before);
+    if (m) return { type: 'word', prefix: m[1], start: caret - m[1].length };
+    return { type: 'word', prefix: '', start: caret };
+  }
+
+  function moduleForOwner(owner, doc) {
+    if (!owner) return null;
+    if (STD_MODULE_SET.has(owner)) return owner;
+    if (doc && doc.importedAliases && doc.importedAliases.has(owner)) return doc.importedAliases.get(owner);
+    return null;
+  }
+
+  function buildCompletionItems(ctx, doc, manual) {
+    const out = [], seen = new Set();
+    function add(label, kind, detail, score) {
+      if (!label || seen.has(label)) return;
+      seen.add(label);
+      out.push({ label: label, kind: kind, detail: detail, score: score });
+    }
+    if (ctx.type === 'member') {
+      const mod = moduleForOwner(ctx.owner, doc);
+      if (!mod || !STD_MODULES[mod]) return out;
+      for (const name of STD_MODULES[mod]) add(name, exportKind(mod, name), 'std.' + mod, 1);
+      return out;
+    }
+    if (ctx.type === 'import-module') {
+      for (const m of STD_MODULE_NAMES) add(m, 'module', 'stdlib', 1);
+      return out;
+    }
+    if (ctx.type === 'import-named') {
+      const ex = STD_MODULES[ctx.module] || [];
+      for (const name of ex) add(name, exportKind(ctx.module, name), 'std.' + ctx.module, 1);
+      return out;
+    }
+    // 普通前缀
+    if (doc) {
+      if (doc.functions) for (const n of doc.functions) add(n, 'fn', 'file', 1);
+      if (doc.vars) for (const n of doc.vars) add(n, 'var', 'file', 2);
+      if (doc.binders) for (const n of doc.binders) add(n, 'var', 'file', 2);
+      if (doc.params) for (const n of doc.params) add(n, 'var', 'param', 3);
+      if (doc.constructors) for (const n of doc.constructors) add(n, exportKind('', n), 'file', 4);
+      if (doc.types) for (const n of doc.types) add(n, 'type', 'file', 5);
+      if (doc.namedImports) for (const n of doc.namedImports) add(n, exportKind('', n), 'import', 6);
+      if (doc.modules) for (const n of doc.modules) add(n, 'module', 'imported', 7);
+    }
+    for (const k of KEYWORDS) add(k, 'kw', 'keyword', 10);
+    for (const b of BUILTINS) add(b, 'builtin', 'builtin', 11);
+    for (const t of BUILTIN_TYPES) add(t, 'type', 'type', 12);
+    for (const m of STD_MODULE_NAMES) add(m, 'module', 'stdlib', 13);
+    if (ctx.prefix.length > 0) {
+      for (const m of STD_MODULE_NAMES) {
+        for (const n of STD_MODULES[m]) add(n, exportKind(m, n), 'std.' + m, 20);
+      }
+    }
+    return out;
+  }
+
+  function filterAndSortItems(items, prefix) {
+    const pl = prefix.toLowerCase();
+    const matched = items.filter((it) => it.label.toLowerCase().startsWith(pl));
+    matched.sort((a, b) => {
+      const ae = a.label.startsWith(prefix) ? 0 : 1;
+      const be = b.label.startsWith(prefix) ? 0 : 1;
+      if (ae !== be) return ae - be;
+      if (a.score !== b.score) return a.score - b.score;
+      if (a.label.length !== b.label.length) return a.label.length - b.label.length;
+      return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
+    });
+    return matched;
+  }
+
+  function complete(text, caret, manual) {
+    const ctx = getCompletionContext(text, caret);
+    const analysis = analyze(text);
+    const all = buildCompletionItems(ctx, analysis.doc, !!manual);
+    const items = filterAndSortItems(all, ctx.prefix);
+    return { ctx: ctx, items: items, doc: analysis.doc };
+  }
+
+  /* =====================================================================
+   * 6. 编辑器 UI（仅在浏览器中初始化）
+   * ===================================================================== */
+
+  const LINE_H = 22, PAD_Y = 12, PAD_X = 14;
+  const LS_KEY = 'vela-editor-draft-v1';
+  const THEME_KEY = 'vela-editor-theme';
+  const LANG_KEY = 'vela-editor-lang';
+  const OLD_LANG_KEY = 'vela-editor-diag-lang';
+  const MAX_ITEMS = 200;
+  const DIAG_DEBOUNCE = 300;
+  const SAVE_DEBOUNCE = 500;
+  const HINT_CMD = 'python editor/server.py';
+  const HINT_URL = 'http://127.0.0.1:8123';
+
+  /* ================= 界面文案（中文 / English） ================= */
+  const I18N = {
+    zh: {
+      'doc.title': 'Vela 编辑器',
+      'brand.name': '编辑器',
+      'btn.run': '▶ 运行',
+      'btn.run.running': '运行中…',
+      'btn.run.title': '用本机 vela 运行（Ctrl+Enter）',
+      'btn.sample': '示例',
+      'btn.sample.title': '载入示例代码',
+      'btn.clear': '清空',
+      'btn.clear.title': '清空编辑区',
+      'btn.copy': '复制',
+      'btn.copy.title': '复制全部代码',
+      'btn.download': '下载 .vela',
+      'btn.download.title': '下载为 main.vela（Ctrl+S）',
+      'btn.clearConsole': '清空',
+      'btn.clearConsole.title': '清空输出',
+      'theme.system': '主题：跟随系统',
+      'theme.light': '主题：浅色',
+      'theme.dark': '主题：深色',
+      'theme.title': '切换主题：跟随系统 → 浅色 → 深色',
+      'keyHint': 'Ctrl+Enter 运行 · Ctrl+Space 补全',
+      'code.placeholder': '在这里写 Vela 代码…',
+      'diag.title': '诊断',
+      'diag.empty': '未发现问题',
+      'diag.errors': '{n} 个错误',
+      'lang.zh.title': '中文',
+      'lang.en.title': 'English',
+      'console.title': '输出',
+      'console.placeholder': '点「运行」或按 Ctrl+Enter 执行代码。',
+      'runtime.idle': '未运行',
+      'runtime.ready': '就绪',
+      'runtime.running': '运行中…',
+      'runtime.exit': '退出码 {code} · {ms} ms',
+      'runtime.timeout': '超时',
+      'runtime.stale': '代码已修改',
+      'runtime.failed': '运行失败',
+      'runtime.noService': '需要本地服务',
+      'runtime.connecting': '连接失败',
+      'runtime.noOutput': '（无输出）',
+      'runtime.meta': '— 退出码 {code} · {ms} ms · {bin}',
+      'runtime.metaNoBin': '— 退出码 {code} · {ms} ms',
+      'runtime.metaTimeout': '— 超时 · {ms} ms · {bin}',
+      'runtime.metaTimeoutNoBin': '— 超时 · {ms} ms',
+      'runtime.timeoutText': '运行超时（{ms} ms），已终止。',
+      'runtime.noVela': '未找到 build/vela.exe，请先在仓库根运行 make。',
+      'status.pos': '行 {line}，列 {col}',
+      'status.errors': '{n} 个错误',
+      'status.indent': '缩进 2 空格',
+      'save.unsaved': '未保存',
+      'save.restored': '已恢复草稿',
+      'save.saved': '已保存 {time}',
+      'save.unavailable': '本地存储不可用',
+      'save.copied': '已复制',
+      'save.copyFailed': '复制失败',
+      'save.downloaded': '已下载 main.vela',
+      'service.ready': '服务就绪 · {v}',
+      'service.file': '未连接（file://）',
+      'service.off': '未连接服务',
+      'service.noVela': '服务已连接，未找到 vela',
+      'service.file.title': '运行 python editor/server.py，然后打开 http://127.0.0.1:8123',
+      'service.off.title': '运行 python editor/server.py，然后打开 http://127.0.0.1:8123',
+      'hint.file': '不能运行：页面是 file:// 打开的，浏览器不让它访问本地服务。',
+      'hint.net': '连不上本地服务。',
+      'hint.failed': '运行失败：{msg}',
+      'hint.step1': '在仓库根目录运行：' + HINT_CMD,
+      'hint.step2': '然后打开：' + HINT_URL,
+      'comp.hint': '↑↓ 选择 · Enter/Tab 接受 · Esc 关闭',
+      'comp.count': '{n} 项',
+      'comp.more': '{a} / {b} 项',
+      'badge.fn': 'fn', 'badge.var': 'var', 'badge.type': '类型', 'badge.kw': 'kw',
+      'badge.builtin': '内建', 'badge.module': '模块', 'badge.const': '常量',
+      'detail.file': '当前文件', 'detail.param': '参数', 'detail.import': '导入', 'detail.imported': '已导入',
+      'detail.keyword': '关键字', 'detail.builtin': '内建', 'detail.type': '类型', 'detail.stdlib': '标准库'
+    },
+    en: {
+      'doc.title': 'Vela Editor',
+      'brand.name': 'Editor',
+      'btn.run': '▶ Run',
+      'btn.run.running': 'Running…',
+      'btn.run.title': 'Run with the local vela (Ctrl+Enter)',
+      'btn.sample': 'Sample',
+      'btn.sample.title': 'Load the sample',
+      'btn.clear': 'Clear',
+      'btn.clear.title': 'Clear the editor',
+      'btn.copy': 'Copy',
+      'btn.copy.title': 'Copy all code',
+      'btn.download': 'Download .vela',
+      'btn.download.title': 'Download as main.vela (Ctrl+S)',
+      'btn.clearConsole': 'Clear',
+      'btn.clearConsole.title': 'Clear output',
+      'theme.system': 'Theme: System',
+      'theme.light': 'Theme: Light',
+      'theme.dark': 'Theme: Dark',
+      'theme.title': 'Switch theme: system → light → dark',
+      'keyHint': 'Ctrl+Enter run · Ctrl+Space complete',
+      'code.placeholder': 'Write Vela code here…',
+      'diag.title': 'Problems',
+      'diag.empty': 'No problems',
+      'diag.errors': '{n} errors',
+      'lang.zh.title': '中文',
+      'lang.en.title': 'English',
+      'console.title': 'Output',
+      'console.placeholder': 'Click Run or press Ctrl+Enter to execute.',
+      'runtime.idle': 'idle',
+      'runtime.ready': 'ready',
+      'runtime.running': 'running…',
+      'runtime.exit': 'exit {code} · {ms} ms',
+      'runtime.timeout': 'timed out',
+      'runtime.stale': 'code changed',
+      'runtime.failed': 'run failed',
+      'runtime.noService': 'local server needed',
+      'runtime.connecting': 'connection failed',
+      'runtime.noOutput': '(no output)',
+      'runtime.meta': '— exit {code} · {ms} ms · {bin}',
+      'runtime.metaNoBin': '— exit {code} · {ms} ms',
+      'runtime.metaTimeout': '— timed out · {ms} ms · {bin}',
+      'runtime.metaTimeoutNoBin': '— timed out · {ms} ms',
+      'runtime.timeoutText': 'Timed out after {ms} ms; process killed.',
+      'runtime.noVela': 'build/vela.exe not found. Run make in the repo root first.',
+      'status.pos': 'Ln {line}, Col {col}',
+      'status.errors': '{n} errors',
+      'status.indent': 'Indent: 2 spaces',
+      'save.unsaved': 'not saved',
+      'save.restored': 'draft restored',
+      'save.saved': 'saved {time}',
+      'save.unavailable': 'local storage unavailable',
+      'save.copied': 'copied',
+      'save.copyFailed': 'copy failed',
+      'save.downloaded': 'downloaded main.vela',
+      'service.ready': 'ready · {v}',
+      'service.file': 'not connected (file://)',
+      'service.off': 'not connected',
+      'service.noVela': 'server up, vela not found',
+      'service.file.title': 'Run python editor/server.py, then open http://127.0.0.1:8123',
+      'service.off.title': 'Run python editor/server.py, then open http://127.0.0.1:8123',
+      'hint.file': "Can't run: the page was opened via file://, so the browser blocks the local server.",
+      'hint.net': "Can't reach the local server.",
+      'hint.failed': 'Run failed: {msg}',
+      'hint.step1': 'In the repo root, run: ' + HINT_CMD,
+      'hint.step2': 'Then open: ' + HINT_URL,
+      'comp.hint': '↑↓ select · Enter/Tab accept · Esc close',
+      'comp.count': '{n} items',
+      'comp.more': '{a} / {b} items',
+      'badge.fn': 'fn', 'badge.var': 'var', 'badge.type': 'type', 'badge.kw': 'kw',
+      'badge.builtin': 'builtin', 'badge.module': 'module', 'badge.const': 'const',
+      'detail.file': 'current file', 'detail.param': 'param', 'detail.import': 'import', 'detail.imported': 'imported',
+      'detail.keyword': 'keyword', 'detail.builtin': 'builtin', 'detail.type': 'type', 'detail.stdlib': 'stdlib'
+    }
+  };
+
+  function translate(lang, key, vars) {
+    const table = I18N[lang] || I18N.zh;
+    let s = table[key];
+    if (s === undefined) s = I18N.zh[key];
+    if (s === undefined) return key;
+    if (vars) {
+      for (const k in vars) s = s.split('{' + k + '}').join(String(vars[k]));
+    }
+    return s;
+  }
+
+  function initEditor() {
+    const $ = (id) => document.getElementById(id);
+    const el = {
+      code: $('code'), highlight: $('highlight'), hlCode: $('highlightCode'),
+      gutter: $('gutter'), gutterInner: $('gutterInner'),
+      bandsInner: $('bandsInner'), mirror: $('caretMirror'),
+      brandName: $('brandName'), keyHint: $('keyHint'),
+      btnRun: $('btnRun'), btnSample: $('btnSample'), btnClear: $('btnClear'), btnCopy: $('btnCopy'),
+      btnDownload: $('btnDownload'), btnTheme: $('btnTheme'), btnClearConsole: $('btnClearConsole'),
+      diagTitle: $('diagTitle'), diagList: $('diagList'), diagSummary: $('diagSummary'),
+      langZh: $('langZh'), langEn: $('langEn'),
+      consoleTitle: $('consoleTitle'), runtimeMeta: $('runtimeMeta'), consoleOut: $('consoleOut'),
+      completionHint: $('completionHint'),
+      statusPos: $('statusPos'), statusCount: $('statusCount'), statusSave: $('statusSave'), statusService: $('statusService'), statusIndent: $('statusIndent'),
+      completions: $('completions'), completionList: $('completionList'), completionCount: $('completionCount')
+    };
+    const state = {
+      analysis: null, doc: null, errorLines: new Set(), diagTimer: null, saveTimer: null,
+      completion: { open: false, items: [], index: 0, ctx: null },
+      composing: false, suppressAutoComplete: false, saveTimerFlash: null,
+      lang: 'zh', themePref: 'system', themeMq: null,
+      serviceInfo: null, serviceKind: 'off',      // off | file | ready | novela
+      running: false, runtime: { kind: 'idle' },   // idle | ready | running | exit | timeout | stale | failed | noService | connecting
+      consoleEntries: [], lastRun: null, consoleStale: false,
+      saveState: { kind: 'unsaved' }
+    };
+
+    function t(key, vars) { return translate(state.lang, key, vars); }
+    function sampleText() { return state.lang === 'en' ? SAMPLE_EN : SAMPLE_ZH; }
+
+    /* ================= 主题 ================= */
+    try {
+      const p = localStorage.getItem(THEME_KEY);
+      if (p === 'light' || p === 'dark' || p === 'system') state.themePref = p;
+    } catch (e) { /* 本地存储不可用 */ }
+    try {
+      let l = localStorage.getItem(LANG_KEY);
+      if (l !== 'zh' && l !== 'en') l = localStorage.getItem(OLD_LANG_KEY);
+      if (l === 'zh' || l === 'en') state.lang = l;
+    } catch (e) { /* 同上 */ }
+    if (window.matchMedia) state.themeMq = window.matchMedia('(prefers-color-scheme: light)');
+
+    function resolvedTheme() {
+      if (state.themePref === 'light' || state.themePref === 'dark') return state.themePref;
+      return state.themeMq && state.themeMq.matches ? 'light' : 'dark';
+    }
+    function renderThemeButton() {
+      el.btnTheme.textContent = t('theme.' + state.themePref);
+      el.btnTheme.title = t('theme.title');
+    }
+    function applyTheme() {
+      const th = resolvedTheme();
+      document.documentElement.setAttribute('data-theme', th);
+      document.documentElement.style.colorScheme = th;
+      renderThemeButton();
+    }
+    function cycleTheme() {
+      state.themePref = state.themePref === 'system' ? 'light' : state.themePref === 'light' ? 'dark' : 'system';
+      try { localStorage.setItem(THEME_KEY, state.themePref); } catch (e) { /* 忽略 */ }
+      applyTheme();
+    }
+    if (state.themeMq) {
+      const onChange = () => { if (state.themePref === 'system') applyTheme(); };
+      if (state.themeMq.addEventListener) state.themeMq.addEventListener('change', onChange);
+      else if (state.themeMq.addListener) state.themeMq.addListener(onChange);
+    }
+
+    /* ================= 整页语言 ================= */
+    function errorCountText(n) {
+      return state.lang === 'en' ? n + (n === 1 ? ' error' : ' errors') : n + ' 个错误';
+    }
+    function renderLangButtons() {
+      const zh = state.lang === 'zh';
+      el.langZh.classList.toggle('active', zh);
+      el.langEn.classList.toggle('active', !zh);
+      el.langZh.setAttribute('aria-pressed', zh ? 'true' : 'false');
+      el.langEn.setAttribute('aria-pressed', zh ? 'false' : 'true');
+      el.langZh.title = t('lang.zh.title');
+      el.langEn.title = t('lang.en.title');
+    }
+    // 把所有静态文字和由状态派生的文字都按当前语言重画一遍
+    function applyLanguage() {
+      const zh = state.lang === 'zh';
+      document.documentElement.lang = zh ? 'zh-CN' : 'en';
+      document.title = t('doc.title');
+      el.brandName.textContent = t('brand.name');
+      el.keyHint.textContent = t('keyHint');
+      el.btnRun.textContent = t(state.running ? 'btn.run.running' : 'btn.run');
+      el.btnRun.title = t('btn.run.title');
+      el.btnSample.textContent = t('btn.sample'); el.btnSample.title = t('btn.sample.title');
+      el.btnClear.textContent = t('btn.clear'); el.btnClear.title = t('btn.clear.title');
+      el.btnCopy.textContent = t('btn.copy'); el.btnCopy.title = t('btn.copy.title');
+      el.btnDownload.textContent = t('btn.download'); el.btnDownload.title = t('btn.download.title');
+      el.btnClearConsole.textContent = t('btn.clearConsole'); el.btnClearConsole.title = t('btn.clearConsole.title');
+      el.diagTitle.textContent = t('diag.title');
+      el.consoleTitle.textContent = t('console.title');
+      el.completionHint.textContent = t('comp.hint');
+      el.statusIndent.textContent = t('status.indent');
+      el.code.placeholder = t('code.placeholder');
+      renderLangButtons();
+      renderThemeButton();
+      renderConsole();
+      renderRuntimeMeta();
+      renderServiceStatus();
+      renderSaveStatus();
+      if (state.analysis) renderDiagnostics(state.analysis.errors);
+      else updateErrorStatus(0);
+      updateCaretStatus();
+      if (state.completion.open) renderCompletionList();
+    }
+    function setLang(lang) {
+      if ((lang !== 'zh' && lang !== 'en') || state.lang === lang) return;
+      const wasSample = el.code.value === sampleText();
+      state.lang = lang;
+      try { localStorage.setItem(LANG_KEY, lang); localStorage.removeItem(OLD_LANG_KEY); } catch (e) { /* 忽略 */ }
+      if (wasSample) {
+        closeCompletion();
+        el.code.value = sampleText();
+        el.code.setSelectionRange(0, 0);
+        el.code.scrollTop = 0; el.code.scrollLeft = 0;
+        state.lastRun = null; state.consoleStale = false;
+        state.consoleEntries = [];
+        state.runtime = { kind: 'idle' };
+        state.doc = null;
+        applyLanguage();
+        runDiagnostics();
+        scheduleSave();
+      } else {
+        applyLanguage();
+      }
+    }
+
+    /* ---------- 状态栏 ---------- */
+    function offsetOf(text, line, col) {
+      const arr = text.split('\n');
+      let off = 0;
+      for (let i = 0; i < line - 1 && i < arr.length; i++) off += arr[i].length + 1;
+      off += Math.max(0, Math.min(col - 1, (arr[line - 1] || '').length));
+      return Math.min(off, text.length);
+    }
+    function caretLineCol() {
+      const ta = el.code, pos = ta.selectionStart;
+      const before = ta.value.slice(0, pos);
+      const arr = before.split('\n');
+      return { line: arr.length, col: arr[arr.length - 1].length + 1 };
+    }
+    function markCurrentLine() {
+      const cur = el.gutterInner.querySelector('.ln.cur');
+      if (cur) cur.classList.remove('cur');
+      const pos = caretLineCol();
+      const node = el.gutterInner.children[pos.line - 1];
+      if (node) node.classList.add('cur');
+    }
+    function updateCaretStatus() {
+      const pos = caretLineCol();
+      el.statusPos.textContent = t('status.pos', { line: pos.line, col: pos.col });
+      markCurrentLine();
+    }
+    function updateErrorStatus(count) {
+      el.statusCount.textContent = errorCountText(count);
+      el.statusCount.className = 'st-err ' + (count ? 'bad' : 'ok');
+    }
+    function renderSaveStatus() {
+      const s = state.saveState;
+      el.statusSave.textContent = s.kind === 'saved' ? t('save.saved', { time: s.time || '' }) : t('save.' + s.kind);
+    }
+    function setSaveState(kind, extra) {
+      state.saveState = Object.assign({ kind: kind }, extra || {});
+      renderSaveStatus();
+    }
+    function flashSave(key, vars) {
+      el.statusSave.textContent = t(key, vars);
+      if (state.saveTimerFlash) clearTimeout(state.saveTimerFlash);
+      state.saveTimerFlash = setTimeout(() => { state.saveTimerFlash = null; renderSaveStatus(); }, 1800);
+    }
+    function renderServiceStatus() {
+      const kind = state.serviceKind;
+      if (kind === 'ready') {
+        const info = state.serviceInfo || {};
+        el.statusService.textContent = t('service.ready', { v: info.version || 'vela' });
+        el.statusService.className = 'st-service ok';
+        el.statusService.title = (info.vela || '') + (info.vela_source ? ' (' + info.vela_source + ')' : '');
+      } else if (kind === 'file') {
+        el.statusService.textContent = t('service.file');
+        el.statusService.className = 'st-service warn';
+        el.statusService.title = t('service.file.title');
+      } else if (kind === 'novela') {
+        const info = state.serviceInfo || {};
+        el.statusService.textContent = t('service.noVela');
+        el.statusService.className = 'st-service bad';
+        el.statusService.title = info.vela_error || '';
+      } else {
+        el.statusService.textContent = t('service.off');
+        el.statusService.className = 'st-service warn';
+        el.statusService.title = t('service.off.title');
+      }
+    }
+    function renderRuntimeMeta() {
+      const r = state.runtime || { kind: 'idle' };
+      let text = '未运行';
+      let cls = '';
+      switch (r.kind) {
+        case 'ready': text = t('runtime.ready'); cls = 'ok'; break;
+        case 'running': text = t('runtime.running'); break;
+        case 'exit': text = t('runtime.exit', { code: r.code, ms: r.ms }); cls = r.ok ? 'ok' : 'bad'; break;
+        case 'timeout': text = t('runtime.timeout'); cls = 'bad'; break;
+        case 'stale': text = t('runtime.stale'); cls = 'warn'; break;
+        case 'failed': text = t('runtime.failed'); cls = 'bad'; break;
+        case 'noService': text = t('runtime.noService'); cls = 'warn'; break;
+        case 'connecting': text = t('runtime.connecting'); cls = 'bad'; break;
+        default: text = t('runtime.idle');
+      }
+      el.runtimeMeta.textContent = text;
+      el.runtimeMeta.className = 'runtime-meta' + (cls ? ' ' + cls : '');
+      el.runtimeMeta.title = text;
+    }
+
+    /* ---------- 高亮 / 滚动 ---------- */
+    function renderHighlight() {
+      const src = el.code.value;
+      const lex = tokenize(src);
+      el.hlCode.innerHTML = highlightFromTokens(src, lex.tokens, lex.sig, state.doc);
+      syncScroll();
+    }
+    function syncScroll() {
+      const ta = el.code;
+      el.highlight.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + (-ta.scrollTop) + 'px)';
+      el.gutterInner.style.transform = 'translateY(' + (-ta.scrollTop) + 'px)';
+      el.bandsInner.style.transform = 'translateY(' + (-ta.scrollTop) + 'px)';
+    }
+    function renderGutter() {
+      const count = el.code.value.split('\n').length;
+      const digits = Math.max(3, String(count).length);
+      document.documentElement.style.setProperty('--gutter-w', (digits * 8 + 26) + 'px');
+      let html = '';
+      for (let n = 1; n <= count; n++) html += '<div class="ln' + (state.errorLines.has(n) ? ' err' : '') + '" data-line="' + n + '">' + n + '</div>';
+      el.gutterInner.innerHTML = html;
+      markCurrentLine();
+    }
+    function renderBands(errors) {
+      const set = new Set();
+      for (const e of errors) set.add(e.line);
+      let html = '';
+      for (const ln of set) html += '<div class="eband" style="top:' + (PAD_Y + (ln - 1) * LINE_H) + 'px"></div>';
+      el.bandsInner.innerHTML = html;
+    }
+
+    /* ---------- 诊断 ---------- */
+    function renderDiagnostics(errors) {
+      const zh = state.lang === 'zh';
+      if (!errors.length) {
+        el.diagSummary.textContent = 'OK';
+        el.diagSummary.className = 'diag-summary ok';
+        el.diagList.innerHTML = '<li class="diag-empty">' + esc(t('diag.empty')) + ' · OK</li>';
+      } else {
+        el.diagSummary.textContent = errorCountText(errors.length);
+        el.diagSummary.className = 'diag-summary bad';
+        let html = '';
+        for (let i = 0; i < errors.length; i++) {
+          const e = errors[i];
+          const kindCls = e.type === 'TypeError' ? 'dtype type-error' : 'dtype';
+          html += '<li class="err" data-i="' + i + '" role="button" tabindex="0"><span class="dloc">' + e.line + ':' + e.col + '</span>' +
+            '<span class="dmsg"><span class="' + kindCls + '">' + esc(e.type) + ':</span> ' + esc(zh ? e.zh : e.en) + '</span></li>';
+        }
+        el.diagList.innerHTML = html;
+      }
+      updateErrorStatus(errors.length);
+      state.errorLines = new Set(errors.map((e) => e.line));
+      renderGutter();
+      renderBands(errors);
+      syncScroll();
+    }
+    function runDiagnostics() {
+      if (state.diagTimer) { clearTimeout(state.diagTimer); state.diagTimer = null; }
+      const analysis = analyze(el.code.value);
+      state.analysis = analysis;
+      state.doc = analysis.doc;
+      renderHighlight();
+      renderDiagnostics(analysis.errors);
+      updateCaretStatus();
+    }
+    function scheduleDiagnostics() {
+      if (state.diagTimer) clearTimeout(state.diagTimer);
+      state.diagTimer = setTimeout(runDiagnostics, DIAG_DEBOUNCE);
+    }
+    function jumpToLineCol(line, col) {
+      const ta = el.code;
+      const off = offsetOf(ta.value, line, col);
+      ta.focus();
+      ta.setSelectionRange(off, off);
+      const top = PAD_Y + (line - 1) * LINE_H;
+      const viewTop = ta.scrollTop, viewBottom = ta.scrollTop + ta.clientHeight;
+      if (top < viewTop + 8) ta.scrollTop = Math.max(0, top - 40);
+      else if (top + LINE_H > viewBottom - 8) ta.scrollTop = top + LINE_H - ta.clientHeight + 40;
+      syncScroll();
+      updateCaretStatus();
+      closeCompletion();
+    }
+
+    /* ---------- 草稿 ---------- */
+    function saveDraft() {
+      try {
+        localStorage.setItem(LS_KEY, el.code.value);
+        const d = new Date();
+        const p = (x) => String(x).padStart(2, '0');
+        setSaveState('saved', { time: p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) });
+      } catch (e) {
+        setSaveState('unavailable');
+      }
+    }
+    function scheduleSave() {
+      if (state.saveTimer) clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(saveDraft, SAVE_DEBOUNCE);
+    }
+
+    /* ---------- 编辑操作 ---------- */
+    function replaceRange(start, end, text) {
+      const ta = el.code;
+      ta.focus();
+      ta.setSelectionRange(start, end);
+      let ok = false;
+      try { ok = document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+      if (!ok) {
+        const v = ta.value;
+        ta.value = v.slice(0, start) + text + v.slice(end);
+        const pos = start + text.length;
+        ta.setSelectionRange(pos, pos);
+      }
+      afterEdit(true);
+    }
+    function insertText(text) {
+      replaceRange(el.code.selectionStart, el.code.selectionEnd, text);
+    }
+    function handleEnterKey() {
+      const ta = el.code;
+      const start = ta.selectionStart, end = ta.selectionEnd, val = ta.value;
+      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+      const line = val.slice(lineStart, start);
+      const lead = /^[ \t]*/.exec(line)[0];
+      let indent = lead;
+      const trimmed = line.replace(/[ \t]+$/, '');
+      if (/(=|=>)$/.test(trimmed) || /(^|\s)(then|else)$/.test(trimmed)) indent += '  ';
+      replaceRange(start, end, '\n' + indent);
+    }
+    function afterEdit() {
+      renderHighlight();
+      updateCaretStatus();
+      scheduleDiagnostics();
+      scheduleSave();
+      if (state.lastRun && !state.running && state.lastRun.code !== el.code.value) {
+        state.lastRun = null;
+        if (state.consoleEntries.length && !state.consoleStale) {
+          state.consoleStale = true;
+          state.runtime = { kind: 'stale' };
+          renderRuntimeMeta();
+        }
+      }
+    }
+
+    /* ---------- 补全弹层 ---------- */
+    function closeCompletion() {
+      if (state.completion.open) {
+        state.completion.open = false;
+        el.completions.hidden = true;
+        el.completionList.innerHTML = '';
+      }
+    }
+    function detailText(detail) {
+      if (!detail) return '';
+      if (detail.indexOf('std.') === 0) return detail;
+      return t('detail.' + detail);
+    }
+    function renderCompletionList() {
+      const c = state.completion;
+      let html = '';
+      for (let i = 0; i < c.items.length; i++) {
+        const it = c.items[i];
+        const badge = t('badge.' + it.kind);
+        html += '<li class="completion-item' + (i === c.index ? ' active' : '') + '" role="option" data-i="' + i + '" aria-selected="' + (i === c.index ? 'true' : 'false') + '">' +
+          '<span class="ck ' + it.kind + '">' + esc(badge) + '</span>' +
+          '<span class="cl">' + esc(it.label) + '</span>' +
+          '<span class="cd">' + esc(detailText(it.detail)) + '</span></li>';
+      }
+      el.completionList.innerHTML = html;
+      el.completionHint.textContent = t('comp.hint');
+    }
+    function highlightCompletion() {
+      const c = state.completion;
+      const nodes = el.completionList.children;
+      for (let i = 0; i < nodes.length; i++) {
+        const on = i === c.index;
+        nodes[i].classList.toggle('active', on);
+        nodes[i].setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+      const node = nodes[c.index];
+      if (node && node.scrollIntoView) node.scrollIntoView({ block: 'nearest' });
+    }
+    function caretCoords(pos) {
+      const ta = el.code;
+      const cs = getComputedStyle(ta);
+      const m = el.mirror;
+      const props = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'tabSize', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth'];
+      for (const p of props) m.style[p] = cs[p];
+      m.style.whiteSpace = 'pre';
+      m.style.width = 'auto';
+      m.textContent = ta.value.slice(0, pos);
+      const marker = document.createElement('span');
+      marker.textContent = '\u200b';
+      m.appendChild(marker);
+      return { left: marker.offsetLeft - ta.scrollLeft, top: marker.offsetTop - ta.scrollTop };
+    }
+    function positionCompletion() {
+      const ta = el.code;
+      const rect = ta.getBoundingClientRect();
+      const c = caretCoords(ta.selectionStart);
+      const pop = el.completions;
+      const popW = pop.offsetWidth || 340;
+      const popH = pop.offsetHeight || 240;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      let left = rect.left + c.left;
+      let top = rect.top + c.top + LINE_H + 2;
+      if (left + popW > vw - 8) left = Math.max(8, vw - popW - 8);
+      if (left < 8) left = 8;
+      if (top + popH > vh - 8) {
+        const above = rect.top + c.top - popH - 2;
+        top = above >= 8 ? above : Math.max(8, vh - popH - 8);
+      }
+      pop.style.left = Math.round(left) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+    }
+    function openCompletionFor(ctx, manual, doc) {
+      const items = filterAndSortItems(buildCompletionItems(ctx, doc, manual), ctx.prefix);
+      if (!items.length) { closeCompletion(); return; }
+      const shown = items.slice(0, MAX_ITEMS);
+      state.completion = { open: true, items: shown, index: 0, ctx: ctx };
+      el.completionList.innerHTML = '';
+      el.completions.hidden = false;
+      renderCompletionList();
+      el.completionCount.textContent = items.length > shown.length ? t('comp.more', { a: shown.length, b: items.length }) : t('comp.count', { n: items.length });
+      positionCompletion();
+      const node = el.completionList.children[0];
+      if (node && node.scrollIntoView) node.scrollIntoView({ block: 'nearest' });
+    }
+    function freshDoc() {
+      // 补全用的定义集合按当前文本重算，不等诊断防抖
+      try { state.doc = analyzeDoc(el.code.value); } catch (e) { /* 保留旧的定义集合 */ }
+      return state.doc;
+    }
+    function maybeAutoComplete() {
+      const ta = el.code;
+      if (ta.selectionStart !== ta.selectionEnd) { closeCompletion(); return; }
+      const ctx = getCompletionContext(ta.value, ta.selectionStart);
+      if (ctx.type === 'word' && ctx.prefix.length === 0) { closeCompletion(); return; }
+      const doc = freshDoc();
+      if (ctx.type === 'member' && !moduleForOwner(ctx.owner, doc)) { closeCompletion(); return; }
+      openCompletionFor(ctx, false, doc);
+    }
+    function manualComplete() {
+      const ta = el.code;
+      if (ta.selectionStart !== ta.selectionEnd) return;
+      const ctx = getCompletionContext(ta.value, ta.selectionStart);
+      const doc = freshDoc();
+      if (ctx.type === 'member' && !moduleForOwner(ctx.owner, doc)) { closeCompletion(); return; }
+      openCompletionFor(ctx, true, doc);
+    }
+    function moveCompletion(delta) {
+      const c = state.completion;
+      if (!c.open || !c.items.length) return;
+      c.index = (c.index + delta + c.items.length) % c.items.length;
+      highlightCompletion();
+    }
+    function acceptCompletion() {
+      const c = state.completion;
+      if (!c.open) return;
+      const it = c.items[c.index];
+      if (!it) { closeCompletion(); return; }
+      const ta = el.code;
+      state.suppressAutoComplete = true;
+      replaceRange(c.ctx.start, ta.selectionEnd, it.label);
+      state.suppressAutoComplete = false;
+      closeCompletion();
+    }
+
+    /* ================= 运行（server.py + 本机 vela） ================= */
+    function consoleEntryText(e) { return e.raw !== undefined ? e.raw : t(e.key, e.vars); }
+    function renderConsole() {
+      const entries = state.consoleEntries;
+      if (!entries.length) {
+        el.consoleOut.innerHTML = '<span class="c-meta">' + esc(t('console.placeholder')) + '</span>';
+        return;
+      }
+      let html = '';
+      for (let i = 0; i < entries.length; i++) {
+        if (i) html += '\n';
+        html += '<span class="' + entries[i].cls + '">' + esc(consoleEntryText(entries[i])) + '</span>';
+      }
+      el.consoleOut.innerHTML = html;
+      el.consoleOut.scrollTop = el.consoleOut.scrollHeight;
+    }
+    function setConsoleEntries(entries) {
+      state.consoleEntries = entries;
+      renderConsole();
+    }
+    function hintEntries(headKey, headVars) {
+      return [
+        { cls: 'c-warn', key: headKey, vars: headVars },
+        { cls: 'c-hint', key: 'hint.step1' },
+        { cls: 'c-hint', key: 'hint.step2' }
+      ];
+    }
+    function idleRuntime() {
+      if (state.serviceKind === 'ready') return { kind: 'ready' };
+      if (state.serviceKind === 'novela') return { kind: 'failed' };
+      if (state.serviceKind === 'file' || state.serviceKind === 'off') return { kind: 'noService' };
+      return { kind: 'idle' };
+    }
+    function resetConsole() {
+      state.lastRun = null;
+      state.consoleStale = false;
+      state.consoleEntries = [];
+      state.runtime = idleRuntime();
+      renderConsole();
+      renderRuntimeMeta();
+    }
+    async function refreshServiceInfo() {
+      if (location.protocol === 'file:') {
+        state.serviceKind = 'file';
+        renderServiceStatus();
+        if (!state.consoleEntries.length && state.runtime.kind === 'idle') state.runtime = { kind: 'noService' };
+        renderRuntimeMeta();
+        return;
+      }
+      if (typeof fetch !== 'function') {
+        state.serviceKind = 'off';
+        renderServiceStatus();
+        return;
+      }
+      try {
+        const res = await fetch('/info', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const info = await res.json();
+        state.serviceInfo = info;
+        state.serviceKind = info.vela_found ? 'ready' : 'novela';
+        renderServiceStatus();
+        if (!state.consoleEntries.length && state.runtime.kind === 'idle') {
+          state.runtime = info.vela_found ? { kind: 'ready' } : { kind: 'failed' };
+          renderRuntimeMeta();
+        }
+      } catch (e) {
+        state.serviceKind = 'off';
+        renderServiceStatus();
+        if (!state.consoleEntries.length && state.runtime.kind === 'idle') {
+          state.runtime = { kind: 'noService' };
+          renderRuntimeMeta();
+        }
+      }
+    }
+    async function runCode() {
+      if (state.running) return;
+      closeCompletion();
+      state.consoleStale = false;
+      if (location.protocol === 'file:') {
+        setConsoleEntries(hintEntries('hint.file'));
+        state.runtime = { kind: 'noService' };
+        state.serviceKind = 'file';
+        renderRuntimeMeta();
+        renderServiceStatus();
+        return;
+      }
+      if (typeof fetch !== 'function') {
+        setConsoleEntries([{ cls: 'c-warn', key: 'hint.net' }, { cls: 'c-hint', key: 'hint.step1' }, { cls: 'c-hint', key: 'hint.step2' }]);
+        state.runtime = { kind: 'connecting' };
+        renderRuntimeMeta();
+        return;
+      }
+      const code = el.code.value;
+      state.running = true;
+      el.btnRun.disabled = true;
+      el.btnRun.textContent = t('btn.run.running');
+      setConsoleEntries([{ cls: 'c-meta', key: 'runtime.running' }]);
+      state.runtime = { kind: 'running' };
+      renderRuntimeMeta();
+      try {
+        const res = await fetch('/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: code })
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { data = null; }
+        if (!res.ok || !data) {
+          state.lastRun = null;
+          setConsoleEntries(hintEntries('hint.failed', { msg: data && data.error ? data.error : ('HTTP ' + res.status) }));
+          state.runtime = { kind: 'failed' };
+          renderRuntimeMeta();
+          return;
+        }
+        const entries = [];
+        const timedOut = data.timed_out === true || data.error_code === 'timeout';
+        const bin = data.binary || '';
+        if (data.error_code === 'no_vela') entries.push({ cls: 'c-warn', key: 'runtime.noVela' });
+        else if (timedOut) entries.push({ cls: 'c-warn', key: 'runtime.timeoutText', vars: { ms: data.timeout_ms || 0 } });
+        else if (data.error) entries.push({ cls: 'c-warn', raw: data.error });
+        if (data.stdout) entries.push({ cls: 'c-out', raw: data.stdout.replace(/\n+$/, '') });
+        if (data.stderr) entries.push({ cls: 'c-err', raw: data.stderr.replace(/\n+$/, '') });
+        if (!data.stdout && !data.stderr && !data.error && !timedOut) entries.push({ cls: 'c-meta', key: 'runtime.noOutput' });
+        const hasExit = data.exit_code !== null && data.exit_code !== undefined;
+        if (timedOut) {
+          entries.push(bin ? { cls: 'c-meta', key: 'runtime.metaTimeout', vars: { ms: data.duration_ms, bin: bin } } : { cls: 'c-meta', key: 'runtime.metaTimeoutNoBin', vars: { ms: data.duration_ms } });
+        } else if (hasExit) {
+          entries.push(bin ? { cls: 'c-meta', key: 'runtime.meta', vars: { code: data.exit_code, ms: data.duration_ms, bin: bin } } : { cls: 'c-meta', key: 'runtime.metaNoBin', vars: { code: data.exit_code, ms: data.duration_ms } });
+        }
+        setConsoleEntries(entries);
+        state.lastRun = { code: code };
+        if (timedOut) state.runtime = { kind: 'timeout' };
+        else state.runtime = { kind: 'exit', code: data.exit_code, ms: data.duration_ms, ok: data.ok === true };
+        renderRuntimeMeta();
+        if (bin) {
+          state.serviceKind = 'ready';
+          if (!state.serviceInfo) state.serviceInfo = {};
+          if (!state.serviceInfo.vela) state.serviceInfo.vela = bin;
+          renderServiceStatus();
+        }
+      } catch (err) {
+        state.lastRun = null;
+        setConsoleEntries(hintEntries('hint.net'));
+        state.runtime = { kind: 'connecting' };
+        renderRuntimeMeta();
+        state.serviceKind = 'off';
+        renderServiceStatus();
+      } finally {
+        state.running = false;
+        el.btnRun.disabled = false;
+        el.btnRun.textContent = t('btn.run');
+      }
+    }
+
+    /* ---------- 顶栏按钮 ---------- */
+    function downloadFile() {
+      const blob = new Blob([el.code.value], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'main.vela';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null; }
+      saveDraft();
+      flashSave('save.downloaded');
+    }
+    function loadSample() {
+      closeCompletion();
+      el.code.value = sampleText();
+      el.code.focus();
+      el.code.setSelectionRange(0, 0);
+      el.code.scrollTop = 0; el.code.scrollLeft = 0;
+      state.doc = null;
+      runDiagnostics();
+      scheduleSave();
+      resetConsole();
+    }
+    function clearAll() {
+      closeCompletion();
+      el.code.value = '';
+      el.code.focus();
+      el.code.setSelectionRange(0, 0);
+      state.doc = null;
+      runDiagnostics();
+      scheduleSave();
+      resetConsole();
+    }
+    function copyAll() {
+      const text = el.code.value;
+      const fallback = () => {
+        const s0 = el.code.selectionStart, e0 = el.code.selectionEnd;
+        el.code.focus();
+        el.code.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        el.code.setSelectionRange(s0, e0);
+        flashSave(ok ? 'save.copied' : 'save.copyFailed');
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => flashSave('save.copied'), fallback);
+      } else fallback();
+    }
+    function clearConsole() {
+      state.lastRun = null;
+      state.consoleStale = false;
+      state.consoleEntries = [];
+      state.runtime = idleRuntime();
+      renderConsole();
+      renderRuntimeMeta();
+    }
+
+    /* ---------- 事件绑定 ---------- */
+    el.code.addEventListener('input', () => {
+      afterEdit();
+      if (!state.composing && !state.suppressAutoComplete) maybeAutoComplete();
+    });
+    el.code.addEventListener('scroll', () => {
+      syncScroll();
+      if (state.completion.open) closeCompletion();
+    });
+    el.code.addEventListener('keydown', (e) => {
+      if (e.isComposing || state.composing) return;
+      const c = state.completion;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); runCode(); return; }
+      if (c.open) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); moveCompletion(1); return; }
+        if (e.key === 'ArrowUp') { e.preventDefault(); moveCompletion(-1); return; }
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptCompletion(); return; }
+        if (e.key === 'Escape') { e.preventDefault(); closeCompletion(); return; }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') closeCompletion();
+      }
+      if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space')) { e.preventDefault(); manualComplete(); return; }
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); downloadFile(); return; }
+      if (e.key === 'Tab') { e.preventDefault(); insertText('  '); return; }
+      if (e.key === 'Enter') { e.preventDefault(); handleEnterKey(); return; }
+      if (e.key === 'Escape') closeCompletion();
+    });
+    el.code.addEventListener('compositionstart', () => { state.composing = true; closeCompletion(); });
+    el.code.addEventListener('compositionend', () => { state.composing = false; afterEdit(); });
+    el.code.addEventListener('keyup', () => updateCaretStatus());
+    el.code.addEventListener('click', () => updateCaretStatus());
+    el.code.addEventListener('select', () => updateCaretStatus());
+    el.code.addEventListener('blur', () => {
+      setTimeout(() => { if (document.activeElement !== el.code) closeCompletion(); }, 0);
+    });
+
+    el.gutterInner.addEventListener('click', (e) => {
+      const node = e.target.closest ? e.target.closest('.ln') : null;
+      if (!node) return;
+      const line = Number(node.getAttribute('data-line'));
+      if (!line) return;
+      jumpToLineCol(line, 1);
+    });
+    el.diagList.addEventListener('click', (e) => {
+      const li = e.target.closest ? e.target.closest('li.err') : null;
+      if (!li || !state.analysis) return;
+      const err = state.analysis.errors[Number(li.getAttribute('data-i'))];
+      if (err) jumpToLineCol(err.line, err.col);
+    });
+    el.diagList.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const li = e.target.closest ? e.target.closest('li.err') : null;
+      if (!li || !state.analysis) return;
+      e.preventDefault();
+      const err = state.analysis.errors[Number(li.getAttribute('data-i'))];
+      if (err) jumpToLineCol(err.line, err.col);
+    });
+    el.completionList.addEventListener('mousedown', (e) => {
+      const li = e.target.closest ? e.target.closest('.completion-item') : null;
+      if (!li) return;
+      e.preventDefault();
+      state.completion.index = Number(li.getAttribute('data-i')) || 0;
+      acceptCompletion();
+    });
+    el.completionList.addEventListener('mousemove', (e) => {
+      const li = e.target.closest ? e.target.closest('.completion-item') : null;
+      if (!li) return;
+      const i = Number(li.getAttribute('data-i')) || 0;
+      if (i !== state.completion.index) { state.completion.index = i; highlightCompletion(); }
+    });
+    window.addEventListener('resize', () => { if (state.completion.open) closeCompletion(); syncScroll(); });
+
+    el.btnRun.addEventListener('click', () => { runCode(); });
+    el.btnSample.addEventListener('click', loadSample);
+    el.btnClear.addEventListener('click', clearAll);
+    el.btnCopy.addEventListener('click', copyAll);
+    el.btnDownload.addEventListener('click', downloadFile);
+    el.btnTheme.addEventListener('click', cycleTheme);
+    el.btnClearConsole.addEventListener('click', clearConsole);
+    el.langZh.addEventListener('click', () => setLang('zh'));
+    el.langEn.addEventListener('click', () => setLang('en'));
+
+    /* ---------- 启动 ---------- */
+    let initial = sampleText(), startSave = 'unsaved';
+    try {
+      const d = localStorage.getItem(LS_KEY);
+      if (d !== null) { initial = d; startSave = 'restored'; }
+    } catch (e) {
+      startSave = 'unavailable';
+    }
+    el.code.value = initial;
+    applyTheme();
+    applyLanguage();
+    setSaveState(startSave);
+    state.consoleEntries = [];
+    state.runtime = { kind: 'idle' };
+    renderConsole();
+    renderRuntimeMeta();
+    runDiagnostics();
+    el.code.focus();
+    el.code.setSelectionRange(0, 0);
+    el.code.scrollTop = 0; el.code.scrollLeft = 0;
+    updateCaretStatus();
+    syncScroll();
+    refreshServiceInfo();
+  }
+
+
+  global.VelaEditor = {
+    tokenize: tokenize,
+    analyze: analyze,
+    analyzeDoc: analyzeDoc,
+    formatDiagnostic: formatDiagnostic,
+    highlightHTML: highlightHTML,
+    highlightFromTokens: highlightFromTokens,
+    tokenClass: tokenClass,
+    getCompletionContext: getCompletionContext,
+    buildCompletionItems: buildCompletionItems,
+    filterAndSortItems: filterAndSortItems,
+    complete: complete,
+    I18N: I18N,
+    translate: translate,
+    SAMPLE: SAMPLE,
+    SAMPLE_ZH: SAMPLE_ZH,
+    SAMPLE_EN: SAMPLE_EN,
+    KEYWORDS: KEYWORDS,
+    BUILTINS: BUILTINS,
+    BUILTIN_TYPES: BUILTIN_TYPES,
+    STD_MODULES: STD_MODULES,
+    STD_MODULE_NAMES: STD_MODULE_NAMES
+  };
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initEditor);
+    else initEditor();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+</body>
+</html>

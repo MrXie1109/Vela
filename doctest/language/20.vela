@@ -1,4 +1,4 @@
 {"a": 1, "b": 2}
-import std.map
-map.set({"a": 1}, "b", 2)
-map.get({"a": 1}, "a", 0)
+{"a": 1, "b": 2}["a"]
+m = {"a": 1}
+m["a"]

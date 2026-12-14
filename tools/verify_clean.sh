@@ -69,6 +69,36 @@ echo "==> REPL"; step "REPL"
 (cd "$DEST" && python tools/check_repl.py) | tee "$DEST/repl.log" | tail -2
 REPL_RC=${PIPESTATUS[0]}
 
+# 工具链: vela check (只编译不执行 + JSON 诊断) 和 vela test (std.test)。
+# 它们不跑 goal/ 里的程序, 是另一条入口: 参数、退出码、stdout/stderr 的分工。
+echo "==> 工具链: check"; step "工具链: check"
+(cd "$DEST" && python tools/check_check.py) | tee "$DEST/check.log" | tail -2
+CHECK_RC=${PIPESTATUS[0]}
+
+echo "==> 工具链: test"; step "工具链: test"
+(cd "$DEST" && python tools/check_test.py) | tee "$DEST/test.log" | tail -2
+TEST_RC=${PIPESTATUS[0]}
+
+# 维护类子命令: why / outdated / doctor / cache。git 相关用例在没有 git 的机器上跳过。
+echo "==> 工具链: 维护子命令"; step "工具链: 维护子命令"
+(cd "$DEST" && python tools/check_tooling.py) | tee "$DEST/tooling.log" | tail -2
+TOOLING_RC=${PIPESTATUS[0]}
+
+# 文档导出: vela doc 的符号索引 / 文本清单。
+echo "==> 工具链: doc"; step "工具链: doc"
+(cd "$DEST" && python tools/check_docgen.py) | tee "$DEST/docgen.log" | tail -2
+DOCGEN_RC=${PIPESTATUS[0]}
+
+# 基准计时。
+echo "==> 工具链: bench"; step "工具链: bench"
+(cd "$DEST" && python tools/check_bench.py) | tee "$DEST/bench.log" | tail -2
+BENCH_RC=${PIPESTATUS[0]}
+
+# 格式化器 (幂等 / 不改 token 序列)。语料 = 仓库里的 lib/std、samples、goal/groups 副本。
+echo "==> 工具链: fmt"; step "工具链: fmt"
+(cd "$DEST" && python tools/check_fmt.py) | tee "$DEST/fmt.log" | tail -2
+FMT_RC=${PIPESTATUS[0]}
+
 # 规范里写着"示例都实际跑过" —— 这个脚本就是那句话的执行者。
 echo "==> 规范示例"; step "规范示例"
 (cd "$DEST" && python tools/check_spec_examples.py) | tee "$DEST/spec.log" | tail -2
@@ -170,6 +200,36 @@ if [ $MSG_RC -ne 0 ]; then
   grep -E "^  " "$DEST/msg.log" || true
 fi
 
+if [ $CHECK_RC -ne 0 ]; then
+  echo
+  echo "vela check 对不上:"
+  grep -E "^FAIL" "$DEST/check.log" || true
+fi
+if [ $TEST_RC -ne 0 ]; then
+  echo
+  echo "vela test 对不上:"
+  grep -E "^FAIL" "$DEST/test.log" || true
+fi
+if [ $TOOLING_RC -ne 0 ]; then
+  echo
+  echo "维护子命令对不上:"
+  grep -E "^FAIL" "$DEST/tooling.log" || true
+fi
+if [ $DOCGEN_RC -ne 0 ]; then
+  echo
+  echo "vela doc 对不上:"
+  grep -E "^FAIL" "$DEST/docgen.log" || true
+fi
+if [ $BENCH_RC -ne 0 ]; then
+  echo
+  echo "vela bench 对不上:"
+  grep -E "^FAIL" "$DEST/bench.log" || true
+fi
+if [ $FMT_RC -ne 0 ]; then
+  echo
+  echo "vela fmt 对不上:"
+  grep -E "^FAIL" "$DEST/fmt.log" || true
+fi
 if [ $KEEP -eq 0 ]; then
   rm -rf "$DEST"
 else
@@ -179,7 +239,9 @@ fi
 if [ $CASES_RC -ne 0 ] || [ $CACHE_RC -ne 0 ] || [ $REPL_RC -ne 0 ] ||
    [ $SPEC_RC -ne 0 ] || [ $MSG_RC -ne 0 ] || [ $EXPL_FIELDS_RC -ne 0 ] ||
    [ $LINKS_RC -ne 0 ] || [ $BUILTIN_RC -ne 0 ] || [ $FFI_RC -ne 0 ] ||
-   [ $PKG_RC -ne 0 ] || [ $DOCTEST_RC -ne 0 ]; then
+   [ $PKG_RC -ne 0 ] || [ $DOCTEST_RC -ne 0 ] || [ $CHECK_RC -ne 0 ] ||
+   [ $TEST_RC -ne 0 ] || [ $TOOLING_RC -ne 0 ] || [ $DOCGEN_RC -ne 0 ] ||
+   [ $BENCH_RC -ne 0 ] || [ $FMT_RC -ne 0 ]; then
   echo "==> 不通过"; step "不通过"
   exit 1
 fi

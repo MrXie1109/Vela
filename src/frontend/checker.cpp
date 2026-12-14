@@ -94,10 +94,13 @@ struct Ty {
   // 它只在解析类型声明时出现, 由 unify/subst 换成真实类型; 漏到别处就是
   // 没实例化, 按 Any 处理 (不检查)。
   // Named 的 args 是类型实参: `Result(Int)` 是 Named{"Result", [Int]}。
-  enum class K { Any, Base, List, Map, Tup, Fn, Rec, Named, Module, Union, Param } k = K::Any;
+  enum class K { Any, Base, List, Map, Set, Tup, Fn, Rec, Named, Module, Union, Param } k = K::Any;
   std::string name;                            // Base / Named / Param 的名字
   std::vector<TP> args;                        // List:1 Map:2 Tup:n Fn:形参+返回 Named:实参
   std::vector<std::pair<std::string, TP>> fs;  // Rec 的字段, 保序
+  bool fn_open = false;      // Fn: 省略参数表 -> 任意数量位置/关键字参数, 全 Any
+  bool fn_keyword = false;   // Fn(...) / Fn -> T 写法 (否则旧的 A -> B)
+  bool fn_has_ret = true;    // Fn(Int) 省略了返回类型
 };
 
 TP t_any() {
@@ -131,6 +134,13 @@ TP t_map(TP k, TP v) {
   return t;
 }
 
+TP t_set(TP e) {
+  auto t = std::make_shared<Ty>();
+  t->k = Ty::K::Set;
+  t->args.push_back(std::move(e));
+  return t;
+}
+
 TP t_tup(std::vector<TP> es) {
   auto t = std::make_shared<Ty>();
   t->k = Ty::K::Tup;
@@ -145,11 +155,15 @@ TP t_rec(std::vector<std::pair<std::string, TP>> fs) {
   return t;
 }
 
-TP t_fn(std::vector<TP> ps, TP ret) {
+TP t_fn(std::vector<TP> ps, TP ret, bool open = false, bool keyword = false,
+        bool has_ret = true) {
   auto t = std::make_shared<Ty>();
   t->k = Ty::K::Fn;
   t->args = std::move(ps);
   t->args.push_back(std::move(ret));
+  t->fn_open = open;
+  t->fn_keyword = keyword;
+  t->fn_has_ret = has_ret;
   return t;
 }
 
@@ -245,7 +259,10 @@ std::string ty_str(const TP& t) {
   switch (t->k) {
     case Ty::K::Any: return "Any";
     case Ty::K::Base:    return t->name;
-    case Ty::K::Param:   return t->name;
+    case Ty::K::Param: {
+      size_t h = t->name.find('#');
+      return h == std::string::npos ? t->name : t->name.substr(0, h);
+    }
     case Ty::K::Named: {
       if (t->args.empty()) return t->name;
       std::string s = t->name + "(";
@@ -267,6 +284,7 @@ std::string ty_str(const TP& t) {
     case Ty::K::List:    return "List(" + ty_str(t->args[0]) + ")";
     case Ty::K::Map:
       return "Map(" + ty_str(t->args[0]) + ", " + ty_str(t->args[1]) + ")";
+    case Ty::K::Set:    return "Set(" + ty_str(t->args[0]) + ")";
     case Ty::K::Tup: {
       std::string s = "(";
       for (size_t k = 0; k < t->args.size(); ++k) {
@@ -276,12 +294,27 @@ std::string ty_str(const TP& t) {
       return s + ")";
     }
     case Ty::K::Fn: {
+      TP ret = t->args.empty() ? t_any() : t->args.back();
+      size_t np = t->args.empty() ? 0 : t->args.size() - 1;
+      if (t->fn_keyword) {
+        std::string s = "Fn";
+        if (!t->fn_open) {
+          s += "(";
+          for (size_t k = 0; k < np; ++k) {
+            if (k) s += ", ";
+            s += ty_str(t->args[k]);
+          }
+          s += ")";
+        }
+        if (t->fn_has_ret) s += " -> " + ty_str(ret);
+        return s;
+      }
       std::string s = "(";
-      for (size_t k = 0; k + 1 < t->args.size(); ++k) {
+      for (size_t k = 0; k < np; ++k) {
         if (k) s += ", ";
         s += ty_str(t->args[k]);
       }
-      return s + ") -> " + ty_str(t->args.back());
+      return s + ") -> " + ty_str(ret);
     }
     case Ty::K::Rec: {
       // 和值的 record 字面量同形, 也和标注里能写的样子同形。
@@ -400,8 +433,10 @@ TP sig_atom(const std::string& s, size_t& i) {
     return t_any();
   }
   std::vector<TP> as;
+  bool had_paren = false;
   sig_ws(s, i);
   if (i < s.size() && s[i] == '(') {
+    had_paren = true;
     ++i;
     sig_ws(s, i);
     if (i < s.size() && s[i] != ')') {
@@ -419,19 +454,32 @@ TP sig_atom(const std::string& s, size_t& i) {
     sig_ws(s, i);
     if (i < s.size() && s[i] == ')') ++i;
     sig_ws(s, i);
-    // `fn(A) -> B` 是函数类型, 不是叫 fn 的应用型
-    if (n == "fn") {
+    // `Fn(A) -> B` 是函数类型, 不是叫 Fn 的应用型
+    if (n == "Fn") {
       TP ret = t_any();
+      bool has_ret = false;
       if (i + 1 < s.size() && s[i] == '-' && s[i + 1] == '>') {
         i += 2;
         ret = sig_type(s, i);
+        has_ret = true;
       }
-      return t_fn(std::move(as), ret);
+      return t_fn(std::move(as), ret, !had_paren, true, has_ret);
     }
     if (n == "List") return t_list(as.empty() ? t_any() : as[0]);
     if (n == "Map")
       return as.size() == 2 ? t_map(as[0], as[1]) : t_map(t_any(), t_any());
+    if (n == "Set") return t_set(as.empty() ? t_any() : as[0]);
     return t_applied(n, std::move(as));
+  }
+  if (n == "Fn") {
+    TP ret = t_any();
+    bool has_ret = false;
+    if (i + 1 < s.size() && s[i] == '-' && s[i + 1] == '>') {
+      i += 2;
+      ret = sig_type(s, i);
+      has_ret = true;
+    }
+    return t_fn({}, ret, true, true, has_ret);
   }
   if (n == "Any") return t_any();
   if (is_builtin_type_name(n)) return t_base(n);
@@ -494,6 +542,8 @@ struct DeclInfo {
 // ---------- 检查器 ----------
 
 struct Sig {
+  size_t min_arity = 0;   // 有默认值时最少需要几个实参
+  bool   variadic = false; // 有 *args / **kw
   std::vector<TP> params;
   // 参数名。`-> t` 这种"返回类型由某个参数决定"的写法要靠它把标注里的
   // `t` 和位置对上 —— 类型本身看不出名字。
@@ -505,6 +555,11 @@ struct Sig {
   // 具体用哪个是运行时按实参类型选的(见 pick_overload)。
   std::vector<std::shared_ptr<Sig>> overloads;   // 空表示没有重载
 };
+
+static bool is_special_method_name(const std::string& n) {
+  return n.size() > 4 && n[0] == '_' && n[1] == '_' &&
+         n[n.size() - 2] == '_' && n[n.size() - 1] == '_';
+}
 
 struct Checker {
   std::string              file;
@@ -529,6 +584,9 @@ struct Checker {
   // 说不出一律返回什么类型, 所以返回类型在这里再登记一份。
   std::map<std::string, TP> conv_ret;
   std::vector<std::map<std::string, TP>> scopes;
+  // 带标注的变量: 同名再次绑定(没有新标注)时必须还能被这个类型收下；
+  // 显式重新标注 `a: Str = ...` 则允许换类型。未标注的变量不进这里, 视为 Any。
+  std::vector<std::map<std::string, TP>> declared;
   bool                     name_check = true;   // 名字没解析出来就报错的开关
 
   // 被导入文件的可见性, 键是 import 里的别名。11.6.3 要靠它区分
@@ -615,14 +673,10 @@ struct Checker {
   void unify_one(const TP& f, const TP& a, std::map<std::string, TP>& out) {
     if (!f || !a) return;
     if (f->k == Ty::K::Param) {
-      auto it = out.find(f->name);
-      if (it == out.end()) {
-        out[f->name] = a;
-      } else if (!same_type(it->second, a)) {
-        // 同一个变量绑到两个不同类型 (`Pair(T, T)` 收到 (1, "s"))。
-        // 记成 Any: 这条链上没有确定的实例, 报错交给调用点的标注去报。
-        it->second = t_any();
-      }
+      // 类型变量不能因为冲突/自指就退化成 Any。第一次绑定保留类型;
+      // 后续不一致由 compat_rec 的绑定表在调用点报错, subst 的 seen 负责
+      // 防止自指绑定无限展开。
+      if (out.find(f->name) == out.end()) out[f->name] = a;
       return;
     }
     if (f->k != a->k || f->args.size() != a->args.size()) return;
@@ -631,22 +685,59 @@ struct Checker {
 
   // 把类型变量换成实参。**没绑定的变量原样留着** —— 那表示"这里还推不出来",
   // 由调用方决定是报错还是放行, 不在这一层悄悄换成 Any。
-  TP subst(const TP& t, const std::map<std::string, TP>& b) {
+  //
+  // seen 防止自指绑定无限展开: 匹配 `Box(Box('T))` 的 `Box(x)` 时, 泛型的
+  // `T` 会绑到 `Box('T)`; 这是同时替换, 内层那个 T 必须停止展开, 否则
+  // `subst` 会 `T -> Box(T) -> Box(Box(T)) ...` 把递归栈打爆。
+  TP subst_rec(const TP& t, const std::map<std::string, TP>& b,
+               std::set<std::string>& seen) {
     if (!t) return t;
     if (t->k == Ty::K::Param) {
+      if (seen.count(t->name)) return t;
       auto it = b.find(t->name);
       if (it == b.end()) return t;
-      // 绑定值本身可能还是变量 (lambda 的返回类型借用了形参的变量), 接着代。
-      // 绑到自己就停, 否则转不出去。
-      if (same_type(it->second, t)) return t;
-      return subst(it->second, b);
+      seen.insert(t->name);
+      TP r = subst_rec(it->second, b, seen);
+      seen.erase(t->name);
+      return r;
     }
     if (t->args.empty() && t->fs.empty()) return t;
     auto n = std::make_shared<Ty>();
     n->k = t->k;
     n->name = t->name;
-    for (const auto& a : t->args) n->args.push_back(subst(a, b));
-    for (const auto& f : t->fs) n->fs.emplace_back(f.first, subst(f.second, b));
+    for (const auto& a : t->args) n->args.push_back(subst_rec(a, b, seen));
+    for (const auto& f : t->fs) n->fs.emplace_back(f.first, subst_rec(f.second, b, seen));
+    return n;
+  }
+
+  TP subst(const TP& t, const std::map<std::string, TP>& b) {
+    std::set<std::string> seen;
+    return subst_rec(t, b, seen);
+  }
+
+  // 一次调用/一次兼容检查里的类型变量是独立的: 给标注里的 'T 起唯一名字,
+  // 避免调用方的 'T 和被调方的 'T 被当成同一个变量。
+  int fresh_counter = 0;
+  TP fresh_type(const TP& t, std::map<std::string, std::string>& ren) {
+    if (!t) return t;
+    if (t->k == Ty::K::Param) {
+      auto it = ren.find(t->name);
+      if (it == ren.end()) {
+        std::string nn = t->name + "#" + std::to_string(++fresh_counter);
+        ren[t->name] = nn;
+        return t_param(nn);
+      }
+      return t_param(it->second);
+    }
+    if (t->args.empty() && t->fs.empty()) return t;
+    auto n = std::make_shared<Ty>();
+    n->k = t->k;
+    n->name = t->name;
+    n->fn_open = t->fn_open;
+    n->fn_keyword = t->fn_keyword;
+    n->fn_has_ret = t->fn_has_ret;
+    for (const auto& a : t->args) n->args.push_back(fresh_type(a, ren));
+    for (const auto& f : t->fs) n->fs.emplace_back(f.first, fresh_type(f.second, ren));
     return n;
   }
 
@@ -727,6 +818,7 @@ struct Checker {
         // 函数自己的参数名, 写在返回位置上: `zero(t: Type) -> t`。它的意思
         // 是"返回类型就是这个参数拿到的类型值", 由调用处绑定。
         if (fn_params && fn_params->count(n)) return t_param(n);
+        if (n == "Fn") return t_fn({}, t_any(), true, true, false);
         if (is_builtin_type_name(n)) return t_base(n);
         std::vector<TP> as;
         as.reserve(r->args.size());
@@ -735,6 +827,7 @@ struct Checker {
           return t_list(as.empty() ? t_any() : as[0]);
         if (n == "Map")
           return as.size() == 2 ? t_map(as[0], as[1]) : t_map(t_any(), t_any());
+        if (n == "Set") return t_set(as.empty() ? t_any() : as[0]);
         if (decl.recs.count(n) || decl.adt_names.count(n))
           return as.empty() ? t_named(n) : t_applied(n, std::move(as));
         if (const VariantSig* vs = pick_variant(n, as, nullptr))
@@ -764,7 +857,8 @@ struct Checker {
         std::vector<TP> ps;
         ps.reserve(r->args.size());
         for (auto& a : r->args) ps.push_back(from_ref(a));
-        return t_fn(std::move(ps), from_ref(r->ret));
+        return t_fn(std::move(ps), r->ret ? from_ref(r->ret) : t_any(),
+                    r->open_params, r->fn_keyword, r->ret != nullptr);
       }
       case TypeRef::K::Union: {
         // 标注里的 `A | B` (parser 的 parse_type_union 已经给出结构)。
@@ -779,10 +873,33 @@ struct Checker {
   }
 
   // want 能不能收下 got。why 非空时写入第一个具体原因。
-  bool compat(const TP& want, const TP& got, std::string* why) {
+  // want 能不能收下 got。why 非空时写入第一个具体原因。
+  // want 能不能收下 got。why 非空时写入第一个具体原因。
+  // binds 保存单次检查里 'T 的绑定: 同一类型变量的每次出现必须一致。
+  bool compat_rec(const TP& want, const TP& got, std::string* why,
+                  std::map<std::string, TP>& binds) {
     if (is_any(want) || is_any(got)) return true;
-    // 没实例化的类型变量: 不知道它是什么, 一律放行。
-    if (want->k == Ty::K::Param || got->k == Ty::K::Param) return true;
+    if (want->k == Ty::K::Param) {
+      auto it = binds.find(want->name);
+      if (it != binds.end()) {
+        if (it->second->k == Ty::K::Param && it->second->name == want->name)
+          return true;
+        return compat_rec(it->second, got, why, binds);
+      }
+      if (got->k == Ty::K::Param && got->name == want->name) return true;
+      binds[want->name] = got;
+      return true;
+    }
+    if (got->k == Ty::K::Param) {
+      auto it = binds.find(got->name);
+      if (it != binds.end()) {
+        if (it->second->k == Ty::K::Param && it->second->name == got->name)
+          return true;
+        return compat_rec(want, it->second, why, binds);
+      }
+      binds[got->name] = want;
+      return true;
+    }
     if (want->k == Ty::K::Module || got->k == Ty::K::Module) return true;
     // 实参是联合: 每一支都得被收下 —— 联合值可能是任意一支, 只有全都兼容
     // 才保证运行期不出事。这条要排在"期望是联合"前面: 两边都是联合时,
@@ -791,7 +908,7 @@ struct Checker {
     if (got->k == Ty::K::Union) {
       for (auto& b : got->args) {
         std::string sub;
-        if (!compat(want, b, &sub)) {
+        if (!compat_rec(want, b, &sub, binds)) {
           if (why) *why = "union arm " + ty_str(b) + (sub.empty() ? std::string() : ": " + sub);
           return false;
         }
@@ -801,7 +918,7 @@ struct Checker {
     // 期望是联合: 实参符合其中任一支就算过 (标注写 `Int | Str` 就是这个意思)
     if (want->k == Ty::K::Union) {
       for (auto& b : want->args)
-        if (compat(b, got, why)) return true;
+        if (compat_rec(b, got, why, binds)) return true;
       if (why)
         // 主消息里已经写了 expects X, got Y, 这里只说"哪条分支都没接住",
         // 不重复整句 —— 重复只会让错误变长而不变清楚。
@@ -830,7 +947,7 @@ struct Checker {
           // 不填 why: 主消息里的 `Result(Int)` / `Result(Str)` 已经说全了。
           const size_t n = std::min(want->args.size(), got->args.size());
           for (size_t k = 0; k < n; ++k)
-            if (!compat(want->args[k], got->args[k], nullptr)) return false;
+            if (!compat_rec(want->args[k], got->args[k], nullptr, binds)) return false;
           return true;
         }
         if (got->k == Ty::K::Rec) {
@@ -843,7 +960,7 @@ struct Checker {
               return false;
             }
             std::string sub;
-            if (!compat(f.second, *gf, &sub)) {
+            if (!compat_rec(f.second, *gf, &sub, binds)) {
               if (why) {
                 *why = "field " + f.first + " " + (sub.empty() ? std::string("type mismatch")
                                                               : sub);
@@ -853,19 +970,30 @@ struct Checker {
           }
           return true;
         }
+        // 已声明的 ADT / 具名 record 不是"未知别名": 拿 List/Map/Int 去顶
+        // Result 时必须判不兼容，否则重载选择会把 Result 版本套到 List 实参上。
+        if (decl.adt_names.count(want->name) || decl.recs.count(want->name)) {
+          if (why) *why = "expected " + want->name + ", got " + ty_str(got);
+          return false;
+        }
         return true;
       }
       case Ty::K::List: {
-        if (got->k == Ty::K::List) return compat(want->args[0], got->args[0], why);
+        if (got->k == Ty::K::List) return compat_rec(want->args[0], got->args[0], why, binds);
         if (why) *why = "expected List, got " + ty_str(got);
+        return false;
+      }
+      case Ty::K::Set: {
+        if (got->k == Ty::K::Set) return compat_rec(want->args[0], got->args[0], why, binds);
+        if (why) *why = "expected Set, got " + ty_str(got);
         return false;
       }
       case Ty::K::Map: {
         // `{}` 这种空字面量在 AST 里是空 record, 标注成 Map 时语义上就是空表。
         if (got->k == Ty::K::Rec && got->fs.empty()) return true;
         if (got->k == Ty::K::Map)
-          return compat(want->args[0], got->args[0], why) &&
-                 compat(want->args[1], got->args[1], why);
+          return compat_rec(want->args[0], got->args[0], why, binds) &&
+                 compat_rec(want->args[1], got->args[1], why, binds);
         if (why) *why = "expected Map, got " + ty_str(got);
         return false;
       }
@@ -881,7 +1009,7 @@ struct Checker {
           return false;
         }
         for (size_t k = 0; k < want->args.size(); ++k)
-          if (!compat(want->args[k], got->args[k], why)) return false;
+          if (!compat_rec(want->args[k], got->args[k], why, binds)) return false;
         return true;
       }
       case Ty::K::Rec: {
@@ -895,7 +1023,7 @@ struct Checker {
             return false;
           }
           std::string sub;
-          if (!compat(f.second, *gf, &sub)) {
+          if (!compat_rec(f.second, *gf, &sub, binds)) {
             if (why)
               *why = "field " + f.first + " expected " + ty_str(f.second) + ", got " +
                      ty_str(*gf) + (sub.empty() ? std::string() : " (" + sub + ")");
@@ -904,11 +1032,46 @@ struct Checker {
         }
         return true;
       }
-      case Ty::K::Fn:
+      case Ty::K::Fn: {
+        if (got->k != Ty::K::Fn) {
+          if (why) *why = "expected a function, got " + ty_str(got);
+          return false;
+        }
+        const size_t wn = want->args.empty() ? 0 : want->args.size() - 1;
+        const size_t gn = got->args.empty() ? 0 : got->args.size() - 1;
+        if (!want->fn_open && !got->fn_open && wn != gn) {
+          if (why) *why = "function arity mismatch: expected " +
+                          std::to_string(wn) + " parameter(s), got " +
+                          std::to_string(gn);
+          return false;
+        }
+        if (!want->fn_open && !got->fn_open) {
+          for (size_t k = 0; k < wn; ++k) {
+            std::string sub;
+            if (!compat_rec(got->args[k], want->args[k], &sub, binds)) {
+              if (why) *why = "parameter " + std::to_string(k + 1) + " " +
+                              (sub.empty() ? std::string("type mismatch") : sub);
+              return false;
+            }
+          }
+        }
+        TP wr = want->args.empty() ? t_any() : want->args.back();
+        TP gr = got->args.empty() ? t_any() : got->args.back();
+        std::string sub;
+        if (!compat_rec(wr, gr, &sub, binds)) {
+          if (why) *why = "return type " + (sub.empty() ? std::string("type mismatch") : sub);
+          return false;
+        }
         return true;
+      }
       default:
         return true;
     }
+  }
+
+  bool compat(const TP& want, const TP& got, std::string* why) {
+    std::map<std::string, TP> binds;
+    return compat_rec(want, got, why, binds);
   }
 
   bool compatible(const TP& want, const TP& got) { return compat(want, got, nullptr); }
@@ -942,6 +1105,10 @@ struct Checker {
     if (a->k == Ty::K::List && b->k == Ty::K::List) {
       TP e = join(a->args[0], b->args[0]);
       return t_list(e ? e : t_any());
+    }
+    if (a->k == Ty::K::Set && b->k == Ty::K::Set) {
+      TP e = join(a->args[0], b->args[0]);
+      return t_set(e ? e : t_any());
     }
     if (a->k == Ty::K::Map && b->k == Ty::K::Map) {
       TP ka = join(a->args[0], b->args[0]);
@@ -977,13 +1144,21 @@ struct Checker {
   }
 
   // --- 作用域 ---
-  void push() { scopes.emplace_back(); }
-  void pop() { scopes.pop_back(); }
+  void push() { scopes.emplace_back(); declared.emplace_back(); }
+  void pop() { scopes.pop_back(); declared.pop_back(); }
 
   TP find_local(const std::string& n) {
     for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
       auto f = it->find(n);
       if (f != it->end()) return f->second;
+    }
+    return nullptr;
+  }
+
+  const TP* find_declared(const std::string& n) {
+    for (auto it = declared.rbegin(); it != declared.rend(); ++it) {
+      auto f = it->find(n);
+      if (f != it->end()) return &f->second;
     }
     return nullptr;
   }
@@ -1093,6 +1268,124 @@ struct Checker {
     return &it->second;
   }
 
+  // ---- 具名 record 的方法 ----
+  struct MethodSig {
+    std::string name;
+    std::string rec;
+    std::vector<TP> params;   // params[0] 就是 this: Record
+    size_t arity = 0;
+    size_t min_arity = 0;
+    bool variadic = false;
+    TP ret;                   // 必须是二元组 (Record, 返回值)
+    int line = 0;
+  };
+  std::map<std::string, std::map<std::string, MethodSig>> methods;
+  const std::map<std::string, OuterSig>* outer_sigs = nullptr;
+
+  bool format_same(const std::vector<std::pair<std::string, TP>>& a,
+                   const std::vector<std::pair<std::string, TP>>& b) {
+    if (a.size() != b.size()) return false;
+    for (auto& f : a) {
+      bool hit = false;
+      for (auto& g : b)
+        if (g.first == f.first) {
+          if (ty_str(g.second) != ty_str(f.second)) return false;
+          hit = true;
+          break;
+        }
+      if (!hit) return false;
+    }
+    return true;
+  }
+
+  // 先把本文件所有方法的签名收齐 —— 方法可以在调用点后面定义。
+  // 同时检查: 重名方法、方法与字段重名、返回类型必须是 (Record, 返回值)。
+  void collect_methods(const Program& prog) {
+    methods.clear();
+    for (const Definition& d : prog.defs) {
+      if (!d.is_fn || d.params.empty() || d.params[0] != "this") continue;
+      // 特殊方法(__add__ / __len__ / __str__ / __iter__ ...) 返回普通值,
+      // 不走普通方法的二元组约定, 这里不收集。
+      if (is_special_method_name(d.name)) continue;
+      if (d.param_type_refs.empty() || !d.param_type_refs[0]) continue;
+      std::set<std::string> pnames(d.params.begin(), d.params.end());
+      fn_params = &pnames;
+      TP t0 = from_ref(d.param_type_refs[0]);
+      TP rt = d.return_ref ? from_ref(d.return_ref) : t_any();
+      MethodSig ms;
+      ms.params.reserve(d.params.size());
+      for (size_t k = 0; k < d.params.size(); ++k)
+        ms.params.push_back(k < d.param_type_refs.size()
+                                ? from_ref(d.param_type_refs[k]) : t_any());
+      fn_params = nullptr;
+      if (!t0 || t0->k != Ty::K::Named || !decl.recs.count(t0->name)) continue;
+      const std::string rec = t0->name;
+      ms.name = d.name;
+      ms.rec = rec;
+      ms.arity = d.params.size();
+      ms.min_arity = ms.arity;
+      for (size_t k = 0; k < d.param_defaults.size() && k < ms.arity; ++k)
+        if (d.param_defaults[k]) { ms.min_arity = k; break; }
+      ms.variadic = !d.vararg.empty() || !d.kwarg.empty();
+      ms.ret = rt;
+      ms.line = d.line;
+      auto& table = methods[rec];
+      if (table.count(d.name)) {
+        report(d.line, "duplicate method `" + d.name + "` for record " + rec);
+        continue;
+      }
+      for (auto& f : decl.recs[rec])
+        if (f.first == d.name)
+          report(d.line, "method `" + d.name + "` conflicts with field `" + d.name +
+                             "` of record " + rec);
+      bool ret_ok = rt && rt->k == Ty::K::Tup && rt->args.size() == 2 &&
+                    rt->args[0] && rt->args[0]->k == Ty::K::Named &&
+                    rt->args[0]->name == rec;
+      if (!ret_ok)
+        report(d.line, "method `" + d.name + "` of record " + rec +
+                           " must return a 2-tuple (" + rec + ", value)");
+      table[d.name] = std::move(ms);
+    }
+  }
+
+  // 上一段的 this 函数: 本段类型声明表里已经有对应 record(seed_outer 带过来了),
+  // 把它们重新收进 methods 表, 成员调用检查和同一文件一致。
+  void collect_outer_methods() {
+    if (!outer_sigs) return;
+    for (const auto& kv : *outer_sigs) {
+      const OuterSig& os = kv.second;
+      if (!os.is_fn) continue;
+      if (os.param_names.empty() || os.param_names[0] != "this") continue;
+      if (os.params.empty()) continue;
+      std::vector<TP> ps;
+      TP ret = t_any();
+      if (!sig_parse([&]() {
+            std::string sig;
+            for (size_t k = 0; k < os.params.size(); ++k) {
+              if (k) sig += ", ";
+              sig += os.params[k].empty() ? std::string("Any") : os.params[k];
+            }
+            sig += " -> ";
+            sig += os.ret.empty() ? std::string("Any") : os.ret;
+            return sig;
+          }(), ps, ret)) continue;
+      if (ps.empty() || !ps[0] || ps[0]->k != Ty::K::Named) continue;
+      const std::string rec = ps[0]->name;
+      if (!decl.recs.count(rec)) continue;
+      MethodSig ms;
+      ms.name = kv.first;
+      ms.rec = rec;
+      ms.params = ps;
+      ms.arity = ps.size();
+      ms.min_arity = ps.size();
+      ms.variadic = false;
+      ms.ret = ret;
+      ms.line = 0;
+      auto& table = methods[rec];
+      if (!table.count(kv.first)) table[kv.first] = std::move(ms);
+    }
+  }
+
   // 定义处的类型参数检查: `T 能推出来的唯一来源是实参。
   void check_type_params(const Definition& d) {
     std::set<std::string> bound;
@@ -1131,8 +1424,8 @@ struct Checker {
       if (!arg || arg->kind != NK::Var) continue;
       // 能当值用的类型名: 标量、容器, 加上本文件声明的 record / ADT。
       static const std::set<std::string> kTypeVals = {
-          "Int", "Float", "Str", "Bool", "Nil", "List", "Map", "Tuple",
-          "Range", "Type"};
+          "Int", "Float", "Str", "Bytes", "Bool", "Nil", "List", "Map", "Set",
+          "Tuple", "Range", "Type"};
       if (!kTypeVals.count(arg->s) && !decl.recs.count(arg->s) &&
           !decl.adt_names.count(arg->s))
         continue;
@@ -1168,20 +1461,36 @@ struct Checker {
   }
 
   void check_args(const std::string& name, const std::vector<TP>& want, size_t arity,
-                  const ExprPtr& e) {
+                  const ExprPtr& e, size_t min_arity = (size_t)-1, bool variadic = false) {
     for (const auto& a : e->args) reject_control(a, "an argument", e->line);
     size_t got_n = e->args.size();
-    if (arity != got_n)
-      report(e->line, "call to " + name + ": expected " + std::to_string(arity) +
-                          " arguments, got " + std::to_string(got_n));
+    const bool special = !e->kw_args.empty() || e->star_arg || e->dstar_arg;
+    if (min_arity == (size_t)-1) min_arity = arity;
+    if (!special) {
+      if (got_n < min_arity || (!variadic && got_n > arity)) {
+        const std::string expect =
+            min_arity == arity ? std::to_string(arity)
+                               : std::to_string(min_arity) + ".." + std::to_string(arity);
+        report(e->line, "call to " + name + ": expected " + expect +
+                            " arguments, got " + std::to_string(got_n));
+      }
+    }
+    for (const auto& kv : e->kw_args) infer(kv.second);
+    if (e->star_arg) infer(e->star_arg);
+    if (e->dstar_arg) infer(e->dstar_arg);
     size_t n = std::min(arity, got_n);
+    std::map<std::string, std::string> ren;
+    std::vector<TP> fresh;
+    fresh.reserve(want.size());
+    for (auto& w : want) fresh.push_back(fresh_type(w, ren));
+    std::map<std::string, TP> binds;
     for (size_t k = 0; k < n; ++k) {
-      TP          got = infer(e->args[k], want[k]);
+      TP          got = infer(e->args[k], fresh[k]);
       std::string why;
-      if (!compat(want[k], got, &why)) {
+      if (!compat_rec(fresh[k], got, &why, binds)) {
         std::ostringstream os;
         os << "call to " << name << ": argument " << (k + 1) << " expects "
-           << ty_str(want[k]) << ", got " << ty_str(got);
+           << ty_str(subst(fresh[k], binds)) << ", got " << ty_str(got);
         if (!why.empty()) os << " (" << why << ")";
         report(e->line, os.str());
       }
@@ -1190,6 +1499,7 @@ struct Checker {
 
   void check_fn(const Definition& d) {
     scopes.clear();
+    declared.clear();
     push();
     // 参数重名: 后一个静默盖掉前一个, 调用方传两个值只有一个能读到。
     // 这几乎一定是笔误(写 `f(x, x)` 想要的是两个不同的参数名)。
@@ -1205,7 +1515,13 @@ struct Checker {
       }
       TP pt = k < d.param_type_refs.size() ? from_ref(d.param_type_refs[k]) : t_any();
       scopes.back()[d.params[k]] = pt;
+      if (k < d.param_type_refs.size() && d.param_type_refs[k])
+        declared.back()[d.params[k]] = pt;
     }
+    if (!d.vararg.empty()) scopes.back()[d.vararg] = t_list(t_any());
+    if (!d.kwarg.empty()) scopes.back()[d.kwarg] = t_map(t_base("Str"), t_any());
+    for (size_t k = 0; k < d.param_defaults.size(); ++k)
+      if (d.param_defaults[k]) infer(d.param_defaults[k]);
     auto it = sigs.find(d.name);
     // 重载: 找**这一条**定义对应的签名。用 sigs[name] 那个(重载集的头)会拿
     // 别的重载的返回类型来检查这条的体 —— 第二个 `g(a,b) -> Str` 会被按
@@ -1226,6 +1542,7 @@ struct Checker {
       }
     }
     scopes.clear();
+    declared.clear();
   }
 
   void run(const Program& prog);
@@ -1298,7 +1615,7 @@ void Checker::collect_module_types(const Program& prog, ImportedModule& m) {
 
 void Checker::read_std_module(const std::string& name) {
   namespace fs = std::filesystem;
-  // stdlib_dir() 给的是 lib/ —— 里面放 std/list.vela, 和加载器同一个约定。
+  // stdlib_dir() 给的是 lib/ —— 里面放 std/core.vela, 和加载器同一个约定。
   fs::path p = fs::path(stdlib_dir()) / "std" / (name + ".vela");
 
   std::ifstream in(p, std::ios::binary);
@@ -1373,7 +1690,8 @@ TP Checker::infer_call(const ExprPtr& e) {  if (e->lhs && e->lhs->kind == NK::Va
       auto s = sigs.find(n);
       if (s != sigs.end()) {
         if (s->second.overloads.empty() || e->args.empty()) {
-          check_args(n, s->second.params, s->second.arity, e);
+          check_args(n, s->second.params, s->second.arity, e, s->second.min_arity,
+                     s->second.variadic);
           return bind_call(n, s->second, e);
         }
         // 重载: 先看有没有一个签名能原样接受。有就不报 —— 具体选哪个是
@@ -1392,7 +1710,8 @@ TP Checker::infer_call(const ExprPtr& e) {  if (e->lhs && e->lhs->kind == NK::Va
           if (ok) return bind_call(n, *sg, e);
         }
         // 一个都不匹配: 报第一条签名, 让人有东西可看
-        check_args(n, s->second.params, s->second.arity, e);
+        check_args(n, s->second.params, s->second.arity, e, s->second.min_arity,
+                   s->second.variadic);
         return s->second.ret;
       }
       if (decl.variants.count(n)) {
@@ -1459,7 +1778,64 @@ TP Checker::infer_call(const ExprPtr& e) {  if (e->lhs && e->lhs->kind == NK::Va
       return t_any();
     }
   }
+  // `recv.name(args)` 成员调用: 先试这个具名 record 的方法（或匿名 record
+  // 按字段形状找到的唯一具名类型）；有字段同名时仍按字段走（定义期已禁止
+  // 同一 record 的字段与方法重名）。
+  if (e->lhs && e->lhs->kind == NK::Field && e->lhs->lhs) {
+    const ExprPtr& recv = e->lhs->lhs;
+    const std::string& mname = e->lhs->s;
+    TP rt = infer(recv);
+    bool has_field = false;
+    if (rt && (rt->k == Ty::K::Rec || rt->k == Ty::K::Named))
+      has_field = rec_field(rt, mname) != nullptr;
+    if (!has_field && rt && (rt->k == Ty::K::Named || rt->k == Ty::K::Rec)) {
+      const MethodSig* found = nullptr;
+      std::string chosen;
+      if (rt->k == Ty::K::Named && decl.recs.count(rt->name)) {
+        auto it = methods.find(rt->name);
+        if (it != methods.end()) {
+          auto jt = it->second.find(mname);
+          if (jt != it->second.end()) { found = &jt->second; chosen = rt->name; }
+        }
+      } else if (rt->k == Ty::K::Rec) {
+        std::vector<const MethodSig*> cands;
+        for (auto& rm : methods) {
+          auto dit = decl.recs.find(rm.first);
+          if (dit == decl.recs.end()) continue;
+          if (!format_same(rt->fs, dit->second)) continue;
+          auto jt = rm.second.find(mname);
+          if (jt != rm.second.end()) cands.push_back(&jt->second);
+        }
+        if (cands.size() == 1) { found = cands[0]; chosen = found->rec; }
+        else if (cands.size() > 1)
+          report(e->line, "ambiguous method `" + mname + "` for anonymous record `" +
+                              ty_str(rt) + "`; annotate it with a named record type");
+      }
+      if (found) {
+        // 调用实参是除 this 以外的形参。
+        std::vector<TP> ps(found->params.begin() + 1, found->params.end());
+        size_t arity = found->arity > 0 ? found->arity - 1 : 0;
+        size_t min_arity = found->min_arity > 0 ? found->min_arity - 1 : 0;
+        check_args(mname, ps, arity, e, min_arity, found->variadic);
+        // 匿名变量第一次成员调用后，类型就变成了那个具名 record。
+        if (recv->kind == NK::Var && rt->k == Ty::K::Rec) {
+          for (size_t si = scopes.size(); si-- > 0;) {
+            auto it = scopes[si].find(recv->s);
+            if (it != scopes[si].end()) { it->second = t_named(chosen); break; }
+          }
+        }
+        if (found->ret && found->ret->k == Ty::K::Tup && found->ret->args.size() == 2)
+          return found->ret->args[1];
+        return t_any();
+      }
+    }
+  }
   TP ft = infer(e->lhs);
+  // 不完整的 Fn / Fn -> T: 形参任意数量任意类型, 只把返回类型带出来。
+  if (ft && ft->k == Ty::K::Fn && ft->fn_open) {
+    for (auto& a : e->args) infer(a);
+    return ft->args.empty() ? t_any() : ft->args.back();
+  }
   // `m.get(x, d)` / `list.map(xs, f)` 这类: 被调值有了类型就用它检查实参。
   // 签名来自模块文件里的标注 (见 collect_module_types) 或记录字段的类型。
   if (ft && ft->k == Ty::K::Fn && ft->args.size() == e->args.size() + 1) {
@@ -1516,6 +1892,36 @@ TP Checker::infer_block(const std::shared_ptr<Block>& b, const TP& want) {
   for (auto& bi : b->binds) {
     // 块里的裸表达式是语句位置 (break/continue 合法); 有模式的才是"取值"。
     if (bi.pat.k != Pattern::K::Wild) reject_control(bi.ex, "a binding value", bi.ex->line);
+    if (bi.ann) {
+      // 显式标注: 检查右边, 然后以标注类型作为这个名字当前/后续的类型。
+      TP ann = from_ref(bi.ann);
+      TP got = infer(bi.ex, ann);
+      std::string why;
+      if (!compat(ann, got, &why)) {
+        report(bi.ex ? bi.ex->line : 0,
+               "binding " + bi.pat.name + " declares " + ty_str(ann) +
+                   ", value is " + ty_str(got) +
+                   (why.empty() ? std::string() : " (" + why + ")"));
+      }
+      bind_in_current(bi.pat, ann);
+      if (bi.pat.k == Pattern::K::Var && !declared.empty())
+        declared.back()[bi.pat.name] = ann;
+      continue;
+    }
+    const TP* decl = (bi.pat.k == Pattern::K::Var) ? find_declared(bi.pat.name) : nullptr;
+    if (decl) {
+      // 没有重新标注: 沿用已有类型, 不能悄悄换类型。
+      TP got = infer(bi.ex, *decl);
+      std::string why;
+      if (!compat(*decl, got, &why)) {
+        report(bi.ex ? bi.ex->line : 0,
+               "cannot rebind " + bi.pat.name + ": its type is " + ty_str(*decl) +
+                   ", got " + ty_str(got) +
+                   " (write `" + bi.pat.name + ": " + ty_str(got) + " = ...` to change it)");
+      }
+      bind_in_current(bi.pat, *decl);
+      continue;
+    }
     TP t = infer(bi.ex);
     bind_in_current(bi.pat, t);
   }
@@ -1528,17 +1934,24 @@ TP Checker::infer_lambda(const ExprPtr& e, const TP& want) {
   // 形参类型从上下文来。没有上下文时是 Any —— lambda 自己不带标注, 唯一的
   // 信息来源是"这个函数值要交给谁"。`list.map(xs, fn(x) = x * 2)` 里的 x 是
   // Int, 靠的就是 `list.map` 的标注把这个位置说清楚了。
+  const bool wf = want && want->k == Ty::K::Fn;
+  const bool open_hint = wf && want->fn_open;
   const bool hint =
-      want && want->k == Ty::K::Fn && want->args.size() == e->params.size() + 1;
+      wf && (open_hint || want->args.size() == e->params.size() + 1);
   push();
   for (size_t k = 0; k < e->params.size(); ++k)
-    scopes.back()[e->params[k]] = hint ? want->args[k] : t_any();
+    scopes.back()[e->params[k]] =
+        hint ? (open_hint ? t_any() : want->args[k]) : t_any();
+  if (!e->vararg.empty()) scopes.back()[e->vararg] = t_list(t_any());
+  if (!e->kwarg.empty()) scopes.back()[e->kwarg] = t_map(t_base("Str"), t_any());
+  for (size_t k = 0; k < e->param_defaults.size(); ++k)
+    if (e->param_defaults[k]) infer(e->param_defaults[k]);
   TP ret = infer_block(e->body, hint ? want->args.back() : nullptr);
   pop();
   std::vector<TP> ps;
   ps.reserve(e->params.size());
   for (size_t k = 0; k < e->params.size(); ++k)
-    ps.push_back(hint ? want->args[k] : t_any());
+    ps.push_back(hint ? (open_hint ? t_any() : want->args[k]) : t_any());
   return t_fn(std::move(ps), ret);
 }
 
@@ -1551,7 +1964,7 @@ TP Checker::infer_for(const ExprPtr& e) {
     if (c.is_from) {
       fold = true;
       elem = src;
-    } else if (src && src->k == Ty::K::List) {
+    } else if (src && (src->k == Ty::K::List || src->k == Ty::K::Set)) {
       elem = src->args[0];
     }
     bind_in_current(c.pat, elem);
@@ -1683,6 +2096,7 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     case NK::Int:   return t_base("Int");
     case NK::Float: return t_base("Float");
     case NK::Str:   return t_base("Str");
+    case NK::Bytes: return t_base("Bytes");
     case NK::Bool:  return t_base("Bool");
     case NK::Var:   return infer_var(e);
     case NK::Call:  return infer_call(e);
@@ -1768,6 +2182,17 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
       }
       return t_map(t_any(), vs ? vs : t_any());
     }
+    case NK::SetLit: {
+      TP vs = nullptr;
+      for (auto& x : e->args) {
+        reject_control(x, "a set element", e->line);
+        TP t = infer(x);
+        TP jj = vs ? join(vs, t) : t;
+        vs = jj ? jj : t_any();
+        if (is_any(vs)) break;
+      }
+      return t_set(vs ? vs : t_any());
+    }
     case NK::Record: return infer_record(e);
     case NK::Update: return infer_update(e);
     case NK::Field:  return infer_field(e);
@@ -1805,12 +2230,33 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
 
 void Checker::seed_outer(const std::map<std::string, OuterSig>* outer) {
   if (!outer) return;
+  outer_sigs = outer;
   for (const auto& kv : *outer) {
     if (kv.first.empty()) continue;
     if (kv.second.is_module) {
       // 之前某段 import 过的模块: 当模块处理, 取成员一律放行。
       modules.insert(kv.first);
       known.insert(kv.first);
+      continue;
+    }
+    if (kv.second.is_type) {
+      if (kv.second.is_record) {
+        std::vector<std::pair<std::string, TP>> fs;
+        for (const std::string& f : kv.second.record_fields) {
+          size_t colon = f.find(':');
+          std::string fn = colon == std::string::npos ? f : f.substr(0, colon);
+          std::string ft = colon == std::string::npos ? std::string("Any") : f.substr(colon + 1);
+          std::vector<TP> dummy;
+          TP tp = t_any();
+          sig_parse("-> " + ft, dummy, tp);
+          fs.emplace_back(fn, tp);
+        }
+        decl.recs[kv.first] = std::move(fs);
+      } else {
+        decl.adt_names.insert(kv.first);
+      }
+      known.insert(kv.first);
+      earlier.insert(kv.first);
       continue;
     }
     if (!kv.second.is_fn) {
@@ -1945,6 +2391,8 @@ void Checker::run(const Program& prog) {
   }
 
   build_decl(prog, decl);
+  collect_methods(prog);
+  collect_outer_methods();
 
   // 同名定义: **允许**, 它是重载。
   //
@@ -2028,6 +2476,10 @@ void Checker::run(const Program& prog) {
     }
     Sig s;
     s.arity = d.params.size();
+    s.min_arity = s.arity;
+    for (size_t k = 0; k < d.param_defaults.size() && k < s.arity; ++k)
+      if (d.param_defaults[k]) { s.min_arity = k; break; }
+    s.variadic = !d.vararg.empty() || !d.kwarg.empty();
     s.param_names = d.params;
     // 参数名要先登记进 fn_param_set, from_ref 才认得出 `-> t` 里的 t。
     std::set<std::string> pnames(d.params.begin(), d.params.end());
@@ -2054,6 +2506,27 @@ void Checker::run(const Program& prog) {
     // 写错了, 不是"暂时不知道"。
     check_type_params(d);
     check_fn(d);
+  }
+
+  // 11.6.4: export 声明的名字必须在本模块内定义 (导入的名字可以再导出, 11.7.2)。
+  // 平铺导入的模块导出名不在 AST 里, 那种文件跳过 (name_check 已为假)。
+  if (name_check) {
+    std::set<std::string> allow = all_defs;
+    for (const auto& t : prog.types) {
+      allow.insert(t.name);
+      for (const auto& v : t.variants) allow.insert(v);
+    }
+    for (const auto& imp : prog.imports) {
+      for (const auto& n : imp.names) allow.insert(n);
+      if (!imp.alias.empty()) allow.insert(imp.alias);
+    }
+    for (const auto& kv : imported)
+      for (const auto& ex : kv.second.exported) allow.insert(ex);
+    for (size_t k = 0; k < prog.exports.size(); ++k) {
+      if (allow.count(prog.exports[k])) continue;
+      const int line = k < prog.export_lines.size() ? prog.export_lines[k] : 1;
+      report(line, "export of undefined name: " + prog.exports[k]);
+    }
   }
 }
 

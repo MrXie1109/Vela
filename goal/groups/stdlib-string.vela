@@ -21,14 +21,19 @@
 
 import std.string
 
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
 case_split() =
-  assert(string.split("a,b", ",") == ["a", "b"], "two segments")
-  assert(string.split("a,,b", ",") == ["a", "", "b"], "inner empty segment kept")
-  assert(string.split("a,", ",") == ["a", ""], "trailing empty segment kept")
-  assert(string.split("", ",") == [""], "empty input is one empty segment")
-  assert(string.split("abc", "abc") == ["", ""], "whole string is a separator")
-  assert(string.split("aXa", "X") == ["a", "a"], "single char separator")
-  assert(string.split("中文,文", ",") == ["中文", "文"], "no byte slicing")
+  assert(unwrap(string.split("a,b", ",")) == ["a", "b"], "two segments")
+  assert(unwrap(string.split("a,,b", ",")) == ["a", "", "b"], "inner empty segment kept")
+  assert(unwrap(string.split("a,", ",")) == ["a", ""], "trailing empty segment kept")
+  assert(unwrap(string.split("", ",")) == [""], "empty input is one empty segment")
+  assert(unwrap(string.split("abc", "abc")) == ["", ""], "whole string is a separator")
+  assert(unwrap(string.split("aXa", "X")) == ["a", "a"], "single char separator")
+  assert(unwrap(string.split("中文,文", ",")) == ["中文", "文"], "no byte slicing")
   print("  str-split")
 
 case_split_lines() =
@@ -93,14 +98,14 @@ case_index() =
   print("  str-index")
 
 case_slice() =
-  assert(string.char_at("abc", 1) == "b", "middle")
-  assert(string.char_at("abc", 0) == "a", "first")
-  assert(string.char_at("abc", 2) == "c", "last legal index is length - 1")
-  assert(string.char_at("中文", 1) == "文", "code point index")
-  assert(string.char_at("中", 0) == "中", "single character")
+  assert(unwrap(string.char_at("abc", 1)) == "b", "middle")
+  assert(unwrap(string.char_at("abc", 0)) == "a", "first")
+  assert(unwrap(string.char_at("abc", 2)) == "c", "last legal index is length - 1")
+  assert(unwrap(string.char_at("中文", 1)) == "文", "code point index")
+  assert(unwrap(string.char_at("中", 0)) == "中", "single character")
 
   # 合法下标恰好 0 .. length-1 这 length 个, 逐个走一遍再拼回去
-  walked = for i in [0..length("中文") - 1] => string.char_at("中文", i)
+  walked = for i in [0..length("中文") - 1] => unwrap(string.char_at("中文", i))
   assert(length(walked) == 2, "two legal indices")
   assert(string.join(walked, "") == "中文", "walk rebuilds the string")
 
@@ -211,15 +216,15 @@ case_class() =
   print("  str-class")
 
 case_pad() =
-  assert(string.pad_start("7", 3, "0") == "007", "pad start")
-  assert(string.pad_start("7", 1, "0") == "7", "n equals length")
-  assert(string.pad_start("9999", 3, "0") == "9999", "longer than n")
-  assert(string.pad_start("中文", 4, "-") == "--中文", "counts code points")
-  assert(string.pad_start("", 2, "0") == "00", "empty string")
-  assert(string.pad_end("7", 3, "0") == "700", "pad end")
-  assert(string.pad_end("7", 0, "0") == "7", "n zero")
-  assert(string.pad_end("中文", 3, ".") == "中文.", "counts code points")
-  assert(string.pad_end("", 2, "0") == "00", "empty string")
+  assert(unwrap(string.pad_start("7", 3, "0")) == "007", "pad start")
+  assert(unwrap(string.pad_start("7", 1, "0")) == "7", "n equals length")
+  assert(unwrap(string.pad_start("9999", 3, "0")) == "9999", "longer than n")
+  assert(unwrap(string.pad_start("中文", 4, "-")) == "--中文", "counts code points")
+  assert(unwrap(string.pad_start("", 2, "0")) == "00", "empty string")
+  assert(unwrap(string.pad_end("7", 3, "0")) == "700", "pad end")
+  assert(unwrap(string.pad_end("7", 0, "0")) == "7", "n zero")
+  assert(unwrap(string.pad_end("中文", 3, ".")) == "中文.", "counts code points")
+  assert(unwrap(string.pad_end("", 2, "0")) == "00", "empty string")
   print("  str-pad")
 
 case_convert() =

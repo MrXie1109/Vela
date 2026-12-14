@@ -29,6 +29,9 @@ struct DiagFrame {
 /// 已经有一份时忽略新的 —— 内层 run() 先看见异常, 它拍到的是最完整的现场。
 void diag_set_stack(std::vector<DiagFrame> fs);
 bool diag_has_stack();
+/// 丢掉还没打印的调用栈。工具 (vela test --json) 自己消费失败信息、不走
+/// diag_emit 时用: 否则上一条失败的栈会粘到下一条失败上。
+void diag_clear_stack();
 
 /// 登记一份内存里的源文件。REPL 的代码不在磁盘上, 报错要显示源码行就得
 /// 由它把累积的输入交进来。同名再登记一次就整份替换。

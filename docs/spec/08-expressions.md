@@ -217,8 +217,56 @@ RuntimeError: index 10 out of range (length 3)
 
 8.6.2 The subscript on a `Tuple` likewise MUST be an `Int` within range.
 
+8.6.2a `a[i] = v` is rebinding sugar: for `Map` it expands to `a = set(a, i, v)`
+(any key); for `List` / `Tuple` it copies and replaces element `i`, rebinding `a`
+(the old value is unchanged — no in-place mutation).
+
 8.6.3 Field access `r.f` on a `Record` is resolved at compile time. A field that
 does not exist is a type diagnostic.
+
+8.6.3a A top-level function whose first parameter is named `this` and annotated
+with a named `Record` type `T`, declared in the same module (file) as `T`, is a
+**method** of `T`. A method MUST return the 2-tuple `(new object, return value)`:
+the first item has type `T`; with no return value the second item is `Nil`. The
+method name MUST NOT equal a field of `T`, and a given `T` may have only one
+method of a given name (duplicates are type diagnostics). A method is also an
+ordinary function: `name(p, …)` returns the whole tuple.
+
+8.6.3b A member call `p.name(args…)` resolves fields first: if the receiver has a
+field `name`, it is an ordinary field access followed by a call. Otherwise the
+method of the receiver's type is used (a named record looks in its module; an
+anonymous record looks for the unique named type with the same field structure
+and is converted to it; zero or several candidates are diagnostics). The call
+passes `(receiver, args…)` and evaluates the receiver once; its value is the
+second item of the returned 2-tuple. When the receiver is a variable it is also
+rebound to the first item; when it is an expression the first item is discarded:
+`a = m.expr().foo()` is `(_, a) = m.foo(m.expr())`, and `a = p.foo()` is
+`(p, a) = foo(p)`.
+
+8.6.3c A **special method** (dunder) is a top-level function whose name looks
+like `__name__`, whose first parameter is named `this` and annotated with a
+named Record or ADT type declared in the same file. Like every member function
+it **returns `(new object/state, value)`**; operations and builtins use the
+second item, and the iterator protocol uses the first item as the next state.
+Just like a member call, when an implicit receiver is a variable (`p + q`,
+`-p`, `p[i]`), the first tuple item is bound back to that variable (a reflected
+call binds back to the right operand's variable). Special methods are called
+implicitly, only for user-defined types (builtins cannot be overridden).
+
+| Position | Names |
+|---|---|
+| `+ - * / % ** & \| ^ << >>` | `__add__` `__sub__` `__mul__` `__truediv__` `__mod__` `__pow__` `__and__` `__or__` `__xor__` `__lshift__` `__rshift__` (right side falls back to `__radd__` etc.) |
+| `== != < <= > >=` | `__eq__` `__ne__` `__lt__` `__le__` `__gt__` `__ge__` (must return `Bool`) |
+| unary `-` | `__neg__` |
+| `length(x)` | `__len__` (returns `Int`) |
+| `Str(x)`, `print(x)` | `__str__` (or `__repr__`; returns `Str`) |
+| `x[i]` | `__getitem__` |
+| `for x in obj` | `__iter__` returns `(receiver, iterator)`; the iterator is advanced by `__next__` returning `(next iterator, Ok(value) | Err(…))`, and `Err` ends the loop |
+| `obj(args…)` | `__call__` |
+
+When no special method exists the ordinary builtin operation or diagnostic
+applies. Duplicate special methods on the same type are diagnostics. `a != b`
+uses `__ne__` when present, otherwise the negation of `__eq__`.
 
 8.6.4 `( r with f: e )` produces a new record: every field of `r` is kept and the
 named fields take new values. `r` itself is unchanged. If `r` is not a record it is
@@ -242,7 +290,7 @@ vela> q
 = (x: 9, y: 2)
 ```
 
-8.6.5 `{ k: v }` is a Map literal and `{}` is the empty `Map` (6.7.3). A subscript
+8.6.5 `{ k: v }` is a Map literal and `{}` is the empty `Map` (6.7.3); `{ e1, e2, … }` is a `Set` literal with duplicates removed, `{/}` is the empty `Set` literal, and `Set()` remains the type's zero value (empty `{}` stays a `Map`). A subscript
 on a non-indexable value is a runtime diagnostic:
 
 ```
@@ -250,6 +298,9 @@ RuntimeError: cannot index into Int
 ```
 
 8.6.6 Map key comparison uses structural equality (8.2.2).
+
+8.6.7 A `Bytes` index `bs[i]` MUST be an `Int` and gives byte `i` as an `Int`
+in 0-255; out of range is the diagnostic `index <i> out of range (length <n>)`.
 
 ## 8.7 Conditionals
 
@@ -318,15 +369,21 @@ true, regardless of how it was built.
 where matching succeeds, and collects the results into a `List` in the original
 order.
 
-8.9.2 `xs` MUST be iterable: a `List`, `Tuple`, `Map`, `Str` or `Range`, or a value
-whose type defines `iter(x) -> List`. Anything else is a runtime diagnostic:
+8.9.2 `xs` MUST be iterable: a `List`, `Tuple`, `Map`, `Str`, `Bytes` or `Range`, or a value
+whose type defines `__iter__(this: T) -> (T, I)` where iterator type `I` defines
+`__next__(this: I) -> (I, Ok(value) | Err(…))`. `for` calls `__next__` once per
+round: `Ok` yields the element and `Err` ends the loop. After `break` no further
+`__next__` call is made, so infinite iterators work. With several `in` clauses
+each source yields one element per round (zip, stopping when any source ends);
+custom iterators can be mixed with other sources and remain serial, never
+sharded. Anything else is a runtime diagnostic:
 
 ```
 RuntimeError: for cannot iterate over a value of type Int
 ```
 
 The message then continues with a hint naming the protocol:
-"define `iter(x) -> List` to make it iterable".
+"define `__iter__(this: Type) -> (Type, Iter)` to make it iterable".
 
 Iterating a `Str` yields one-character `Str` values; iterating a `Map` yields
 `(key, value)` pairs.
@@ -337,7 +394,9 @@ enter the result, and `e` is not evaluated for them.
 8.9.4 `for p in xs, acc = init => e` is a fold: `acc` is bound in turn to the
 previous result, starting from `init`, and the last value of `e` is the value of
 the whole expression. The accumulator is local to the `for` and does not leak
-outwards.
+outwards. Several accumulator clauses `, a = initA, b = initB` are allowed: the
+body reads `a`/`b` and returns a same-length tuple of their next values; the value
+of the whole `for` is the final tuple.
 
 8.9.5 A `for` with an accumulator gives no parallel-evaluation guarantee (see
 13.5.3).

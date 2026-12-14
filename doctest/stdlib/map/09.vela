@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.merge({"a": 1}, {"a": 2})))

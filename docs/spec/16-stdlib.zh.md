@@ -14,8 +14,8 @@ b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式�
 凡是它想要的表达力，语言自己就得有；写不出来是语言的缺陷，不是标准库的
 取舍。
 
-16.1.3 两层对使用者是**透明的**：`import std.list (map)` 之后 `map(xs, f)`
-能用，`list.map(xs, f)` 也能用，不需要知道它在哪一层。
+16.1.3 两层对使用者是**透明的**：`import std.core (map)` 之后 `map(xs, f)`
+能用，`core.map(xs, f)` 也能用，不需要知道它在哪一层。
 
 16.1.4 实现**可以**为某些函数同时提供两层版本；源码层**必须**优先生效。
 
@@ -26,7 +26,7 @@ b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式�
 
 16.1.6 内建函数的实参在调用前被解析（14.3.1b）。
 
-16.1.7 源码层函数里的诊断**必须**指向它们自己的源文件（例如 `<std:map>:17`），
+16.1.7 源码层函数里的诊断**必须**指向它们自己的源文件（例如 `<std:core>:17`），
 **不得**指向调用它的用户文件——否则行号会把用户带到错误的地方。
 
 16.1.8 实参类型不符**必须**是运行时诊断：
@@ -53,15 +53,16 @@ TypeError: definition of `length` is shadowed by a builtin function;
 
 16.1.9a 带点的内建（`map.get`、`list.take`、`string.lower`）**不受**这条限制。
 模块的定义名不可能带点，而标准库正是用 `take = __builtins.list.take` 这种
-写法**认领**它们的——那是显式的，不算遮蔽。
+写法**认领**它们的——那是显式的，不算遮蔽。这些带点名是内建名，不是模块
+命名空间：源码层的函数通过 `core.take`、`core.get`、`string.lower` 调用。
 
 ## 16.2 内建表
 
-16.2.1 实现**必须**提供下列函数：内建共 **86** 个，其中 **15** 个是全局名，
+16.2.1 实现**必须**提供下列函数：内建共 **87** 个，其中 **16** 个是全局名，
 **71** 个是带点的名字，分在 12 个前缀下（11 个模块前缀加 `record`）。
 
 ```text
-全局 (15)    length append Str Int Float Bool format type print assert
+全局 (16)    length append Str Int Float Bool format type print assert panic
              type_of char_code char_from int_of_float float_of_int
 fs (20)      read_file write_file append_file remove_file exists list_dir
              read_lines write_lines copy rename mkdir mkdir_all remove_dir
@@ -95,7 +96,7 @@ record (1)   entries
 
 16.3.1 `length(x)` → `Int`
 
-返回 `List` 或 `Tuple` 的元素数、`Map` 的键数、`Str` 的字符数。其他类型是诊断。
+返回 `List` 或 `Tuple` 的元素数、`Map` 的键数、`Str` 的字符数、`Bytes` 的字节数。其他类型是诊断。
 
 ```console
 vela> length([1, 2, 3])
@@ -111,7 +112,7 @@ vela> length({"a": 1, "b": 2})
 
 16.3.2 `append(a, b)`
 
-两个 `List` 时返回拼接结果；两个 `Str` 时返回拼接字符串。类型不一致是诊断。
+两个 `List` 时返回拼接结果；两个 `Str` 时返回拼接字符串；两个 `Bytes` 时返回拼接后的字节串。类型不一致是诊断。
 
 ```console
 vela> append([1], [2])
@@ -155,71 +156,86 @@ vela> assert(1 + 1 == 2, "arithmetic")
 
 类别：`Fast`。
 
-## 16.4 `std.list`
+16.3.6 `panic(msg)`
 
-本模块导出 45 个函数，完整清单见 [../stdlib/list.md](../stdlib/list.md)。
+无条件中止程序，诊断包含 `msg`；等价于 `assert(false, msg)`。
 
-16.4.1 `list.map(xs, f)` → `List`
+类别：`Fast`。
+
+## 16.4 `std.core` 里的 List 函数
+
+`std.core` 是唯一的核心模块：导出下面的 `List` 函数、16.5 的 `Map` 函数，
+以及 `Result` 类型与组合子（16.x）。完整清单见
+[../stdlib/core.zh.md](../stdlib/core.zh.md)。同名函数按第一个实参的类型
+重载（`core.map` 有 `List` 和 `Result` 两版，`core.flatten` 有 `List` 和
+`Result` 两版，`core.filter` 有 `List` 和 `Map` 两版）；没有 `core.list.*`
+命名空间。
+
+16.4.1 `core.map(xs, f)` → `List`
 
 对每个元素应用 `f`，结果按原顺序。`f` **必须**是一元函数。
 
-16.4.2 `list.filter(xs, f)` → `List`
+16.4.2 `core.filter(xs, f)` → `List`
 
 保留 `f` 返回 `true` 的元素，顺序不变。
 
-16.4.3 `list.zip(xs, ys)` → `List(Tuple)`
+16.4.3 `core.zip(xs, ys)` → `List(Tuple)`
 
 按位置配对，长度取两者较短者。
 
 ```console
-vela> import std.list
-vela> list.zip([1, 2], ["a"])
+vela> import std.core
+vela> core.zip([1, 2], ["a"])
 = [(1, "a")]
 ```
 
-16.4.4 `list.sort_by(xs, f)` → `List`
+16.4.4 `core.sort_by(xs, f)` → `List`
 
 按 `f(x)` 的升序排序。键**必须**全是数字或全是 `Str`；混合是诊断：
 
 ```
-RuntimeError: list.sort_by: sort keys mix numbers and strings
+RuntimeError: core.sort_by: sort keys mix numbers and strings
 ```
 
 ```console
-vela> import std.list
-vela> list.sort_by([3, 1, 2], fn(x) = x)
+vela> import std.core
+vela> core.sort_by([3, 1, 2], fn(x) = x)
 = [1, 2, 3]
 ```
 
-16.4.5 `list.take(xs, n)` → `List`
+16.4.5 `core.take(xs, n)` → `List`
 
 取前 `n` 个元素。`n` 为负时按 0 处理；`n` 超过长度时返回全部。
 
-## 16.5 `std.map`
+## 16.5 `std.core` 里的 Map 函数
 
-16.5.1 `map.get(m, key, default)`
+没有 `core.map.*` 命名空间：`core.map` 是被重载的那个函数（映射 `Result` 或
+`List`）；下面的 Map 操作都是普通的 `core.` 函数，如 `core.get`、`core.set`。
 
-返回键对应的值；不存在时返回 `default`。三个参数的顺序是 `map`、键、默认值。
+16.5.1 `m[key]` 取键对应的值；键不存在是运行时诊断。
 
-16.5.2 `map.set(m, key, value)` → `Map`
+16.5.2 `m[key] = value` 是重绑定：展开成 `m = core.set(m, key, value)`，
+没有可变状态。
 
-返回**新的** `Map`，`m` 不变。键已存在时覆盖。
+16.5.2a `core.get(m, key, default)` 返回键对应的值；不存在时返回 `default`。
+`core.set(m, key, value)` → `Map` 返回**新的** `Map`，`m` 不变，键已存在时覆盖。
+它们与 `m[key]` / `m[key] = value` 是同一件事，后者是常用写法。
 
-16.5.4 `map.from_entries(pairs)` → `Map`
+16.5.4 `core.from_entries(pairs)` → `Map`
 
 从 `(key, value)` 对的 `List` 构造 `Map`。键重复时后出现的覆盖先出现的，
 位置保留第一次出现的地方。空列表给空 `Map`。
 
 ```console
-vela> import std.map
-vela> map.from_entries([("a", 1), ("b", 2)])
+vela> import std.core
+vela> core.from_entries([("a", 1), ("b", 2)])
 = {"a": 1, "b": 2}
 ```
 
-需要"两个列表一步构造"时用 `map.from_entries(list.zip(ks, vs))`。
+需要"两个列表一步构造"时用 `core.from_entries(core.zip(ks, vs))`。
 
 16.5.5 `Map` **有字面量** `{k: v, ...}`，键可以是任意表达式。空 `{}` 是空
-`Map`。
+`Map`；空 `Set` 字面量是 `{/}`（8.6.5）。
 
 ```console
 vela> m = {"a": 1, "b": 2}   # {k: v} is a Map literal
@@ -234,13 +250,13 @@ vela> {}
 `r.f = v`。`Record` 的字段名是编译期已知的标识符，`Map` 的键是运行期的值
 —— 这是两者语法的分界。
 
-类别：`map.set` 是 `Linear`（它复制 trie 的一条路径）。
+类别：`core.set` 是 `Linear`（它复制 trie 的一条路径）。
 
-> 实现注记：`Map` 是**持久化哈希 trie**（HAMT）。`map.set` 只复制 trie 的
+> 实现注记：`Map` 是**持久化哈希 trie**（HAMT）。`core.set` 只复制 trie 的
 > 一条路径而不是整张表，所以旧 `Map` 依然有效，并与新表共享结构。查找按
 > 键的哈希走，是 O(1)，不是扫描。
 >
-> 由此，`Map` 的遍历顺序（也就是 `Str(m)` 和 `map.keys(m)` 的输出）是 trie
+> 由此，`Map` 的遍历顺序（也就是 `Str(m)` 和 `core.keys(m)` 的输出）是 trie
 > 的顺序，**不是**插入顺序。同一组键下它稳定，但不带任何含义：程序
 > **不得**依赖它。
 
@@ -255,7 +271,7 @@ vela> {}
 ```console
 vela> import std.string
 vela> string.split("a,b,c", ",")
-= ["a", "b", "c"]
+= Ok(["a", "b", "c"])
 ```
 
 16.6.2 `string.lower(s)` → `Str`
@@ -318,9 +334,10 @@ vela> string.split("a,b,c", ",")
 
 ## 16.x Result 与跨模块类型
 
-16.x.1 会失败的标准库函数返回 `Ok(T) | Err(Str)`。每一份用了这两个构造子的
-标准库文件都自己声明 `type Result(T) = Ok(T) | Err(Str)`，所以它的签名里写的
-就是 `Result(T)`，不是 `Any`。
+16.x.1 会失败的标准库函数返回 `Ok(T) | Err(Str)`。`Result(T) = Ok(T) | Err(Str)`
+只在 `std.core` 声明一次；其他标准库文件从 `std.core` 导入 `Result`
+（`import std.core (Result)`），所以它的签名里写的就是 `Result(T)`，不是
+`Any`，所有 `Ok` / `Err` 共享同一个类型。
 
 16.x.2 导入模块时，检查器用**那个文件自己的**类型声明去解析它的标注 ——
 不这么做的话，`fs.read_file` 的 `Ok(Str)` 会因为当前文件没声明 `Ok` 而退化成

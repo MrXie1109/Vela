@@ -1,3 +1,0 @@
-import std.map
-
-print(Str(map.get({"a": 1}, "a", 0)))

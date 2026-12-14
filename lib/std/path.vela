@@ -12,8 +12,10 @@
 #
 # 模块内定义按书写顺序绑定, 辅助函数写在使用它的函数之前。
 
+import std.core (Result)
+
 export join, basename, dirname, extension, stem, is_abs, normalize,
-export split_parts, parent, set_extension
+export split_parts, parent, set_extension, relative, match_glob
 
 
 # ---------------- 字符与切片 ----------------
@@ -174,3 +176,136 @@ set_extension(p: Str, ext: Str) -> Str =
   if d == "." then name
   else if d[length(d) - 1] == "/" then d + name
   else d + "/" + name
+
+
+# ---------------- 相对路径 ----------------
+
+glob_common(a, b, i) =
+  if i >= length(a) then i
+  else if i >= length(b) then i
+  else if a[i] == b[i] then glob_common(a, b, i + 1)
+  else i
+
+glob_has_parent(xs) =
+  for x in xs, acc = false => if acc then acc else x == ".."
+
+# normalize 把"空路径"写成 ".", 但从段的角度看它是零段。别把它当成名字叫 "."
+# 的一段 —— 那会让 relative("a", ".") 算出 "../." 而不是 ".."。
+glob_norm_parts(p) =
+  xs = split_parts(sub_from(p, length(drive_of(p))))
+  if length(xs) == 1 then
+    if xs[0] == "." then [] else xs
+  else xs
+
+# 从 base 走到 target 的相对路径。两边先 normalize, 再逐段吃掉公共前缀,
+# base 剩下的段换成 "..", 接上 target 剩下的段; 完全重合给 "."。
+#
+# 给不出相对路径的两种情况直接返回 normalize(target):
+#   - 根不同: 绝对对相对, 或盘符/UNC 根不一样 —— 没有共同的起点
+#   - 任一方 normalize 之后还留着 ".." (只可能是相对路径的开头): 字面公共
+#     前缀不再代表"同一棵目录树", 硬算会给出错的相对路径
+relative(base: Str, target: Str) -> Str =
+  b = normalize(base)
+  t = normalize(target)
+  if root_of(b) != root_of(t) then t
+  else
+    bp = glob_norm_parts(b)
+    tp = glob_norm_parts(t)
+    if glob_has_parent(bp) then t
+    else if glob_has_parent(tp) then t
+    else
+      k = glob_common(bp, tp, 0)
+      ups = for i in [0..length(bp) - k - 1] => ".."
+      downs = for i in [k..length(tp) - 1] => tp[i]
+      parts = append(ups, downs)
+      if length(parts) == 0 then "." else join_parts(parts)
+
+
+# ---------------- 通配符匹配 ----------------
+#
+# match_glob 匹配整条路径。分隔符先统一成 `/` (两侧都走 rebuild), 根必须一致。
+# 按段比较, 所以 `*` `?` `[...]` 只在一段里起作用、不跨 `/`:
+#   - `*`  零个或多个字符
+#   - `?`  恰好一个字符
+#   - `[abc]` / `[a-z]` / `[!0-9]` (或 `[^0-9]`): 一个字符的集合, `!`/`^` 取反
+#   - `**` 单独成段时匹配零个或多个整段 (递归); 段内出现的连续 `*` 当普通 `*`
+# 判定是字面的: 不解析 `.`/`..`, 也不看文件系统; `*` 能匹配以点开头的名字。
+# 没闭合的 `[` 按普通字符处理。
+
+glob_find_class_end(p, i) =
+  if i >= length(p) then -1
+  else if p[i] == "]" then i
+  else glob_find_class_end(p, i + 1)
+
+glob_class_scan(ch, code, p, k, end) =
+  if k >= end then false
+  else if k + 2 < end then
+    if p[k + 1] == "-" then
+      lo = char_code(p[k])
+      hi = char_code(p[k + 2])
+      if code >= lo && code <= hi then true
+      else glob_class_scan(ch, code, p, k + 3, end)
+    else if p[k] == ch then true
+    else glob_class_scan(ch, code, p, k + 1, end)
+  else if p[k] == ch then true
+  else glob_class_scan(ch, code, p, k + 1, end)
+
+glob_class_neg(p, start, end) =
+  if start >= end then false
+  else if p[start] == "!" then true
+  else if p[start] == "^" then true
+  else false
+
+glob_class_match(ch, p, start, end) =
+  neg = glob_class_neg(p, start, end)
+  mstart = if neg then start + 1 else start
+  if mstart >= end then false
+  else
+    hit = glob_class_scan(ch, char_code(ch), p, mstart, end)
+    if neg then !hit else hit
+
+glob_seg_at(s, si, p, pi) =
+  if pi >= length(p) then si >= length(s)
+  else
+    c = p[pi]
+    if c == "*" then
+      if si >= length(s) then glob_seg_at(s, si, p, pi + 1)
+      else if glob_seg_at(s, si + 1, p, pi) then true
+      else glob_seg_at(s, si, p, pi + 1)
+    else if c == "?" then
+      if si >= length(s) then false
+      else glob_seg_at(s, si + 1, p, pi + 1)
+    else if c == "[" then
+      end = glob_find_class_end(p, pi + 1)
+      if end <= pi + 1 then
+        if si >= length(s) then false
+        else if s[si] == "[" then glob_seg_at(s, si + 1, p, pi + 1)
+        else false
+      else if si >= length(s) then false
+      else if glob_class_match(s[si], p, pi + 1, end) then
+        glob_seg_at(s, si + 1, p, end + 1)
+      else false
+    else
+      if si >= length(s) then false
+      else if s[si] == c then glob_seg_at(s, si + 1, p, pi + 1)
+      else false
+
+glob_seg_match(s: Str, p: Str) -> Bool = glob_seg_at(s, 0, p, 0)
+
+glob_parts_at(pp, i, pt, j) =
+  if j >= length(pt) then i >= length(pp)
+  else if pt[j] == "**" then
+    if glob_parts_at(pp, i, pt, j + 1) then true
+    else if i < length(pp) then glob_parts_at(pp, i + 1, pt, j)
+    else false
+  else if i >= length(pp) then false
+  else if glob_seg_match(pp[i], pt[j]) then glob_parts_at(pp, i + 1, pt, j + 1)
+  else false
+
+glob_parts_of(p) = split_parts(sub_from(p, length(drive_of(p))))
+
+match_glob(path: Str, pattern: Str) -> Bool =
+  p = rebuild(path)
+  g = rebuild(pattern)
+  if root_of(p) != root_of(g) then false
+  else glob_parts_at(glob_parts_of(p), 0, glob_parts_of(g), 0)

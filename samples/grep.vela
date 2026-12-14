@@ -1,0 +1,41 @@
+# 递归 grep: 在一个文件或目录里找匹配正则的行。
+#   vela grep.vela <pattern> <file-or-dir>
+#
+# 考的是: 目录遍历、按行切分、正则匹配、错误处理, 以及把多级 for 的结果
+# 摊平。二进制/读不出的文件跳过。
+
+import std.fs
+import std.os
+import std.string
+import std.regex
+import std.core (flatten, sort)
+
+unwrap(r) =
+  match r
+    Ok(v) => v
+    Err(e) => e
+
+# 一个文件的匹配结果, 每项是 (路径, 行号, 行文本)。
+scan_file(path, pattern) =
+  text = match fs.read_file(path)
+    Ok(s) => s
+    Err(_) => ""
+  lines = string.split_lines(text)
+  for i in [0..length(lines) - 1] if unwrap(regex.is_match(pattern, lines[i])) =>
+    (path, i + 1, lines[i])
+
+list_files(root) =
+  match fs.walk(root)
+    Ok(xs) => for x in sort(xs) => root + "/" + x
+    Err(_) => [root]
+
+main() =
+  args = os.args()
+  assert(length(args) >= 2, "usage: vela grep.vela <pattern> <file-or-dir>")
+  pattern = args[0]
+  root = args[1]
+  files = list_files(root)
+  hits = flatten(for f in files => scan_file(f, pattern))
+  for h in hits =>
+    print(h[0] + ":" + Str(h[1]) + ": " + h[2])
+  if length(hits) == 0 then print("(no matches)") else Nil

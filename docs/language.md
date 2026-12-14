@@ -47,14 +47,15 @@ vela> add(1, 2)
 
 ## 2. Values
 
-Fourteen kinds, in four groups:
+Fifteen kinds, in five groups:
 
 | Group | Values |
 |---|---|
-| Scalar | `Int` `Float` `Str` `Bool` `Nil` |
-| Container | `List` `Tuple` `Record` `Map` `Range` |
+| Scalar | `Int` `Float` `Str` `Bool` `Nil` `Bytes` |
+| Container | `List` `Tuple` `Record` `Map` `Set` `Range` |
 | Algebraic | `Adt` (`Ok(1)`, `Circle(2.0)`) |
 | Callable | `Fn` `Builtin` |
+| Type | `Type` |
 
 [//]: # (language/03.vela)
 ```console
@@ -173,7 +174,7 @@ vela> type(make(Int))
 rather than erased to `Any`.
 
 Zero values are the obvious ones: `Int()` is `0`, `Str()` is `""`, `List()` is
-`[]`, `Map()` is `{}`. Records and ADTs have no obvious zero, so those error.
+`[]`, `Map()` is `{}`, `Set()` is `{/}`. Records and ADTs have no obvious zero, so those error.
 
 ### String interpolation
 
@@ -197,9 +198,33 @@ vela> f"{{literal}}"
 = "{literal}"
 ```
 
+### Bytes
+
+Byte strings use `b"..."` with no interpolation; indexing gives an `Int` 0–255,
+`append` concatenates, and `\xHH` writes any byte.
+
+[//]: # (language/37.vela)
+```console
+vela> b"hi"
+= b"hi"
+vela> length(b"hi")
+= 2
+vela> b"hi"[0]
+= 104
+vela> append(b"hi", b" there")
+= b"hi there"
+vela> b"\x00\xff"
+= b"\x00\xff"
+```
+
 ---
 
 ## 3. Bindings: Fork and Join
+
+Block variables may carry a type annotation: `a: Int = 5`; a later `a = "str"`
+is a type error, and to change the type write `a: Str = "str"` explicitly. An
+unannotated `a = 5` is equivalent to `a: Any = 5`, so a later `a = "str"` is
+allowed.
 
 `=` **forks**: it hands the right-hand side to the executor and moves on. `*`
 **joins**: it waits there.
@@ -277,10 +302,45 @@ Lambdas are the same shape with a leading `fn`:
 
 [//]: # (language/14.vela)
 ```console
-vela> import std.list
-vela> [1, 2, 3] |> list.map(fn(x) = x * 2)
+vela> import std.core
+vela> [1, 2, 3] |> core.map(fn(x) = x * 2)
 = [2, 4, 6]
 ```
+
+### Defaults, varargs and keyword arguments
+
+Parameters may have defaults, `*args` collects a `List`, and `...kw` collects a
+`Map(Str, T)`. Calls accept keyword arguments and a unified `...` spread: a
+`List` spreads positionally and a `Map` spreads as keywords;
+positional arguments fill from the left. (The REPL checker does not carry vararg
+arity across chunks, so the example passes the extras by spread.)
+
+[//]: # (language/38.vela)
+```console
+vela> greet(name, greeting = "hi", *tags, ...extra) = greeting + " " + name
+greet = fn(Any, Any) -> Any
+vela> greet("Ada")
+= "hi Ada"
+vela> greet("Ada", "hello")
+= "hello Ada"
+vela> greet("Ada", "hello", ...["Dr.", "Prof."])
+= "hello Ada"
+vela> greet("Ada", greeting = "yo")
+= "yo Ada"
+vela> args = ["hi", "Ada"]
+args = ["hi", "Ada"]
+vela> greet(...args)
+= "Ada hi"
+vela> person = {"name": "Ada", "greeting": "hey"}
+person = {"greeting": "hey", "name": "Ada"}
+vela> greet(...person)
+= "hey Ada"
+```
+
+Function types are written `Fn(Int) -> Int`; each side may be omitted:
+`Fn(Int)`, `Fn -> Int`, and `Fn` mean a function returning `Any`, any arguments
+returning `Int`, and any arguments returning `Any` respectively (any number of
+positional and keyword arguments).
 
 Tail calls are optimized, and deep non-tail recursion is fine too — execution
 state lives on the heap, not the C stack.
@@ -306,6 +366,54 @@ vela> ( ( x: 0.0, y: 0.0 ) with x: 1.0 )
 Field names are part of the type, so `type Point = ( x: Float, y: Float )` makes
 `p.x` resolve at compile time. `( r with x: 3 )` changes **existing** fields only;
 adding one means building a new record.
+
+Named records (`type Point = (...)`) are distinguished by name: two named types
+with identical fields are different types. Inline anonymous records remain
+structural and may be converted to a named type where one is expected. At
+runtime a named record carries its type-name tag.
+
+### Methods (OOP-ish)
+
+A top-level function whose first parameter is named `this` and annotated with a
+named record type declared in the same file becomes a method. It MUST return
+`(new object, return value)`. When the receiver is a variable it is rebound to
+the new object and the expression is the second item; an expression receiver
+discards the first item. The ordinary call `shift(p, 1.0, 2.0)` returns the
+whole tuple.
+
+```vela
+type Point = ( x: Float, y: Float )
+
+shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) =
+  ((this with x: this.x + dx, y: this.y + dy), Nil)
+
+get_x(this: Point) -> (Point, Float) = (this, this.x)
+
+demo(p) =
+  r = p.get_x()      # p is rebound, r is the second item
+  p.shift(1.0, 2.0)
+  (r, p.x, p.y)
+```
+
+A method name may not equal a field name, and a type may not have two methods of
+the same name. An anonymous record finds the unique named type with the same
+field shape and converts to it (zero or several matches are diagnostics).
+
+[//]: # (language/40.vela)
+```console
+vela> type Point = ( x: Float, y: Float )
+vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+shift = fn(Point, Float, Float) -> (Point, Nil)
+vela> get_x(this: Point) -> (Point, Float) = (this, this.x)
+get_x = fn(Point) -> (Point, Float)
+vela> demo(p) =
+  ...   r = p.get_x()
+  ...   p.shift(1.0, 2.0)
+  ...   (r, p.x, p.y)
+  ... demo(( x: 1.0, y: 2.0 ))
+demo = fn(Any) -> Any
+= (1.0, 2.0, 4.0)
+```
 
 ### Algebraic types
 
@@ -382,17 +490,36 @@ costs nothing to create.
 ### Map
 
 A `Map` is a **persistent hash trie**. `{ k: v }` is a literal; keys may be any
-expression. `map.get` and `map.set` are both O(log32 n) — `set` only copies a path.
+expression. `{1, 2, 3}` is a built-in `Set` literal (deduplicated, unordered,
+also HAMT-based); empty `{}` stays an empty `Map`, and `{/}` is the empty `Set`
+(`Set()` still works as the type's zero value). `m[k]` reads (a missing key is a runtime diagnostic); `m[k] = v`
+rebinds `m` to `core.set(m, k, v)` — there is no mutable state. Both are
+O(log32 n) — `set` only copies a path.
 
 [//]: # (language/20.vela)
 ```console
 vela> {"a": 1, "b": 2}
 = {"a": 1, "b": 2}
-vela> import std.map
-vela> map.set({"a": 1}, "b", 2)
-= {"a": 1, "b": 2}
-vela> map.get({"a": 1}, "a", 0)
+vela> {"a": 1, "b": 2}["a"]
 = 1
+vela> m = {"a": 1}
+m = {"a": 1}
+vela> m["a"]
+= 1
+```
+
+`m[k] = v`, `xs[i] = v` and `t[i] = v` are rebinding sugar and are only available
+as binding statements in a block; List/Tuple copy and replace one element, leaving
+the old value unchanged:
+
+[//]: # (language/39.vela)
+```console
+vela> bump(m) =
+  ...   m["b"] = 2
+  ...   m
+  ... bump({"a": 1})
+bump = fn(Any) -> Any
+= {"a": 1, "b": 2}
 ```
 
 Iterating a map yields `(key, value)` pairs: `for (k, v) in m => …`. Writing
@@ -400,8 +527,10 @@ Iterating a map yields `(key, value)` pairs: `for (k, v) in m => …`. Writing
 
 Iteration order is **hash order, not insertion order** — two maps with equal
 contents always print identically, and "which key went in first" is not part of
-the value. Keys hash only for `Int` / `Str` / `Bool`; other key types fall into one
-bucket and degrade `get` toward linear.
+the value. Structural hashing covers `Int` / `Bool` / `Str` / `Bytes` and
+`Tuple` / `List` / `Record` / `ADT` / `Range` / `Set` (shift/xor mixing, consistent with
+`==`); unhashable keys (`Float`, `Map`, functions) share one bucket and degrade
+`get` toward linear.
 
 ### Tuple
 
@@ -418,6 +547,48 @@ describe = fn((Int, Str)) -> Str
 ```
 
 Fixed length, indexable; `match` is the usual way to take one apart.
+
+### Special methods (dunders)
+
+A top-level function named like `__add__`, `__eq__`, `__len__`, `__str__`,
+`__getitem__`, `__iter__`, `__next__` or `__call__`, whose first parameter is
+`this` and whose type is a named Record or ADT declared in the same file, hooks
+into operators and builtins Python-style. **Every member function (special ones
+included) returns `(new object/state, value)`**; operations use the second
+item. The full mapping is in spec 8.6.3c.
+
+Iterators are lazy: `for` calls `__iter__` once to get an iterator, then calls
+`__next__` to advance; `__next__` returns `(next iterator, Ok(value) | Err(...))`
+and `Err` ends the loop. Only as many elements as needed are pulled, so an
+infinite iterator works with `break`.
+
+[//]: # (language/41.vela)
+```console
+vela> type Vec = ( x: Int, y: Int )
+vela> type VecIter = ( xs: List(Int), i: Int )
+vela> __add__(this: Vec, o: Vec) -> (Vec, Vec) = (this, ( x: this.x + o.x, y: this.y + o.y ))
+__add__ = fn(Vec, Vec) -> (Vec, Vec)
+vela> __str__(this: Vec) -> (Vec, Str) = (this, "(" + Str(this.x) + "," + Str(this.y) + ")")
+__str__ = fn(Vec) -> (Vec, Str)
+vela> __iter__(this: Vec) -> (Vec, VecIter) = (this, ( xs: [this.x, this.y], i: 0 ))
+__iter__ = fn(Vec) -> (Vec, VecIter)
+vela> __next__(this: VecIter) -> (VecIter, Any) =
+  ...   if this.i >= length(this.xs) then
+  ...     (this, Err("done"))
+  ...   else
+  ...     ((this with i: this.i + 1), Ok(this.xs[this.i]))
+  ... a = ( x: 1, y: 2 )
+__next__ = fn(VecIter) -> (VecIter, Any)
+a = (x: 1, y: 2)
+vela> Str(a + ( x: 10, y: 20 ))
+= "(11,22)"
+vela> Str(a)
+= "(1,2)"
+vela> xs = for x in a => x
+xs = [1, 2]
+vela> xs
+= [1, 2]
+```
 
 ---
 
@@ -477,7 +648,11 @@ vela> for a in [1, 2], b in [10, 20] => a + b
 ```
 
 Four shapes: map, filter (an `if` guard), accumulate (`acc =`), and zip (several
-`in` clauses, length is the shorter). For a cartesian product, nest the loops.
+`in` clauses, length is the shorter). Several accumulators are allowed:
+`for x in xs, n = 0, s = 0 => (n + 1, s + x)`; the body returns a same-length
+tuple and so does the whole loop. A custom lazy iterator can zip with a List:
+each source yields one element per round and custom iterators stay serial. For a
+cartesian product, nest the loops.
 
 ### break and continue
 
@@ -544,8 +719,8 @@ bind looser than comparison but tighter than `..`.
 
 [//]: # (language/28.vela)
 ```console
-vela> import std.list
-vela> [1, 2, 3, 4] |> list.filter(fn(x) = x % 2 == 0) |> list.map(fn(x) = x * x)
+vela> import std.core
+vela> [1, 2, 3, 4] |> core.filter(fn(x) = x % 2 == 0) |> core.map(fn(x) = x * x)
 = [4, 16]
 ```
 
@@ -591,7 +766,7 @@ Only `Ok(...)` is unwrapped; any other value is returned as-is.
 
 [//]: # (language/31.vela)
 ```console
-vela> import std.list
+vela> import std.core
 vela> import std.string (trim)
 vela> trim("  hi  ")
 = "hi"
@@ -607,9 +782,9 @@ leaves the global `format` in place. To avoid the ambiguity, keep the module
 prefix instead of importing such a name: `date.format(...)`,
 `time.format_ms(...)`.
 
-The form of an import determines which names it binds. `import std.list` binds
-the module name only, and exported members are reached as `list.map(...)`;
-`import std.list (map, filter)` binds the named members for direct use. A path
+The form of an import determines which names it binds. `import std.core` binds
+the module name only, and exported members are reached as `core.map(...)`;
+`import std.core (map, filter)` binds the named members for direct use. A path
 import such as `import "./util"` is a **flat import**: every name the imported
 module exports is bound directly in the importing module's scope. Those names are
 absent from this file's syntax tree, so no undefined-name checking is performed
@@ -724,43 +899,89 @@ evaluated, but `print` returns without waiting for the write.
 
 ## 12. Standard Library
 
-238 exported functions across 16 modules. Most are ordinary Vela source in
-`lib/std/`.
+The standard library has 28 modules and 411 exported names (counted from `export`
+declarations in `lib/std/*.vela`, including types and constructors); most are
+plain Vela source in `lib/std/`, while the rest wrap FFI extensions. `Result(T)`
+is declared once in `std.core`; `std.core` is also the single home of the
+`List` and `Map` functions, with same-named functions overloaded on their first
+argument.
 
 | Module | Contents |
 |---|---|
 | global | `length` `append` `Str` `print` `assert` `format` `char_code` `char_from` |
-| `list` | `map` `filter` `fold` `reverse` `take` `drop` `concat` `any` `all` `find` `contains` `index_of` `zip` `sort` `sort_by` |
 | `string` | `split` `join` `trim` `upper` `lower` `replace` `starts_with` `ends_with` `contains` `chars` `parse_int` `parse_float` |
-| `map` | `get` `set` `keys` `values` `has` `remove` `merge` `filter` `from_entries` |
 | `math` | `abs` `min` `max` `floor` `ceil` `round` `sqrt` `pow` |
 | `json` | `parse` `stringify` `pretty` `get_path` `merge` |
-| `fs` | `read_file` `write_file` `remove_file` `exists` `list_dir` |
+| `fs` | `read_file` `write_file` `read_bytes` `write_bytes` `append_bytes` `remove_file` `exists` `list_dir` `glob` |
 | `io` | `read_line` `write_err` |
 | `time` | `now_ms` `now_us` `now_ns` `monotonic_ms` `sleep_ms` `unix_ms` |
 | `net` | `get` `post` `head` `request` `download` |
-| `path` | `join` `dirname` `basename` `ext` `normalize` |
+| `path` | `join` `dirname` `basename` `ext` `normalize` `relative` `match_glob` |
 | `os` | `args` `env` `cwd` `chdir` `pid` `platform` `hostname` `exit` |
 | `date` | UTC calendar math over epoch milliseconds |
 | `hash` | `sha256` `sha256_file` `md5` |
 | `regex` | `is_match` `find` `capture` `capture_all` `split` `replace` |
 | `csv` | `parse` `parse_with` `stringify` |
 | `random` | `int` `float` `bool` `choice` `shuffle` |
+| `memory` | `alloc` `free` `read` `write` `aread` `awrite` `aexchange` (mutable cells, pointer is `Int`) |
+| `serialize` | `encode` `decode` |
+| `test` | `eq` `neq` `approx` `is_true` `is_false` `fail` |
+| `bench` | `measure` |
+| `encoding` | `hex_encode` `hex_decode` `base64_encode` `base64_decode` `utf8_encode` `utf8_decode` |
+| `core` | Result: `Result` `Ok` `Err` `is_ok` `is_err` `unwrap` `unwrap_err` `unwrap_or` `unwrap_or_else` `map` `map_err` `and_then` `or_else` `flatten` `collect`; List: `map` `filter` `fold` `reverse` `take` `drop` `concat` `any` `all` `find` `contains` `index_of` `zip` `sort` `sort_by`; Map: `get` `set` `keys` `values` `has` `remove` `merge` `filter` `from_entries` |
+| `iter` | `empty` `from_list` `range` `once` `repeat` `cycle` `map` `filter` `take` `take_while` `skip` `zip` `enumerate` `chain` `fold` `collect` `count` `any` `all` `find` `last` |
+| `set` | `empty` `singleton` `from_list` `to_list` `contains` `has` `add` `remove` `union` `intersect` `difference` `is_subset` `len` `is_empty` `map` `filter` `fold` |
+| `url` | `parse` `build` `query_param` `query_pairs`; `Url` methods `to_str` `with_query` `with_fragment` `with_path` `with_port` `with_scheme` `with_host` `query_get` |
+| `crypto` | `sha512` `hmac_sha256` `constant_time_eq` `random_bytes` |
+| `stats` | `mean` `median` `mode` `modes` `variance` `stddev` `percentile` `min` `max` `range` `sum` `summary` `dataset`; `Dataset` / `Summary` methods |
+| `cli` | `parser` `flag` `option` `parse` `parse_args` `parse_argv` `parse_env` `help_text` `format_help` `get_flag` `get_option` `positionals` `wants_help` `parsed_flag` `parsed_option` |
+| `log` | `logger` `debug` `info` `warn` `error` `log` `render` `enabled` `level_name` `parse_level` `should_log` `target_for` `format_line` `render_line` `set_level` `set_target` `set_time` `set_clock` `set_template` `emit` |
+| `process` | `run` `run_argv` `shell` `run_raw` `is_success` `require_ok`; `ProcessResult` methods `success` `check` |
 
-The collection is always the first argument: `list.map(xs, f)`, `map.get(m, k, d)`,
+The collection is always the first argument: `core.map(xs, f)`, `core.has(m, k)`,
 `string.split(s, sep)`. An operation that cannot fail returns `T`; one that can
 returns `Ok(T) | Err(Str)`.
 
+`Set` is a built-in type: `{1, 2, 3}` is a set literal (deduplicated, unordered,
+same persistent HAMT as `Map`), `{/}` is the empty set literal (`Set()` still
+works as the type's zero value; `{}` stays an empty `Map`), `type(s) == Set`,
+and a set supports `for` iteration, `length`,
+structural equality and use as a `Map` key; `std.set` provides module functions
+on top of it.
+
 [//]: # (language/35.vela)
 ```console
-vela> import std.list
+vela> import std.core
 vela> import std.string
-vela> list.map([1, 2], fn(x) = x * 2)
+vela> core.map([1, 2], fn(x) = x * 2)
 = [2, 4]
 vela> string.trim("  hi  ")
 = "hi"
 vela> format("{} + {} = {}", [1, 2, 3])
 = "1 + 2 = 3"
+```
+
+A `std.memory` cell lives on the host heap; the pointer is just an `Int` and
+must be released with `memory.free`. `std.serialize` encodes allowed values to
+`Bytes` and decodes them back:
+
+[//]: # (language/42.vela)
+```console
+vela> import std.memory
+vela> import std.serialize
+vela> raw = serialize.encode(( name: "vela", n: 2 ))
+raw = b"\x08\x02\x00\x00\x00\x04\x00\x00\x00name\x04\x04\x00\x00\x00vela\x01\x00\x00\x00n\x02\x01\x00\x00\x002"
+vela> serialize.decode(raw)
+= Ok((name: "vela", n: 2))
+vela> mem_demo() =
+  ...   p = memory.alloc(b"hi")
+  ...   memory.awrite(p, b"ok")
+  ...   v = memory.read(p)
+  ...   memory.free(p)
+  ...   v
+  ... mem_demo()
+mem_demo = fn() -> Any
+= b"ok"
 ```
 
 Full signatures: [`stdlib/`](stdlib/README.md).
@@ -807,8 +1028,20 @@ vela program.vela           # run a file
 vela program.vela --explain # attach scheduling stats (stderr)
 vela program.vela --no-cache# bypass the compile cache
 vela lex program.vela       # dump the token stream
+vela check program.vela     # compile without running; report diagnostics (--json for machines)
+vela test                   # run test_* functions in *_test.vela under tests/
+vela why IMPORT_PATH        # explain which constraints pulled a package in
+vela outdated               # git packages newer than the lock pins (report only)
+vela doctor                 # check git, C compiler, cache dirs and vela.lock
+vela cache list             # how big the git, native and compile caches are
+vela doc --json             # symbol index: signatures and comment summaries
+vela bench [--reps N]       # time bench_* functions in *_bench.vela under bench/
+vela fmt --check            # whitespace-hygiene formatting (--check reports only)
+vela env DIR                # create a virtual environment (.vela-env: settings, cache, build)
 vela --version
 ```
+
+`vela test` loads each test file as a module (imports run, `main` does not) and calls its zero-argument top-level `test_*` functions in definition order; one failure does not stop the rest. Assertions come from `std.test`: `eq`, `neq`, `approx`, `is_true`, `is_false`, `fail`. `vela check` walks the whole import chain; imported modules get the loader's own check (parse + compile), while the files you name also go through the type checker.
 
 In the REPL, the prompt becomes `  ...` when a continuation is needed and **a
 blank line ends the chunk**. Everything works that works in a file, except that
@@ -884,14 +1117,14 @@ a & b    a | b    a ^ b    a << n    a >> n
 x |> f(y)                                  # f(x, y)
 
 # modules
-import std.list
-import std.list (map, filter)
+import std.core
+import std.core (map, filter)
 import "./util" as u
 export name
 
 # literals
 42   3.14   "str"   true   Nil
-[1, 2]   [1..5]   (1, "a")   (x: 1)   {k: v}
+[1, 2]   [1..5]   (1, "a")   (x: 1)   {k: v}   {1, 2}
 f"hi {name}, {n} items"         # interpolation
 f"{x:>8.2f}"                     # format spec, same rules as format()
 f"literal {{braces}}"            # {{ }} escape
@@ -907,6 +1140,15 @@ id(x: 'T) -> 'T = x
 
 # error propagation
 text = fs.read_file(p)?     # Err returns from the current function
+
+# parameters, Bytes, methods
+b"bytes"   b"\x00\xff"
+greet(name, greeting = "hi", *tags, ...kw) = greeting + " " + name
+shift(this: Point) -> (Point, Nil) = (this, Nil)
+p.shift()                                   # variable receiver rebinds; the expression is the second item
+__add__(this: T, o: T) -> (T, T) = (this, ...)
+__iter__(this: T) -> (T, I) = (this, it)
+__next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 ```
 
 ### Common errors

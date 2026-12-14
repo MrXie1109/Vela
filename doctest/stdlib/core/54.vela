@@ -1,0 +1,2 @@
+import std.core
+print(Str(core.is_empty({})))

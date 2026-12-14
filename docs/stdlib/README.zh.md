@@ -4,7 +4,7 @@
 
 约定：
 
-- **集合是第一个参数**：`list.map(xs, f)`、`map.get(m, k, d)`
+- **集合是第一个参数**：`core.map(xs, f)`、`core.has(m, k)`
 - **不会失败返回 `T`，可能失败返回 `Ok(T) | Err(Str)`**
 - **类型参数写成 `'T`**：`List('T)`、`Map('K, 'V)`
 - `1..10` 是惰性 `Range`；`[1..10]` 是 `List`
@@ -15,26 +15,39 @@
 
 ## 模块
 
-| 模块 | 函数数 | 内容 |
+| 模块 | 导出数 | 内容 |
 |---|---|---|
-| [list](list.zh.md) | 45 | 列表：映射、过滤、折叠、切片、排序 |
+| [core](core.zh.md) | 74 | 核心集合：唯一的 `Result(T)` 定义与组合子、List 函数、Map 函数，以及它们之间的重载 |
 | [string](string.zh.md) | 40 | 字符串：切分、查找、大小写、补齐、解析 |
-| [map](map.zh.md) | 17 | 映射表：读写、合并、变换 |
+| [iter](iter.zh.md) | 23 | 惰性迭代器：构造、变换、终结器（成员方法与模块函数） |
+| [set](set.zh.md) | 17 | 内置 `Set` 之上的集合运算：增删、并交差、折叠 |
 | [math](math.zh.md) | 35 | 数学：三角、对数、取整、数论 |
 | [random](random.zh.md) | 5 | 随机数（线程局部发生器，无种子） |
-| [fs](fs.zh.md) | 20 | 文件系统：读写、目录、遍历 |
-| [path](path.zh.md) | 10 | 路径字符串运算（不碰文件系统） |
+| [fs](fs.zh.md) | 24 | 文件系统：读写、目录、遍历、通配符查找 |
+| [path](path.zh.md) | 12 | 路径字符串运算（不碰文件系统），含相对路径与通配符匹配 |
 | [io](io.zh.md) | 6 | 标准输入输出 |
 | [json](json.zh.md) | 6 | JSON 解析与生成 |
 | [csv](csv.zh.md) | 3 | CSV 解析与生成（RFC 4180） |
 | [time](time.zh.md) | 8 | 时钟与耗时测量 |
 | [date](date.zh.md) | 13 | 日期（UTC） |
-| [os](os.zh.md) | 9 | 进程与环境 |
+| [os](os.zh.md) | 10 | 进程与环境 |
 | [hash](hash.zh.md) | 4 | 哈希：SHA-256、MD5、CRC-32 |
+| [crypto](crypto.zh.md) | 4 | SHA-512、HMAC-SHA256、恒定时间比较、安全随机字节 |
 | [net](net.zh.md) | 9 | HTTP 与 URL 编码 |
+| [url](url.zh.md) | 13 | URL 解析、重建与查询串助手 |
 | [regex](regex.zh.md) | 8 | 正则（RE2 子集） |
+| [encoding](encoding.zh.md) | 6 | hex、base64、UTF-8 编解码 |
+| [memory](memory.zh.md) | 7 | 宿主堆上的可变原子槽位（指针是 `Int`） |
+| [serialize](serialize.zh.md) | 2 | 值编码成 `Bytes` / 从 `Bytes` 解码 |
+| [stats](stats.zh.md) | 15 | 描述统计与 `Dataset`/`Summary` record |
+| [cli](cli.zh.md) | 21 | 命令行参数解析：开关、值选项、帮助 |
+| [log](log.zh.md) | 30 | 分级日志，`Logger` 配置不可变 |
+| [process](process.zh.md) | 9 | 执行外部命令并捕获状态/标准输出/标准错误 |
+| [test](test.zh.md) | 6 | 测试断言：相等、近似、真假（配合 `vela test`） |
+| [bench](bench.zh.md) | 1 | 计时助手：`measure` 返回最小/中位/最大耗时（ns） |
 
-共 16 个模块，**238 个导出函数**；另有 86 个内建（宿主原语，其中 71 个带模块前缀）。
+共 28 个模块，**411 个导出名**（按 `lib/std/*.vela` 里的 `export` 声明统计，
+含类型与构造器）；宿主内建列在下面的「全局」一节与语言参考中。
 
 ---
 

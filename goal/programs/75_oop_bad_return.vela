@@ -1,0 +1,8 @@
+# 75 oop_bad_return
+# 方法必须返回 (新对象, 返回值) 二元组。
+
+type P = ( x: Int )
+
+inc(this: P) -> Int = this.x + 1
+
+main() = print(Str(inc((x: 1))))

@@ -19,7 +19,7 @@ needs, the language itself must have; failing to write it is a defect of the
 language, not a trade-off of the library.
 
 16.1.3 The two layers are **transparent** to users: after
-`import std.list (map)`, both `map(xs, f)` and `list.map(xs, f)` work, and the
+`import std.core (map)`, both `map(xs, f)` and `core.map(xs, f)` work, and the
 user does not need to know which layer it came from.
 
 16.1.4 An implementation **MAY** provide both layers for the same function; the
@@ -35,7 +35,7 @@ source layer **MUST** take precedence.
 16.1.6 The arguments of a builtin are resolved before the call (14.3.1b).
 
 16.1.7 A diagnostic raised inside a source-layer function **MUST** point at that
-function's own source file (for example `<std:map>:17`) and **MUST NOT** point at
+function's own source file (for example `<std:core>:17`) and **MUST NOT** point at
 the user file that called it — otherwise the line number sends the user to the
 wrong place.
 
@@ -68,16 +68,17 @@ TypeError: definition of `length` is shadowed by a builtin function;
 covered by that rule. A module definition name cannot contain a dot, and the
 standard library **claims** these entities with definitions such as
 `take = __builtins.list.take` — that is explicit and does not count as
-shadowing.
+shadowing. These dotted names are builtin names, not module namespaces: the
+source-layer functions are reached as `core.take`, `core.get`, `string.lower`.
 
 ## 16.2 The builtin table
 
-16.2.1 An implementation **MUST** provide the following functions: **86**
-builtins in total, of which **15** are global names and **71** are dotted names
+16.2.1 An implementation **MUST** provide the following functions: **87**
+builtins in total, of which **16** are global names and **71** are dotted names
 grouped under 12 prefixes (11 module prefixes plus `record`).
 
 ```text
-global (15)  length append Str Int Float Bool format type print assert
+global (16)  length append Str Int Float Bool format type print assert panic
              type_of char_code char_from int_of_float float_of_int
 fs (20)      read_file write_file append_file remove_file exists list_dir
              read_lines write_lines copy rename mkdir mkdir_all remove_dir
@@ -114,7 +115,8 @@ record (1)   entries
 16.3.1 `length(x)` → `Int`
 
 Returns the number of elements of a `List` or a `Tuple`, the number of keys of a
-`Map`, or the number of characters of a `Str`. Any other type is a diagnostic.
+`Map`, the number of characters of a `Str`, or the number of bytes of a `Bytes`.
+Any other type is a diagnostic.
 
 ```console
 vela> length([1, 2, 3])
@@ -131,8 +133,8 @@ points.
 
 16.3.2 `append(a, b)`
 
-Two `List`s give their concatenation; two `Str`s give the concatenated string.
-Mismatched types are a diagnostic.
+Two `List`s give their concatenation; two `Str`s give the concatenated string;
+two `Bytes` give their concatenation. Mismatched types are a diagnostic.
 
 ```console
 vela> append([1], [2])
@@ -179,78 +181,95 @@ vela> assert(1 + 1 == 2, "arithmetic")
 
 Class: `Fast`.
 
-## 16.4 `std.list`
+16.3.6 `panic(msg)`
 
-The module exports 45 functions; the full list is in
-[../stdlib/list.md](../stdlib/list.md).
+Aborts the program unconditionally with a diagnostic containing `msg`;
+equivalent to `assert(false, msg)`.
 
-16.4.1 `list.map(xs, f)` → `List`
+Class: `Fast`.
+
+## 16.4 List functions in `std.core`
+
+`std.core` is the single core module: it exports the `List` functions below,
+the `Map` functions of 16.5 and the `Result` type and combinators (16.x). The
+full list is in [../stdlib/core.md](../stdlib/core.md). Same-named functions
+are overloaded on the type of their first argument (`core.map` on `List` and
+`Result`, `core.flatten` on `List` and `Result`, `core.filter` on `List` and
+`Map`); there is no `core.list.*` namespace.
+
+16.4.1 `core.map(xs, f)` → `List`
 
 Applies `f` to every element, keeping the order. `f` **MUST** be a one-argument
 function.
 
-16.4.2 `list.filter(xs, f)` → `List`
+16.4.2 `core.filter(xs, f)` → `List`
 
 Keeps the elements for which `f` returns `true`, in order.
 
-16.4.3 `list.zip(xs, ys)` → `List(Tuple)`
+16.4.3 `core.zip(xs, ys)` → `List(Tuple)`
 
 Pairs elements by position; the length is that of the shorter list.
 
 ```console
-vela> import std.list
-vela> list.zip([1, 2], ["a"])
+vela> import std.core
+vela> core.zip([1, 2], ["a"])
 = [(1, "a")]
 ```
 
-16.4.4 `list.sort_by(xs, f)` → `List`
+16.4.4 `core.sort_by(xs, f)` → `List`
 
 Sorts ascending by `f(x)`. All keys **MUST** be numbers or all **MUST** be
 `Str`; a mixture is a diagnostic:
 
 ```
-RuntimeError: list.sort_by: sort keys mix numbers and strings
+RuntimeError: core.sort_by: sort keys mix numbers and strings
 ```
 
 ```console
-vela> import std.list
-vela> list.sort_by([3, 1, 2], fn(x) = x)
+vela> import std.core
+vela> core.sort_by([3, 1, 2], fn(x) = x)
 = [1, 2, 3]
 ```
 
-16.4.5 `list.take(xs, n)` → `List`
+16.4.5 `core.take(xs, n)` → `List`
 
 The first `n` elements. A negative `n` counts as 0; an `n` past the end returns
 everything.
 
-## 16.5 `std.map`
+## 16.5 Map functions in `std.core`
 
-16.5.1 `map.get(m, key, default)`
+There is no `core.map.*` namespace: `core.map` is the overloaded function that
+maps a `Result` or a `List`; the Map operations below are plain `core.`
+functions such as `core.get` and `core.set`.
 
-Returns the value for the key, or `default` when the key is absent. The argument
-order is map, key, default.
+16.5.1 `m[key]` reads the value; a missing key is a runtime diagnostic.
 
-16.5.2 `map.set(m, key, value)` → `Map`
+16.5.2 `m[key] = value` is a rebinding: it desugars to
+`m = core.set(m, key, value)`; there is no mutable state.
 
-Returns a **new** `Map`; `m` is unchanged. An existing key is overwritten.
+16.5.2a `core.get(m, key, default)` returns the value for the key, or `default`
+when the key is absent. `core.set(m, key, value)` → `Map` returns a **new**
+`Map`; `m` is unchanged, an existing key is overwritten. They are the same
+operations as `m[key]` / `m[key] = value`.
 
-16.5.4 `map.from_entries(pairs)` → `Map`
+
+16.5.4 `core.from_entries(pairs)` → `Map`
 
 Builds a `Map` from a `List` of `(key, value)` pairs. For duplicate keys the
 later pair wins; the position is that of the first occurrence. An empty list
 gives an empty `Map`.
 
 ```console
-vela> import std.map
-vela> map.from_entries([("a", 1), ("b", 2)])
+vela> import std.core
+vela> core.from_entries([("a", 1), ("b", 2)])
 = {"a": 1, "b": 2}
 ```
 
 To build from two lists in one step, use
-`map.from_entries(list.zip(ks, vs))`.
+`core.from_entries(core.zip(ks, vs))`.
 
 16.5.5 `Map` **has a literal** `{k: v, ...}` whose keys may be arbitrary
-expressions. `{}` is the empty `Map`.
+expressions. `{}` is the empty `Map`; the empty `Set` literal is `{/}` (8.6.5).
 
 ```console
 vela> m = {"a": 1, "b": 2}   # {k: v} is a Map literal
@@ -266,15 +285,15 @@ vela> {}
 compile time; Map keys are runtime values — that is the syntactic divide between
 them.
 
-Class: `Linear` for `map.set` (it copies one path of the trie).
+Class: `Linear` for `core.set` (it copies one path of the trie).
 
-> Implementation note: a `Map` is a **persistent hash trie** (a HAMT): `map.set`
+> Implementation note: a `Map` is a **persistent hash trie** (a HAMT): `core.set`
 > copies one path of the trie instead of the whole table, so an old `Map` stays
 > valid and shares structure with the new one. Lookup is O(1) on the key's hash
 > rather than a scan.
 >
 > Consequently the iteration order of a `Map` (and therefore what `Str(m)` and
-> `map.keys(m)` print) is the trie's order, **not** insertion order. It is
+> `core.keys(m)` print) is the trie's order, **not** insertion order. It is
 > stable for a given set of keys but carries no meaning: programs **MUST NOT**
 > depend on it.
 
@@ -290,7 +309,7 @@ Splits on the separator. `sep` **MUST** be non-empty.
 ```console
 vela> import std.string
 vela> string.split("a,b,c", ",")
-= ["a", "b", "c"]
+= Ok(["a", "b", "c"])
 ```
 
 16.6.2 `string.lower(s)` → `Str`
@@ -359,9 +378,10 @@ observable side effects.
 ## 16.x Result and cross-module types
 
 16.x.1 A standard library function that can fail returns `Ok(T) | Err(Str)`.
-Every standard library file that uses these two constructors declares its own
-`type Result(T) = Ok(T) | Err(Str)`, so its signature can say `Result(T)`
-instead of `Any`.
+`Result(T) = Ok(T) | Err(Str)` is declared exactly once, in `std.core`; every
+other standard library file imports `Result` from `std.core` (`import std.core
+(Result)`), so its signature can say `Result(T)` instead of `Any` and all
+`Ok` / `Err` values share one type.
 
 16.x.2 When a module is imported, the checker resolves its annotations with
 **that file's own** type declarations. Without this, `Ok(Str)` in

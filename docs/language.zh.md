@@ -47,14 +47,15 @@ vela> add(1, 2)
 
 ## 2. 值
 
-十四种，分四组：
+十五种，分五组：
 
 | 组 | 值 |
 |---|---|
-| 标量 | `Int` `Float` `Str` `Bool` `Nil` |
-| 容器 | `List` `Tuple` `Record` `Map` `Range` |
+| 标量 | `Int` `Float` `Str` `Bool` `Nil` `Bytes` |
+| 容器 | `List` `Tuple` `Record` `Map` `Set` `Range` |
 | 代数 | `Adt`（`Ok(1)`、`Circle(2.0)`） |
 | 可调用 | `Fn` `Builtin` |
+| 类型 | `Type` |
 
 [//]: # (language/03.vela)
 ```console
@@ -169,7 +170,7 @@ vela> type(make(Int))
 的地方是 `TypeError`，说明它是真替换，不是擦成 `Any`。
 
 零值都是显然的那些：`Int()` 是 `0`、`Str()` 是 `""`、`List()` 是 `[]`、
-`Map()` 是 `{}`。Record 和 ADT 没有公认的零值，那些会报错。
+`Map()` 是 `{}`，`Set()` 是 `{/}`。Record 和 ADT 没有公认的零值，那些会报错。
 
 ### 字符串插值
 
@@ -192,11 +193,33 @@ vela> f"{{literal}}"
 = "{literal}"
 ```
 
+### Bytes
+
+字节串用 `b"..."`，没有插值；下标得到 0–255 的 `Int`，`append` 拼接，`\xHH` 表示任意字节。
+
+[//]: # (language/37.vela)
+```console
+vela> b"hi"
+= b"hi"
+vela> length(b"hi")
+= 2
+vela> b"hi"[0]
+= 104
+vela> append(b"hi", b" there")
+= b"hi there"
+vela> b"\x00\xff"
+= b"\x00\xff"
+```
+
 ---
 
 ## 3. 绑定：发射与汇合
 
 `=` 是**发射**：把右边交给执行器，自己往下走。`*` 是**汇合**：在那里等。
+
+块里的变量可以写类型标注：`a: Int = 5`；之后 `a = "str"` 会报类型错误，要换类型
+就显式写 `a: Str = "str"`。不写标注的 `a = 5` 等价于 `a: Any = 5`，之后可以
+`a = "str"`。
 
 [//]: # (language/10.vela)
 ```console
@@ -269,10 +292,41 @@ hypot = fn(Any, Any) -> Any
 
 [//]: # (language/14.vela)
 ```console
-vela> import std.list
-vela> [1, 2, 3] |> list.map(fn(x) = x * 2)
+vela> import std.core
+vela> [1, 2, 3] |> core.map(fn(x) = x * 2)
 = [2, 4, 6]
 ```
+
+### 默认参数、可变参数与关键字实参
+
+形参可以有默认值，`*args` 收成 `List`，`...kw` 收成 `Map(Str, T)`。调用时可以写关键字实参，也可以用 `...` 展开：给 `List` 就展开成位置实参，给 `Map` 就展开成关键字实参；位置实参从左边开始填。
+（可变参数在 REPL 跨段时检查器不懂它的 arity，下面用展开传多出来的值验证。）
+
+[//]: # (language/38.vela)
+```console
+vela> greet(name, greeting = "hi", *tags, ...extra) = greeting + " " + name
+greet = fn(Any, Any) -> Any
+vela> greet("Ada")
+= "hi Ada"
+vela> greet("Ada", "hello")
+= "hello Ada"
+vela> greet("Ada", "hello", ...["Dr.", "Prof."])
+= "hello Ada"
+vela> greet("Ada", greeting = "yo")
+= "yo Ada"
+vela> args = ["hi", "Ada"]
+args = ["hi", "Ada"]
+vela> greet(...args)
+= "Ada hi"
+vela> person = {"name": "Ada", "greeting": "hey"}
+person = {"greeting": "hey", "name": "Ada"}
+vela> greet(...person)
+= "hey Ada"
+```
+
+函数类型写作 `Fn(Int) -> Int`；返回类型和参数都可省：`Fn(Int)`、`Fn -> Int`、`Fn`
+分别表示返回 `Any`、任意实参返回 `Int`、任意实参返回 `Any`（任意数量位置/关键字
+实参）。
 
 尾调用会被优化；深层非尾递归也不爆栈 —— 执行状态在堆上，不在 C 栈上。
 
@@ -295,6 +349,50 @@ vela> ( ( x: 0.0, y: 0.0 ) with x: 1.0 )
 
 字段名是类型的一部分，所以 `type Point = ( x: Float, y: Float )` 之后 `p.x`
 在编译期就能解析。`( r with x: 3 )` 只能改**已有**字段，加字段得新建。
+
+具名 Record（`type Point = (...)`）按名字区分：两个字段完全一样的具名类型也不是
+同一类型；直接写出的匿名 Record 仍按结构比较，并且可以在期望具名类型的位置转换过
+去。具名 Record 的值运行时带类型名 tag。
+
+### 方法（模仿 OOP）
+
+首参名为 `this`、类型是同一文件里声明的具名 Record 类型的顶层函数，可以作为方法
+调用。方法必须返回 `(新对象, 返回值)` 二元组。接收者是变量时重绑定为新对象，整个
+表达式的值是第二项；接收者是表达式时第一项丢弃。普通调用 `shift(p, 1.0, 2.0)`
+原样得到整个二元组。
+
+```vela
+type Point = ( x: Float, y: Float )
+
+shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) =
+  ((this with x: this.x + dx, y: this.y + dy), Nil)
+
+get_x(this: Point) -> (Point, Float) = (this, this.x)
+
+demo(p) =
+  r = p.get_x()      # p 重绑定，r 是第二项
+  p.shift(1.0, 2.0)
+  (r, p.x, p.y)
+```
+
+方法名不能和字段名重名，同一类型上也不能有两个同名方法；匿名 Record 会按字段形状
+找唯一的具名类型再转换（找不到或撞多个都是诊断）。
+
+[//]: # (language/40.vela)
+```console
+vela> type Point = ( x: Float, y: Float )
+vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+shift = fn(Point, Float, Float) -> (Point, Nil)
+vela> get_x(this: Point) -> (Point, Float) = (this, this.x)
+get_x = fn(Point) -> (Point, Float)
+vela> demo(p) =
+  ...   r = p.get_x()
+  ...   p.shift(1.0, 2.0)
+  ...   (r, p.x, p.y)
+  ... demo(( x: 1.0, y: 2.0 ))
+demo = fn(Any) -> Any
+= (1.0, 2.0, 4.0)
+```
 
 ### 代数类型
 
@@ -365,26 +463,43 @@ vela> for x in 1..5 => x * x
 
 ### Map
 
-`Map` 是**持久化哈希 trie**。`{ k: v }` 是字面量，键可以是任意表达式。
-`map.get` 和 `map.set` 都是 O(log32 n) —— `set` 只复制一条路径。
+`Map` 是**持久化哈希 trie**。`{ k: v }` 是字面量，键可以是任意表达式。`{1, 2, 3}` 是内置 `Set` 字面量（去重、无序，同样用 HAMT）；空 `{}` 仍是空 `Map`，空集合字面量是 `{/}`（`Set()` 仍可作为类型的零值）。
+`m[k]` 取值，键不存在是运行时诊断；`m[k] = v` 是重绑定，展开成
+`m = core.set(m, k, v)` —— 没有可变状态。两者都是 O(log32 n)，`set` 只复制一条路径。
 
 [//]: # (language/20.vela)
 ```console
 vela> {"a": 1, "b": 2}
 = {"a": 1, "b": 2}
-vela> import std.map
-vela> map.set({"a": 1}, "b", 2)
-= {"a": 1, "b": 2}
-vela> map.get({"a": 1}, "a", 0)
+vela> {"a": 1, "b": 2}["a"]
 = 1
+vela> m = {"a": 1}
+m = {"a": 1}
+vela> m["a"]
+= 1
+```
+
+`m[k] = v` 以及 `xs[i] = v` / `t[i] = v` 都是重绑定糖，只能放在块的绑定语句里；
+List/Tuple 会复制后替换一个元素，旧值保持不变：
+
+[//]: # (language/39.vela)
+```console
+vela> bump(m) =
+  ...   m["b"] = 2
+  ...   m
+  ... bump({"a": 1})
+bump = fn(Any) -> Any
+= {"a": 1, "b": 2}
 ```
 
 遍历 Map 产出的是 `(key, value)` 元组：`for (k, v) in m => …`。写成
 `for x in m` 拿到的是那个元组，不是键 —— 这个坑很容易踩。
 
 迭代顺序是**哈希顺序，不是插入顺序** —— 内容相同的两条 Map 一定打印一样，
-而"谁先插的"不是值的一部分。键只有 `Int` / `Str` / `Bool` 有哈希，其它类型
-落进同一个桶，`get` 会退化成线性。
+而"谁先插的"不是值的一部分。键的结构哈希覆盖 `Int` / `Bool` / `Str` / `Bytes`
+和 `Tuple` / `List` / `Record` / `ADT` / `Range` / `Set`（按位移 + 异或混合，和 `==`
+一致）；不可哈希的值（如 `Float` / `Map` / 函数）落进同一个桶，`get` 退化
+成线性。
 
 ### Tuple
 
@@ -401,6 +516,45 @@ describe = fn((Int, Str)) -> Str
 ```
 
 定长，可以下标；拆开更常用 `match`。
+
+### 特殊方法（dunder）
+
+名字形如 `__add__`、`__eq__`、`__len__`、`__str__`、`__getitem__`、`__iter__`、
+`__next__`、`__call__` 的顶层函数，首参 `this`、类型是同一文件的具名 Record 或
+ADT，就按 Python 风格挂到运算符和内建上。**所有成员函数（包括特殊方法）都返回
+`(新对象/新状态, 返回值)` 二元组**，运算取第二项。常见映射见规范 8.6.3c。
+
+迭代器是惰性的：`for` 先调 `__iter__` 拿迭代器，之后每轮用 `__next__` 推进；
+`__next__` 返回 `(新迭代器, Ok(值) | Err(...))`，`Err` 结束循环。只要几个元素就只
+取几个，所以无限迭代器可以配 `break` 用。
+
+[//]: # (language/41.vela)
+```console
+vela> type Vec = ( x: Int, y: Int )
+vela> type VecIter = ( xs: List(Int), i: Int )
+vela> __add__(this: Vec, o: Vec) -> (Vec, Vec) = (this, ( x: this.x + o.x, y: this.y + o.y ))
+__add__ = fn(Vec, Vec) -> (Vec, Vec)
+vela> __str__(this: Vec) -> (Vec, Str) = (this, "(" + Str(this.x) + "," + Str(this.y) + ")")
+__str__ = fn(Vec) -> (Vec, Str)
+vela> __iter__(this: Vec) -> (Vec, VecIter) = (this, ( xs: [this.x, this.y], i: 0 ))
+__iter__ = fn(Vec) -> (Vec, VecIter)
+vela> __next__(this: VecIter) -> (VecIter, Any) =
+  ...   if this.i >= length(this.xs) then
+  ...     (this, Err("done"))
+  ...   else
+  ...     ((this with i: this.i + 1), Ok(this.xs[this.i]))
+  ... a = ( x: 1, y: 2 )
+__next__ = fn(VecIter) -> (VecIter, Any)
+a = (x: 1, y: 2)
+vela> Str(a + ( x: 10, y: 20 ))
+= "(11,22)"
+vela> Str(a)
+= "(1,2)"
+vela> xs = for x in a => x
+xs = [1, 2]
+vela> xs
+= [1, 2]
+```
 
 ---
 
@@ -460,7 +614,9 @@ vela> for a in [1, 2], b in [10, 20] => a + b
 ```
 
 四种形态：映射、过滤（`if` 守卫）、累积（`acc =`）、zip（多个 `in` 子句，
-长度取短的）。要笛卡尔积就嵌套。
+长度取短的）。累积可以写多个：`for x in xs, n = 0, s = 0 => (n + 1, s + x)`，
+body 返回等长元组，最终值也是元组。zip 的自定义惰性迭代器可以和 List 混用，
+每轮每个源各取一个，仍然串行。要笛卡尔积就嵌套。
 
 ### break 与 continue
 
@@ -524,8 +680,8 @@ vela> 1 << 70
 
 [//]: # (language/28.vela)
 ```console
-vela> import std.list
-vela> [1, 2, 3, 4] |> list.filter(fn(x) = x % 2 == 0) |> list.map(fn(x) = x * x)
+vela> import std.core
+vela> [1, 2, 3, 4] |> core.filter(fn(x) = x % 2 == 0) |> core.map(fn(x) = x * x)
 = [4, 16]
 ```
 
@@ -570,7 +726,7 @@ load = fn(Str) -> Result(Str)
 
 [//]: # (language/31.vela)
 ```console
-vela> import std.list
+vela> import std.core
 vela> import std.string (trim)
 vela> trim("  hi  ")
 = "hi"
@@ -583,8 +739,8 @@ vela> trim("  hi  ")
 模块名，全局 `format` 保持有效。为消除歧义，应使用模块前缀而非点名导入：
 `date.format(...)`、`time.format_ms(...)`。
 
-导入形式决定绑定了哪些名字。`import std.list` 只绑定模块名，导出的成员通过
-`list.map(...)` 访问；`import std.list (map, filter)` 将点名的成员绑定为可直接
+导入形式决定绑定了哪些名字。`import std.core` 只绑定模块名，导出的成员通过
+`core.map(...)` 访问；`import std.core (map, filter)` 将点名的成员绑定为可直接
 使用的名字。路径导入 `import "./util"` 是**平铺导入**：被导入模块导出的全部
 名字直接绑定到本模块作用域，这些名字不在本文件的语法树内，因此该文件不进行
 未定义名字检查；`import "./util" as u` 只绑定 `u`。相对路径相对发起导入的
@@ -690,42 +846,80 @@ vela> *fs.read_file("build/doctest-a.txt")
 
 ## 12. 标准库
 
-238 个导出函数，分 16 个模块。大部分是 `lib/std/` 里的普通 Vela 源码。
+标准库有 28 个模块、411 个导出名（按 `lib/std/*.vela` 的 `export` 声明统计，含类型与构造器），大部分是 `lib/std/` 里的普通 Vela 源码，其余包一层 FFI 扩展。`Result(T)` 只在 `std.core` 声明一次；`std.core` 也是 `List` 与 `Map` 函数唯一的家，同名函数按第一个实参重载。
 
 | 模块 | 内容 |
 |---|---|
 | 全局 | `length` `append` `Str` `print` `assert` `format` `char_code` `char_from` |
-| `list` | `map` `filter` `fold` `reverse` `take` `drop` `concat` `any` `all` `find` `contains` `index_of` `zip` `sort` `sort_by` |
 | `string` | `split` `join` `trim` `upper` `lower` `replace` `starts_with` `ends_with` `contains` `chars` `parse_int` `parse_float` |
-| `map` | `get` `set` `keys` `values` `has` `remove` `merge` `filter` `from_entries` |
 | `math` | `abs` `min` `max` `floor` `ceil` `round` `sqrt` `pow` |
 | `json` | `parse` `stringify` `pretty` `get_path` `merge` |
-| `fs` | `read_file` `write_file` `remove_file` `exists` `list_dir` |
+| `fs` | `read_file` `write_file` `read_bytes` `write_bytes` `append_bytes` `remove_file` `exists` `list_dir` `glob` |
 | `io` | `read_line` `write_err` |
 | `time` | `now_ms` `now_us` `now_ns` `monotonic_ms` `sleep_ms` `unix_ms` |
 | `net` | `get` `post` `head` `request` `download` |
-| `path` | `join` `dirname` `basename` `ext` `normalize` |
+| `path` | `join` `dirname` `basename` `ext` `normalize` `relative` `match_glob` |
 | `os` | `args` `env` `cwd` `chdir` `pid` `platform` `hostname` `exit` |
 | `date` | 基于 epoch 毫秒的 UTC 日历运算 |
 | `hash` | `sha256` `sha256_file` `md5` |
 | `regex` | `is_match` `find` `capture` `capture_all` `split` `replace` |
 | `csv` | `parse` `parse_with` `stringify` |
 | `random` | `int` `float` `bool` `choice` `shuffle` |
+| `memory` | `alloc` `free` `read` `write` `aread` `awrite` `aexchange`（可写槽位，指针是 `Int`） |
+| `serialize` | `encode` `decode` |
+| `test` | `eq` `neq` `approx` `is_true` `is_false` `fail` |
+| `bench` | `measure` |
+| `encoding` | `hex_encode` `hex_decode` `base64_encode` `base64_decode` `utf8_encode` `utf8_decode` |
+| `core` | Result：`Result` `Ok` `Err` `is_ok` `is_err` `unwrap` `unwrap_err` `unwrap_or` `unwrap_or_else` `map` `map_err` `and_then` `or_else` `flatten` `collect`；List：`map` `filter` `fold` `reverse` `take` `drop` `concat` `any` `all` `find` `contains` `index_of` `zip` `sort` `sort_by`；Map：`get` `set` `keys` `values` `has` `remove` `merge` `filter` `from_entries` |
+| `iter` | `empty` `from_list` `range` `once` `repeat` `cycle` `map` `filter` `take` `take_while` `skip` `zip` `enumerate` `chain` `fold` `collect` `count` `any` `all` `find` `last` |
+| `set` | `empty` `singleton` `from_list` `to_list` `contains` `has` `add` `remove` `union` `intersect` `difference` `is_subset` `len` `is_empty` `map` `filter` `fold` |
+| `url` | `parse` `build` `query_param` `query_pairs`；`Url` 方法 `to_str` `with_query` `with_fragment` `with_path` `with_port` `with_scheme` `with_host` `query_get` |
+| `crypto` | `sha512` `hmac_sha256` `constant_time_eq` `random_bytes` |
+| `stats` | `mean` `median` `mode` `modes` `variance` `stddev` `percentile` `min` `max` `range` `sum` `summary` `dataset`；`Dataset` / `Summary` 方法 |
+| `cli` | `parser` `flag` `option` `parse` `parse_args` `parse_argv` `parse_env` `help_text` `format_help` `get_flag` `get_option` `positionals` `wants_help` `parsed_flag` `parsed_option` |
+| `log` | `logger` `debug` `info` `warn` `error` `log` `render` `enabled` `level_name` `parse_level` `should_log` `target_for` `format_line` `render_line` `set_level` `set_target` `set_time` `set_clock` `set_template` `emit` |
+| `process` | `run` `run_argv` `shell` `run_raw` `is_success` `require_ok`；`ProcessResult` 方法 `success` `check` |
 
-集合永远是第一个实参：`list.map(xs, f)`、`map.get(m, k, d)`、
+集合永远是第一个实参：`core.map(xs, f)`、`core.has(m, k)`、
 `string.split(s, sep)`。不会失败的返回 `T`，可能失败的返回
 `Ok(T) | Err(Str)`。
 
+`Set` 是内置类型：`{1, 2, 3}` 是集合字面量（自动去重、无序、和 `Map` 共用持久 HAMT），
+`{/}` 是空集字面量（`Set()` 仍可作为类型的零值；`{}` 仍是空 `Map`），`type(s) == Set`，可以直接 `for` 迭代、取
+`length`、做结构相等比较，也能当 `Map` 的键；`std.set` 在它上面提供模块函数。
+
 [//]: # (language/35.vela)
 ```console
-vela> import std.list
+vela> import std.core
 vela> import std.string
-vela> list.map([1, 2], fn(x) = x * 2)
+vela> core.map([1, 2], fn(x) = x * 2)
 = [2, 4]
 vela> string.trim("  hi  ")
 = "hi"
 vela> format("{} + {} = {}", [1, 2, 3])
 = "1 + 2 = 3"
+```
+
+`std.memory` 的槽位在宿主堆上，指针就是 `Int`，用完必须 `memory.free`；
+`std.serialize` 把允许的值编码成 `Bytes` / 从 `Bytes` 解码回来：
+
+[//]: # (language/42.vela)
+```console
+vela> import std.memory
+vela> import std.serialize
+vela> raw = serialize.encode(( name: "vela", n: 2 ))
+raw = b"\x08\x02\x00\x00\x00\x04\x00\x00\x00name\x04\x04\x00\x00\x00vela\x01\x00\x00\x00n\x02\x01\x00\x00\x002"
+vela> serialize.decode(raw)
+= Ok((name: "vela", n: 2))
+vela> mem_demo() =
+  ...   p = memory.alloc(b"hi")
+  ...   memory.awrite(p, b"ok")
+  ...   v = memory.read(p)
+  ...   memory.free(p)
+  ...   v
+  ... mem_demo()
+mem_demo = fn() -> Any
+= b"ok"
 ```
 
 完整签名见 [`stdlib/`](stdlib/README.md)。
@@ -771,8 +965,20 @@ vela 程序.vela              # 跑一个文件
 vela 程序.vela --explain    # 附带调度统计（走 stderr）
 vela 程序.vela --no-cache   # 不走编译缓存
 vela lex 程序.vela          # 打印 token 流
+vela check 程序.vela        # 只编译不执行，报告诊断（--json 机器可读）
+vela test                   # 跑 tests/ 下 *_test.vela 里的 test_* 函数
+vela why 包路径              # 解释某个包被哪些约束、经由哪条链拉进来
+vela outdated               # 锁里的 git 包有没有更新的版本（只报告）
+vela doctor                 # 检查 git、C 编译器、缓存目录、vela.lock
+vela cache list             # 缓存（git 包、native 产物、编译缓存）有多大
+vela doc --json             # 导出公开接口的符号索引（签名 + 注释摘要）
+vela bench [--reps N]       # 给 bench/ 下 *_bench.vela 里的 bench_* 函数计时
+vela fmt --check            # 空白卫生型格式化（--check 只报告，不改文件）
+vela env DIR                # 创建虚拟环境（.vela-env：设置、缓存、构建产物）
 vela --version
 ```
+
+`vela test` 把测试文件当模块加载（导入照跑，不跑 `main`），顶层 `test_*` 零参函数按定义顺序逐个调用，一条失败不影响后面的；断言用 `std.test` 的 `eq` / `neq` / `approx` / `is_true` / `is_false` / `fail`（见标准库）。`vela check` 走完整条导入链，导入的模块按加载器的检查程度（语法 + 编译）过，被点名的文件再多过一层类型检查。
 
 REPL 里需要接续时提示符变成 `  ...`，**空行结束这一段**。文件里能做的都能做，
 区别是每段输入是独立的作用域边界 —— 第一段里写的函数不知道后面会有谁。
@@ -846,14 +1052,14 @@ a & b    a | b    a ^ b    a << n    a >> n
 x |> f(y)                                  # f(x, y)
 
 # 模块
-import std.list
-import std.list (map, filter)
+import std.core
+import std.core (map, filter)
 import "./util" as u
 export name
 
 # 字面量
 42   3.14   "str"   true   Nil
-[1, 2]   [1..5]   (1, "a")   (x: 1)   {k: v}
+[1, 2]   [1..5]   (1, "a")   (x: 1)   {k: v}   {1, 2}
 f"hi {name}, {n} items"         # 插值
 f"{x:>8.2f}"                     # 格式说明符，和 format() 同一套
 f"literal {{braces}}"            # {{ }} 转义
@@ -869,6 +1075,15 @@ id(x: 'T) -> 'T = x
 
 # 错误传播
 text = fs.read_file(p)?     # Err 从当前函数返回
+
+# 参数、Bytes 与方法
+b"bytes"   b"\x00\xff"
+greet(name, greeting = "hi", *tags, ...kw) = greeting + " " + name
+shift(this: Point) -> (Point, Nil) = (this, Nil)
+p.shift()                                   # 变量接收者重绑定, 表达式取第二项
+__add__(this: T, o: T) -> (T, T) = (this, ...)
+__iter__(this: T) -> (T, I) = (this, it)
+__next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 ```
 
 ### 常见错误
