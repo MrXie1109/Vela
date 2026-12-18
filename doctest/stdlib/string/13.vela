@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.substring("abcdef", 1, 3)))

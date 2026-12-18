@@ -47,7 +47,7 @@ vela> add(1, 2)
 
 ## 2. 值
 
-十五种，分五组：
+十六种，分五组：
 
 | 组 | 值 |
 |---|---|
@@ -407,7 +407,7 @@ vela> area(s: Shape) -> Float =
 area = fn(Shape) -> Float
 ```
 
-零参数构造器写 `Empty`，**不是** `Empty()`。
+零参数构造器写 `Empty`；当前实现也接受 `Empty()`，两种写法均可。
 
 ### 同名构造器
 
@@ -458,8 +458,9 @@ vela> for x in 1..5 => x * x
 = [1, 4, 9, 16, 25]
 ```
 
-`[1..10]` 造一张列表；`1..10` 是**惰性 `Range`**，只记住两个端点。区间两端
-都闭，迭代时按索引走 —— 造一个 `1..1000000` 不花任何代价。
+`[1..10]` 造一张列表；`1..10` 是只记住两个端点的 `Range`，区间两端都闭。
+创建本身不展开元素；`for`、`length` 等需要遍历或转列表的操作会把它物化成
+`List`，元素数超过 50,000,000 时报 `range is too large to materialize`。
 
 ### Map
 
@@ -671,8 +672,9 @@ vela> 1 << 70
 
 位运算 `&` `|` `^` `<<` `>>` 只对整数定义，而且要求非负 —— 负数没有约定的
 补码读法，与其猜不如报错。左移超过 64 位会**升级成大整数**，所以 `1 << 70`
-是精确的。优先级和 C 一致：`2 * 3 | 1` 是 `(2 * 3) | 1` = 7，`|` `^` `&`
-比比较松、比 `..` 紧。
+是精确的。当前优先级从松到紧为：比较、`|`、`^`、`&`、`..`、加减、乘除。
+所以 `1 | 2 == 3` 是 `(1 | 2) == 3`（true），`1 | 2..4` 是 `1 | (2..4)`
+（范围不能做位或，报类型错误）；`2 * 3 | 1` 仍是 `(2 * 3) | 1` = 7。
 
 ---
 
@@ -858,11 +860,11 @@ vela> *fs.read_file("build/doctest-a.txt")
 | `io` | `read_line` `write_err` |
 | `time` | `now_ms` `now_us` `now_ns` `monotonic_ms` `sleep_ms` `unix_ms` |
 | `net` | `get` `post` `head` `request` `download` |
-| `path` | `join` `dirname` `basename` `ext` `normalize` `relative` `match_glob` |
+| `path` | `join` `dirname` `basename` `extension` `normalize` `relative` `match_glob` |
 | `os` | `args` `env` `cwd` `chdir` `pid` `platform` `hostname` `exit` |
 | `date` | 基于 epoch 毫秒的 UTC 日历运算 |
-| `hash` | `sha256` `sha256_file` `md5` |
-| `regex` | `is_match` `find` `capture` `capture_all` `split` `replace` |
+| `hash` | `sha256` `sha256_file` `md5` `crc32` |
+| `regex` | `is_match` `find` `captures` `capture_all` `split` `replace` |
 | `csv` | `parse` `parse_with` `stringify` |
 | `random` | `int` `float` `bool` `choice` `shuffle` |
 | `memory` | `alloc` `free` `read` `write` `aread` `awrite` `aexchange`（可写槽位，指针是 `Int`） |

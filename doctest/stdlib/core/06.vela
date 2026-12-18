@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.take([1, 2, 3], 2)))

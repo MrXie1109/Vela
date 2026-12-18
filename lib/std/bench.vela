@@ -22,9 +22,12 @@ run_once(f: Fn() -> Any) -> Int =
   f()
   time.now_ns() - t0
 
-# measure(f, reps = 30, warmup = 3) -> Ok((min_ns, median_ns, max_ns)) | Err(Str)
-# 先不计时空跑 warmup 次 (让缓存/页表/分支预测热起来), 再计 reps 次。
-# 返回 (最小值, 中位数, 最大值), 单位纳秒。reps < 1 是 Err; warmup < 0 按 0 算。
+# 预热后多次运行零参函数并统计单次调用耗时。
+# ===
+# f: Fn() -> Any -- 每次被测的零参函数，返回值被忽略。
+# reps: Int -- 计时样本数，默认 30；小于 1 时为错误。
+# warmup: Int -- 不计时的预热调用次数，默认 3；小于等于 0 时不预热。
+# return: Result((Int, Int, Int)) -- 样本使用 time.now_ns 计时，返回 Ok((最小值, 索引 reps / 2 的样本, 最大值))，单位纳秒；偶数个样本时中位项取偏大者，reps < 1 时返回 Err。
 measure(f: Fn() -> Any, reps: Int = 30, warmup: Int = 3) -> Result((Int, Int, Int)) =
   if reps < 1 then
     Err("bench.measure: reps must be >= 1")

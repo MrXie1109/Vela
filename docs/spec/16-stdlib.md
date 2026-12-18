@@ -18,9 +18,9 @@ into builtins for performance or any other reason. Whatever expressiveness it
 needs, the language itself must have; failing to write it is a defect of the
 language, not a trade-off of the library.
 
-16.1.3 The two layers are **transparent** to users: after
-`import std.core (map)`, both `map(xs, f)` and `core.map(xs, f)` work, and the
-user does not need to know which layer it came from.
+16.1.3 The two layers are **transparent** to users: after `import std.core (map)`,
+`map(xs, f)` works; `core.map(xs, f)` needs the whole-module import
+`import std.core` (which also binds the exported bare names; see 11.2.5).
 
 16.1.4 An implementation **MAY** provide both layers for the same function; the
 source layer **MUST** take precedence.
@@ -42,7 +42,7 @@ wrong place.
 16.1.8 A wrong argument type **MUST** be a run-time diagnostic:
 
 ```
-RuntimeError: length: argument must be List, Tuple, Map or Str, got Int (0)
+RuntimeError: length: argument must be List, Tuple, Map, Set or Str, got Int (0)
 ```
 
 16.1.8a A diagnostic **SHOULD** suggest the correct alternative instead of only
@@ -50,7 +50,7 @@ saying "you are wrong". A Map passed to `length` now simply yields the number of
 keys. A Record is still not accepted:
 
 ```
-RuntimeError: length: argument must be List, Tuple, Map or Str, got Record
+RuntimeError: length: argument must be List, Tuple, Map, Set or Str, got Record
              ((x: 1)); use record.entries(r) then length(...)
 ```
 
@@ -73,27 +73,20 @@ source-layer functions are reached as `core.take`, `core.get`, `string.lower`.
 
 ## 16.2 The builtin table
 
-16.2.1 An implementation **MUST** provide the following functions: **87**
-builtins in total, of which **16** are global names and **71** are dotted names
-grouped under 12 prefixes (11 module prefixes plus `record`).
+16.2.1 An implementation **MUST** provide the following functions: the current
+builtin table has **28** builtins, of which **17** are global names and **11**
+are dotted names (defined by `builtin_table` in `src/runtime/builtins.cpp`).
 
 ```text
-global (16)  length append Str Int Float Bool format type print assert panic
-             type_of char_code char_from int_of_float float_of_int
-fs (20)      read_file write_file append_file remove_file exists list_dir
-             read_lines write_lines copy rename mkdir mkdir_all remove_dir
-             remove_dir_all walk metadata canonicalize cwd temp_dir mkdtemp
-os (9)       args env set_env exit platform hostname pid cwd chdir
-math (9)     sin cos tan asin acos atan atan2 hypot cbrt
-net (5)      get post head request download
-random (5)   int float bool choice shuffle
-io (5)       read_line read_all write write_err flush
-hash (4)     sha256 md5 crc32 sha256_file
-time (5)     now_ms now_us now_ns monotonic_ms sleep_ms
-list (4)     filter zip sort_by take
-map (2)      get set
-string (2)   lower parse_float
-record (1)   entries
+global (17)  length append Str Int Float Bool format format_value type print
+             assert panic type_of char_code char_from int_of_float float_of_int
+list         sort_by
+map          get set
+index        set
+set          has add remove from_list
+os           exit
+time         sleep_ms
+string       parse_float
 ```
 
 16.2.2 Every builtin carries a **blocking class**, used by the scheduler
@@ -378,9 +371,9 @@ observable side effects.
 ## 16.x Result and cross-module types
 
 16.x.1 A standard library function that can fail returns `Ok(T) | Err(Str)`.
-`Result(T) = Ok(T) | Err(Str)` is declared exactly once, in `std.core`; every
+`Result('T) = Ok(T) | Err(Str)` is declared exactly once, in `std.core`; every
 other standard library file imports `Result` from `std.core` (`import std.core
-(Result)`), so its signature can say `Result(T)` instead of `Any` and all
+(Result)`), so its signature can say `Result('T)` instead of `Any` and all
 `Ok` / `Err` values share one type.
 
 16.x.2 When a module is imported, the checker resolves its annotations with

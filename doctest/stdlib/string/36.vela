@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.parse_float("1.5")))

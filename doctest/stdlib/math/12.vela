@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.sqrt(2.0)))

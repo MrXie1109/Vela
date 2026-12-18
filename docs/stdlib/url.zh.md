@@ -1,88 +1,163 @@
 ## url
 
-URL 拆解、重建与查询串助手。纯 Vela 实现，不碰宿主。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/url.vela 的形式化注释自动生成，请勿手改。 -->
 
-拆出来的形状是具名 record `Url = (scheme, host, port, path, query, fragment)`：
-
-- `scheme` / `host` 统一小写；IPv6 host 去掉方括号存储，重建时补回。
-- `port == 0` 表示没有写端口；显式端口必须在 `1..65535`。
-- `path` 保留原样，不做点段归一化。
-- `query` / `fragment` 存不含前导 `?` / `#` 的原串，不做百分号解码。
-
-解析约定：`scheme://authority/path?query#fragment` 是完整形式；`//host/path`
-是协议相对引用；缺 scheme 时首段像主机（含点、`localhost`、`[IPv6]`、
-`host:port`）就按 authority 解析，否则按相对路径解析；`scheme:opaque`（如
-`mailto:`）解析为 scheme 加 path、host 为空。空输入、空白/控制字符、userinfo
-（`@`）、空主机、非法端口、坏的 IPv6 括号都给 `Err`。`build(u)` 幂等：重建结果
-再解析得到同一组字段。
-
-`Url` 的变更方法是返回 `(新 Url, 返回值)` 的方法；对变量接收者的成员调用会
-重绑变量（`u.with_query("a=1")`），在表达式位置取第二项。也可以直接调模块
-函数 `url.with_query(u, "a=1")` 拿整个二元组。
-
-```vela
-import std.url
-
-match url.parse("https://Example.COM:8443/a/b?x=1#frag")
-  Ok(u) =>
-    print(u.host)                  # example.com
-    print(Str(u.port))             # 8443
-    u.with_query("k=v")
-    print(u.to_str())              # https://example.com:8443/a/b?k=v#frag
-  Err(e) => print(e)
-```
+## 类型
 
 ### Url
-record 字段：`scheme: Str`、`host: Str`、`port: Int`、`path: Str`、
-`query: Str`、`fragment: Str`。
+
+保存拆解后的 URL 各组成部分。
+
+## 函数
 
 ### parse(raw: Str) -> Result(Url)
-把 URL 字符串解析成 `Url`；接受的写法见上面的约定。
+
+将 URL 文本拆解为 Url，不归一化路径或解码查询与片段。
+
+**参数**
+
+- `raw` `Str`：要解析的完整 URL、协议相对引用或相对引用。
+
+**返回值**
+
+`Result(Url)`：语法可接受时为 Ok(Url)，scheme 和 host 转小写；空输入、空白或控制字符、userinfo、空主机、非法端口或非法 IPv6 括号等返回 Err。
 
 ### build(u: Url) -> Str
-从 `Url` record 重建 URL 字符串。
+
+根据 Url 的字段重建 URL 文本。
+
+**参数**
+
+- `u` `Url`：要重建的 URL 记录。
+
+**返回值**
+
+`Str`：scheme 非空时加 "scheme:"；host 非空时加 "//host"（host 含冒号时加方括号）及正值端口；再接原始 path 和非空 query、fragment（分别加 "?"、"#"）。
 
 ### query_param(u: Url, key: Str) -> Result(Str)
-取原查询串里第一个同名参数的值（不做百分号解码）；查询为空或没有这个键给
-`Err`。只写键没有值给 `""`。
+
+在原始查询串中按参数名查找第一个值。
+
+**参数**
+
+- `u` `Url`：提供 query 字段的 URL。
+- `key` `Str`：要精确匹配的原始参数名，不解码。
+
+**返回值**
+
+`Result(Str)`：找到时为 Ok(首个匹配项的原始值)；查询为空或无匹配键时为 Err，值不做百分号解码。
 
 ### query_pairs(u: Url) -> List((Str, Str))
-按顺序返回原查询串里全部 `(key, value)`；空查询给 `[]`。
 
-### Url 方法
+将原始查询串拆为有序的参数名和值二元组。
 
-#### u.to_str() -> (Url, Str)
-重建出的字符串，等同 `url.build(u)`。
+**参数**
 
-#### u.with_query(q: Str) -> (Url, Nil)
-返回 `query` 替换为 `q` 的副本（传不含 `?` 的原串）。
+- `u` `Url`：提供 query 字段的 URL。
 
-#### u.with_fragment(f: Str) -> (Url, Nil)
-返回 `fragment` 替换为 `f` 的副本（不含 `#`）。
+**返回值**
 
-#### u.with_path(p: Str) -> (Url, Nil)
-返回 `path` 替换为 `p` 的副本。
+`List((Str, Str))`：query 为空时为空列表；否则按 "&" 分隔，每段在首个 "=" 处拆成 (键, 值)，无 "=" 则值为空串；不做百分号解码，保留顺序和重复项。
 
-#### u.with_port(port: Int) -> (Url, Nil)
-返回 `port` 替换为 `port` 的副本。
+### to_str(this: Url) -> (Url, Str)
 
-#### u.with_scheme(scheme: Str) -> (Url, Nil)
-返回 `scheme` 替换后的小写副本。
+返回原 Url 及其重建后的 URL 文本。
 
-#### u.with_host(host: Str) -> (Url, Nil)
-返回 `host` 替换后的小写副本。
+**参数**
 
-#### u.query_get(key: Str) -> (Url, Result(Str))
-`query_param` 的方法形式。
+- `this` `Url`：接收者，保持不变。
 
-```vela
-import std.url
+**返回值**
 
-match url.parse("http://[::1]:8080/x?a=1&b=2")
-  Ok(u) =>
-    print(u.host)                          # ::1
-    print(Str(url.query_pairs(u)))         # [("a", "1"), ("b", "2")]
-    print(url.build(u))                    # http://[::1]:8080/x?a=1&b=2
-    print(Str(url.query_param(u, "a")))    # Ok("1")
-  Err(e) => print(e)
-```
+`(Url, Str)`：第一项为原 Url，第二项为 build(this)。
+
+### with_query(this: Url, q: Str) -> (Url, Nil)
+
+返回替换 query 字段后的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `q` `Str`：新的原始查询串，不加前导 "?"，不校验或解码。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 query 的新 Url，第二项为 Nil。
+
+### with_fragment(this: Url, f: Str) -> (Url, Nil)
+
+返回替换 fragment 字段后的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `f` `Str`：新的原始片段，不加前导 "#"，不校验或解码。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 fragment 的新 Url，第二项为 Nil。
+
+### with_path(this: Url, p: Str) -> (Url, Nil)
+
+返回替换 path 字段后的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `p` `Str`：新的原始路径，不校验、归一化或编码。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 path 的新 Url，第二项为 Nil。
+
+### with_port(this: Url, port: Int) -> (Url, Nil)
+
+返回替换 port 字段后的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `port` `Int`：要写入的端口值；不校验 1..65535，仅正值会在 build 中输出。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 port 的新 Url，第二项为 Nil。
+
+### with_scheme(this: Url, scheme: Str) -> (Url, Nil)
+
+返回将 scheme 按 ASCII 转小写后替换的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `scheme` `Str`：新的协议名文本，不校验字符合法性。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 scheme 的新 Url，第二项为 Nil。
+
+### with_host(this: Url, host: Str) -> (Url, Nil)
+
+返回将 host 按 ASCII 转小写后替换的新 Url。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `host` `Str`：新的主机文本，不校验、解括号或编码。
+
+**返回值**
+
+`(Url, Nil)`：第一项为更新 host 的新 Url，第二项为 Nil。
+
+### query_get(this: Url, key: Str) -> (Url, Result(Str))
+
+查询当前 Url 的原始查询串并返回原对象。
+
+**参数**
+
+- `this` `Url`：接收者，保持不变。
+- `key` `Str`：要精确匹配的原始参数名，不解码。
+
+**返回值**
+
+`(Url, Result(Str))`：第一项为原 Url，第二项与 query_param(this, key) 相同。

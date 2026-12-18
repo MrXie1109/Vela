@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.cos(0.0)))

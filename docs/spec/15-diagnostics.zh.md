@@ -79,8 +79,9 @@ RuntimeError: cannot load module './nope': file not found (base dir m)
 15.2.7 栈里每一帧的行号是这一帧**停在**的位置（往下一层调用的那一行），
 不是函数定义行。
 
-15.2.8 标准库函数报错时，位置**必须**指向 `lib/std/` 里出错的那一行，而不是
-停在用户写的调用上。用户要看的是"谁坏了"，不是"谁碰了它"：
+15.2.8 标准库函数报错时，位置**应当**指向 `lib/std/` 里出错的那一行，而不是
+停在用户写的调用上；宿主 C++ 内建（例如 `core.sort_by`）和纯 `extern` 函数没有
+`lib/std` 帧，此时按调用点定位。用户要看的是"谁坏了"，不是"谁碰了它"：
 
 ```
 Traceback (most recent call last):

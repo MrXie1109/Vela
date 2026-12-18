@@ -85,6 +85,47 @@ void check_lock_matches(const Manifest& m, const LockFile& lf) {
   pkg_fail(why);
 }
 
+bool banned_binary_rel(const std::string& rel) {
+  const size_t dot = rel.find_last_of('.');
+  if (dot == std::string::npos) return false;
+  std::string ext = rel.substr(dot);
+  for (size_t i = 0; i < ext.size(); ++i)
+    if (ext[i] >= 'A' && ext[i] <= 'Z') ext[i] = (char)(ext[i] - 'A' + 'a');
+  return ext == ".so" || ext == ".dll" || ext == ".dylib" || ext == ".o" || ext == ".a";
+}
+
+void reject_binary_artifacts(const std::string& dir, const std::string& name) {
+  const std::vector<std::string> files = walk_files(dir);
+  for (size_t i = 0; i < files.size(); ++i)
+    if (banned_binary_rel(files[i]))
+      pkg_fail("package \"" + name + "\" contains a forbidden binary artifact: " + files[i]);
+}
+
+// Rebuild the install plan straight from vela.lock. A lockfile is the
+// reproducibility boundary: `vela install` must not ask the resolver again.
+ResolveResult resolve_from_lock(const std::string& root, const LockFile& lf) {
+  ResolveResult r;
+  for (size_t i = 0; i < lf.packages.size(); ++i) {
+    const LockedPackage& lp = lf.packages[i];
+    ResolvedPackage p;
+    p.name = lp.name;
+    p.version = lp.version_text;
+    p.source = lp.source;
+    p.commit = lp.commit;
+    p.deps = lp.deps;
+    if (lp.source.compare(0, 5, "path:") == 0) {
+      const std::string d = lp.source.substr(5);
+      const bool abs = (!d.empty() && (d[0] == '/' || d[0] == '\\')) ||
+                       (d.size() > 1 && d[1] == ':');
+      p.dir = normalize(abs ? d : path_join(root, d));
+    } else if (lp.source.compare(0, 4, "git+") == 0) {
+      p.url = lp.source.substr(4);
+    }
+    r.packages.push_back(p);
+  }
+  return r;
+}
+
 void materialize(const std::string& project_root, const ResolveResult& r) {
   const std::string dest_root = Env::get().modules_dir(project_root);
   mkdir_p(dest_root);
@@ -96,9 +137,11 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
       // git 来源: 从缓存里的裸仓库导出到 vela_modules。
       remove_all(dest);
       export_tree(p.url, p.commit, dest);
+      reject_binary_artifacts(dest, p.name);
     } else {
       const std::string src = normalize(p.dir);
       if (src == dest || dest.compare(0, src.size() + 1, src + "/") == 0) continue;
+      reject_binary_artifacts(src, p.name);
       remove_all(dest);
       copy_tree(src, dest);
     }
@@ -190,14 +233,15 @@ int cmd_install(int argc, char** argv) {
   if (have_lock) {
     const LockFile lf = LockFile::load(lp);
     check_lock_matches(m, lf);
+    const ResolveResult r = resolve_from_lock(root, lf);
+    materialize(root, r);
+    return 0;
   }
 
   const ResolveResult r = resolve_project(root, m);
-  if (!have_lock) {
-    LockFile lf = to_lock(r);
-    lf.save(lp);
-    std::cout << "wrote " << lp << "\n";
-  }
+  LockFile lf = to_lock(r);
+  lf.save(lp);
+  std::cout << "wrote " << lp << "\n";
   materialize(root, r);
   return 0;
 }

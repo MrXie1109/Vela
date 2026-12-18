@@ -51,6 +51,10 @@ split_run(s, i, cur, acc) =
   else if is_sep(s[i]) then split_run(s, i + 1, "", push_part(cur, acc))
   else split_run(s, i + 1, cur + s[i], acc)
 
+# 按 `/` 或 `\\` 把路径拆成非空段。
+# ===
+# p: Str -- 输入路径；连续、开头或结尾的分隔符不产生空段，盘符不单独剥离，会作为一段保留。
+# return: List(Str) -- 按出现顺序排列的各段。
 split_parts(p: Str) -> List(Str) = split_run(p, 0, "", [])
 
 last_part(xs) = if length(xs) == 0 then "" else xs[length(xs) - 1]
@@ -75,6 +79,10 @@ join_parts(xs) = join_walk(xs, 0, "")
 drive_of(p) =
   if length(p) >= 2 && p[1] == ":" && is_drive_char(p[0]) then sub(p, 0, 2) else ""
 
+# 判断路径是否为绝对路径。
+# ===
+# p: Str -- 输入的路径文本。
+# return: Bool -- 以 `/` 或 `\\` 开头，或使用盘符前缀（ASCII 字母后跟 `:`）时为 true，否则为 false。
 is_abs(p: Str) -> Bool =
   if length(p) == 0 then false
   else if is_sep(p[0]) then true
@@ -111,6 +119,10 @@ fold_parts(xs, i, acc, rooted) =
   if i >= length(xs) then acc
   else fold_parts(xs, i + 1, step_part(xs[i], acc, rooted), rooted)
 
+# 按词法化简路径并统一为 `/` 分隔。
+# ===
+# p: Str -- 输入路径。
+# return: Str -- 消去 `.`、重复分隔符并用 `..` 抵消可回退的前段；绝对路径丢弃越过根的 `..`，相对路径保留无法抵消的 `..`，结果为空时写作 `.`（不访问文件系统）。
 normalize(p: Str) -> Str =
   root = root_of(p)
   drv = drive_of(p)
@@ -127,6 +139,11 @@ rebuild(p) =
   drv = drive_of(p)
   attach(root_of(p), join_parts(split_parts(sub_from(p, length(drv)))))
 
+# 拼接两段路径并统一用 `/` 分隔，不化简 `.` 与 `..`。
+# ===
+# a: Str -- 前段路径；为空时采用 b，否则保留其根与段。
+# b: Str -- 后段路径；为空时保留 a，为绝对路径时以它为准，否则把它的各段接到 a 后。
+# return: Str -- 用 `/` 连接的路径；结果为空时写作 `.`。
 join(a: Str, b: Str) -> Str =
   if a == "" then rebuild(b)
   else if b == "" then rebuild(a)
@@ -136,6 +153,10 @@ join(a: Str, b: Str) -> Str =
     head = split_parts(sub_from(a, length(drv)))
     attach(root_of(a), join_parts(append(head, split_parts(b))))
 
+# 取路径的最后一段。
+# ===
+# p: Str -- 输入路径，`/` 与 `\\` 均视为分隔符，盘符不计入段。
+# return: Str -- 最后一个非空段；没有任何段时为空串。
 basename(p: Str) -> Str = last_part(split_parts(sub_from(p, length(drive_of(p)))))
 
 last_dot_at(s, i) =
@@ -146,23 +167,38 @@ last_dot_at(s, i) =
 # 从后往前找第一个点。找不到给 -1。
 last_dot(s) = last_dot_at(s, length(s) - 1)
 
-# 下标 0 上的点不算扩展名: ".bashrc" 是文件名, 不是"后缀为 bashrc 的空名"。
+# 取路径最后一段的扩展名。
+# ===
+# p: Str -- 输入路径。
+# return: Str -- 从最后一个点起到末尾的文本（包含点）；没有点或唯一的点在段首（如 `.bashrc`）时为空串。
 extension(p: Str) -> Str =
   b = basename(p)
   d = last_dot(b)
   if d <= 0 then "" else sub_from(b, d)
 
+# 取路径最后一段去掉扩展名后的主干。
+# ===
+# p: Str -- 输入路径。
+# return: Str -- 最后一个点之前的文本；没有点或唯一的点在段首时返回整个最后一段。
 stem(p: Str) -> Str =
   b = basename(p)
   d = last_dot(b)
   if d <= 0 then b else sub(b, 0, d)
 
+# 去掉最后一段并返回剩余目录部分。
+# ===
+# p: Str -- 输入路径，`/` 与 `\\` 均视为分隔符。
+# return: Str -- 保留原根目录的父路径；没有剩余段时，有根则返回根（如 `/`），否则返回 `.`。
 dirname(p: Str) -> Str =
   drv = drive_of(p)
   parts = split_parts(sub_from(p, length(drv)))
   head = if length(parts) <= 1 then [] else first_n(parts, length(parts) - 1)
   attach(root_of(p), join_parts(head))
 
+# 取父目录，行为与 dirname 相同。
+# ===
+# p: Str -- 输入路径。
+# return: Str -- 去掉最后一段后的父路径；无目录前缀时返回 `.`，有根时保留根。
 parent(p: Str) -> Str = dirname(p)
 
 dot_ext(ext) =
@@ -170,6 +206,11 @@ dot_ext(ext) =
   else if ext[0] == "." then ext
   else "." + ext
 
+# 替换路径最后一段的扩展名。
+# ===
+# p: Str -- 输入路径。
+# ext: Str -- 新扩展名；空串表示删除扩展名，非空且不以 `.` 开头时自动补一个点。
+# return: Str -- 保留原目录部分、用新扩展名替换旧扩展名的路径。
 set_extension(p: Str, ext: Str) -> Str =
   name = stem(p) + dot_ext(ext)
   d = dirname(p)
@@ -197,13 +238,11 @@ glob_norm_parts(p) =
     if xs[0] == "." then [] else xs
   else xs
 
-# 从 base 走到 target 的相对路径。两边先 normalize, 再逐段吃掉公共前缀,
-# base 剩下的段换成 "..", 接上 target 剩下的段; 完全重合给 "."。
-#
-# 给不出相对路径的两种情况直接返回 normalize(target):
-#   - 根不同: 绝对对相对, 或盘符/UNC 根不一样 —— 没有共同的起点
-#   - 任一方 normalize 之后还留着 ".." (只可能是相对路径的开头): 字面公共
-#     前缀不再代表"同一棵目录树", 硬算会给出错的相对路径
+# 计算从 base 目录走到 target 的相对路径。
+# ===
+# base: Str -- 起点目录路径，先做 normalize。
+# target: Str -- 目标路径，先做 normalize。
+# return: Str -- 公共段前缀之后的相对路径（用 `/` 分隔，必要时以 `..` 回退，完全重合为 `.`）；根不同或任一方仍含无法消去的 `..` 时返回规范化后的 target。
 relative(base: Str, target: Str) -> Str =
   b = normalize(base)
   t = normalize(target)
@@ -304,6 +343,11 @@ glob_parts_at(pp, i, pt, j) =
 
 glob_parts_of(p) = split_parts(sub_from(p, length(drive_of(p))))
 
+# 判断整条路径是否匹配通配模式，仅做字面段匹配。
+# ===
+# path: Str -- 待匹配路径；仅统一分隔符，不解析 `.` 与 `..`。
+# pattern: Str -- 通配模式；`*` 匹配段内零或多个字符，`?` 匹配段内一个字符，`[...]` 匹配字符集合，独占一段的 `**` 匹配零或多个整段。
+# return: Bool -- 根相同且所有段匹配时为 true；`*` 可匹配段首的点，未闭合的 `[` 按普通字符处理。
 match_glob(path: Str, pattern: Str) -> Bool =
   p = rebuild(path)
   g = rebuild(pattern)

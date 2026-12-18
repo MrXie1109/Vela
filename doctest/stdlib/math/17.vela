@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.log(2.718281828459045)))

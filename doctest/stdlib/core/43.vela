@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.starts_with([1, 2, 3], [1, 2])))

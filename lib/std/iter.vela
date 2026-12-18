@@ -12,8 +12,27 @@
 #     并且 `take` 作用在无限序列上会停下。
 import std.core (Result)
 
+# 惰性迭代器的状态机，记录数据源、游标或上游待执行的操作。
+# ===
+# Done -- 已耗尽或已终止。
+# ListK(Any, Int) -- 从 List 读取，第二个字段是下一个待取下标。
+# RangeK(Int, Int, Int) -- 等差数列的当前值、终点和步长。
+# OnceK(Any, Bool) -- 待产出的值和是否已经产出过的标记。
+# RepeatK(Any) -- 无限重复的同一个值。
+# CycleK(Any, Int, Int) -- 已物化的元素列表、当前下标和列表长度。
+# MapK(IterKind, Any) -- 上游状态和逐元素映射函数。
+# FilterK(IterKind, Any) -- 上游状态和保留元素的谓词。
+# TakeK(IterKind, Int) -- 上游状态和最多还能产出的元素个数。
+# TakeWhileK(IterKind, Any) -- 上游状态和前缀谓词。
+# SkipK(IterKind, Int) -- 上游状态和还需跳过的元素个数。
+# ZipK(IterKind, IterKind) -- 待成对读取的两个上游状态。
+# EnumK(IterKind, Int) -- 上游状态和下一个元素要附加的下标。
+# ChainK(IterKind, IterKind, Bool) -- 两段上游状态，以及是否已切换到第二段的标记。
 type IterKind = Done | ListK(Any, Int) | RangeK(Int, Int, Int) | OnceK(Any, Bool) | RepeatK(Any) | CycleK(Any, Int, Int) | MapK(IterKind, Any) | FilterK(IterKind, Any) | TakeK(IterKind, Int) | TakeWhileK(IterKind, Any) | SkipK(IterKind, Int) | ZipK(IterKind, IterKind) | EnumK(IterKind, Int) | ChainK(IterKind, IterKind, Bool)
 
+# 具名惰性迭代器记录，包装一个迭代状态机。
+# ===
+# k: IterKind -- 当前迭代状态；推进时产生新状态，不修改原状态。
 type Iterator = ( k: IterKind )
 
 export Iterator, IterKind, empty, from_list, range, once, repeat, cycle,
@@ -107,75 +126,160 @@ iter_of(x: Any) -> Iterator = ( k: kind_of(x) )
 
 # ================ 构造器 ================
 
-# 空迭代器。
+# 构造不含任何元素的空迭代器。
+# ===
+# return: ( k: IterKind ) -- 初始状态为 Done 的迭代器。
 empty() = ( k: Done )
 
-# 从 List 取出元素。
+# 构造依次产出列表元素的迭代器。
+# ===
+# 'T -- 列表元素的类型。
+# xs: List('T) -- 要遍历的列表。
+# return: ( k: IterKind ) -- 从下标 0 开始读取 xs 的迭代器。
 from_list(xs) = ( k: ListK(xs, 0) )
 
-# 半开区间 [start, stop), 步长可负; step_size 为 0 时立即结束。
+# 构造沿指定方向从 start 到 stop（不含）的等差数值迭代器。
+# ===
+# start: Int -- 第一个候选值。
+# stop: Int -- 终点（不包含）；正步长时到 cur >= stop 停止，负步长时到 cur <= stop 停止。
+# step_size: Int -- 相邻值的差，默认 1；为 0 时立即耗尽。
+# return: ( k: IterKind ) -- 产出该半开区间内数值的惰性迭代器。
 range(start: Int, stop: Int, step_size: Int = 1) = ( k: RangeK(start, stop, step_size) )
 
-# 只含一个元素的迭代器。
+# 构造只产出一个元素的迭代器。
+# ===
+# 'T -- 元素的类型。
+# x: 'T -- 唯一要产出的值。
+# return: ( k: IterKind ) -- 首次推进得到 x，随后耗尽。
 once(x) = ( k: OnceK(x, false) )
 
-# 无限重复同一个值。
+# 构造无限重复同一个值的迭代器。
+# ===
+# 'T -- 元素的类型。
+# x: 'T -- 每次都产出的值。
+# return: ( k: IterKind ) -- 永不耗尽的迭代器，后续值始终为 x。
 repeat(x) = ( k: RepeatK(x) )
 
-# 有限序列无限循环; 空序列立即结束。参数可以是 List 或任意迭代器。
+# 构造首尾循环遍历非空序列的无限迭代器。
+# ===
+# xs: Any -- List 或任意迭代器；非 List 会先被完整收集成列表。
+# return: ( k: IterKind ) -- 反复产出已收集列表元素的迭代器；空序列立即耗尽。
 cycle(xs) =
   items = if type(xs) == List then xs else for x in xs => x
   ( k: CycleK(items, 0, length(items)) )
 
 # ================ 特殊方法 ================
 
+# 为 for 循环提供迭代器及其状态。
+# ===
+# this: Iterator -- 接收者。
+# return: (Iterator, Iterator) -- 第一项为当前接收者，第二项为开始遍历的状态。
 __iter__(this: Iterator) -> (Iterator, Iterator) = (this, this)
 
+# 推进一步并返回更新后的迭代器。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# return: (Iterator, Any) -- 新迭代器与 Ok(值)，或在耗尽时为 Err("iter: exhausted")。
 __next__(this: Iterator) -> (Iterator, Any) =
   (nk, r) = step(this.k)
   ((this with k: nk), r)
 
 # ================ 变换方法 (惰性) ================
 
+# 惰性映射迭代器的每个元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 对每个产出值调用的函数。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与新的映射迭代器；值在推进时计算。
 map(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
   (this, ( k: MapK(this.k, f) ))
 
+# 惰性保留使谓词为真的元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 接收元素并返回是否保留的谓词。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与新的过滤迭代器；推进时跳过不满足的元素。
 filter(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
   (this, ( k: FilterK(this.k, f) ))
 
+# 获取最多前 n 个元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# n: Int -- 最多产出的元素个数；n <= 0 时不取任何元素。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与最多产出 n 次的新迭代器。
 take(this: Iterator, n: Int) -> (Iterator, ( k: IterKind )) =
   (this, ( k: TakeK(this.k, n) ))
 
+# 获取开头连续满足谓词的元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 前缀谓词，首次返回假后迭代器永久结束。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与产出条件前缀的惰性迭代器。
 take_while(this: Iterator, f: Any) -> (Iterator, ( k: IterKind )) =
   (this, ( k: TakeWhileK(this.k, f) ))
 
+# 跳过前 n 个元素后继续迭代。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# n: Int -- 要跳过的元素个数；n <= 0 时直接沿用上游。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与丢弃前 n 个元素的新迭代器。
 skip(this: Iterator, n: Int) -> (Iterator, ( k: IterKind )) =
   (this, ( k: SkipK(this.k, n) ))
 
+# 将当前迭代器与另一个序列逐项配成二元组。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# other: Any -- 要配对的 List 或迭代器。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与产出 (当前值, 另一值) 的迭代器；任一上游耗尽即结束。
 zip(this: Iterator, other: Any) -> (Iterator, ( k: IterKind )) =
   (this, ( k: ZipK(this.k, kind_of(other)) ))
 
+# 为每个元素附加从 0 开始递增的下标。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与产出 (下标, 元素) 的迭代器。
 enumerate(this: Iterator) -> (Iterator, ( k: IterKind )) =
   (this, ( k: EnumK(this.k, 0) ))
 
+# 先迭代当前序列，耗尽后继续迭代另一个序列。
+# ===
+# this: Iterator -- 接收者，保持不变，作为第一段。
+# other: Any -- 作为第二段的 List 或迭代器。
+# return: (Iterator, ( k: IterKind )) -- 原接收者与顺序连接两段的惰性迭代器。
 chain(this: Iterator, other: Any) -> (Iterator, ( k: IterKind )) =
   (this, ( k: ChainK(this.k, kind_of(other), false) ))
 
 # ================ 终结方法 (消费迭代器) ================
 
-# 折叠。f 的参数顺序是 (累积值, 元素)。
+# 从左到右用 f 将全部元素折叠为单个值。
+# ===
+# 'U -- 累积值的类型。
+# this: Iterator -- 接收者，保持不变；有限序列会被遍历到耗尽。
+# init: 'U -- 初始累积值，也是空序列的结果。
+# f: Fn('U, Any) -> 'U -- 接收当前累积值和当前元素，返回新累积值。
+# return: (Iterator, 'U) -- 原接收者与折叠结果；无限序列不会返回。
 fold(this: Iterator, init: 'U, f: Fn('U, Any) -> 'U) -> (Iterator, 'U) =
   (this, for x in this, acc = init => f(acc, x))
 
-# 收集成 List。
+# 将迭代器剩余的全部元素收集成列表。
+# ===
+# this: Iterator -- 接收者，保持不变；有限序列会被遍历到耗尽。
+# return: (Iterator, List(Any)) -- 原接收者与按产出顺序排列的元素列表。
 collect(this: Iterator) -> (Iterator, List(Any)) =
   (this, for x in this => x)
 
-# 元素个数 (无限序列上不要调)。
+# 统计迭代器产出并耗尽的元素个数。
+# ===
+# this: Iterator -- 接收者，保持不变；无限序列不会返回。
+# return: (Iterator, Int) -- 原接收者与遍历到的元素总数。
 count(this: Iterator) -> (Iterator, Int) =
   (this, for x in this, acc = 0 => acc + 1)
 
-# 是否存在满足 f 的元素; 找到即停。
+# 判断序列中是否存在使谓词为真的元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: (Iterator, Bool) -- 原接收者与判定结果；遇到首个为真的元素即返回 true，耗尽则为 false。
 any(this: Iterator, f: Any) -> (Iterator, Bool) =
   (nk, r) = step(this.k)
   match r
@@ -186,7 +290,11 @@ any(this: Iterator, f: Any) -> (Iterator, Bool) =
         (this, rest.any(f))
     Err(_) => (this, false)
 
-# 是否所有元素都满足 f; 空迭代器为 true, 不满足即停。
+# 判断序列中是否所有元素都使谓词为真。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: (Iterator, Bool) -- 原接收者与判定结果；遇到首个为假的元素即返回 false，空序列为 true。
 all(this: Iterator, f: Any) -> (Iterator, Bool) =
   (nk, r) = step(this.k)
   match r
@@ -197,7 +305,11 @@ all(this: Iterator, f: Any) -> (Iterator, Bool) =
       else (this, false)
     Err(_) => (this, true)
 
-# 第一个满足 f 的元素; 没有给 Err("iter: not found")。
+# 查找第一个使谓词为真的元素。
+# ===
+# this: Iterator -- 接收者，保持不变。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: (Iterator, Any) -- 原接收者与 Ok(首个满足的元素)；耗尽时第二项为 Err("iter: not found")。
 find(this: Iterator, f: Any) -> (Iterator, Any) =
   (nk, r) = step(this.k)
   match r
@@ -208,7 +320,10 @@ find(this: Iterator, f: Any) -> (Iterator, Any) =
         (this, rest.find(f))
     Err(_) => (this, Err("iter: not found"))
 
-# 最后一个元素; 空迭代器给 Err("iter: empty")。
+# 取出有限序列的最后一个元素。
+# ===
+# this: Iterator -- 接收者，保持不变；需遍历至耗尽。
+# return: (Iterator, Any) -- 原接收者与 Ok(最后一个元素)；空序列为 Err("iter: empty")。
 last(this: Iterator) -> (Iterator, Any) =
   st = for x in this, acc = (false, Nil) => (true, x)
   if st[0] then (this, Ok(st[1]))
@@ -216,32 +331,104 @@ last(this: Iterator) -> (Iterator, Any) =
 
 # ================ 模块级函数 (可重载入口) ================
 
+# 对 List 或迭代器的元素进行惰性映射。
+# ===
+# it: Any -- List 或 Iterator；List 会被包装为从下标 0 开始的迭代器。
+# f: Any -- 对每个产出值调用的函数。
+# return: ( k: IterKind ) -- 推进时才计算 f 的映射迭代器。
 map(it: Any, f: Any) = ( k: MapK(kind_of(it), f) )
 
+# 对 List 或迭代器按谓词惰性过滤。
+# ===
+# it: Any -- List 或 Iterator。
+# f: Any -- 接收元素并返回是否保留的谓词。
+# return: ( k: IterKind ) -- 推进时跳过不满足 f 的元素的迭代器。
 filter(it: Any, f: Any) = ( k: FilterK(kind_of(it), f) )
 
+# 从 List 或迭代器获取最多前 n 个元素。
+# ===
+# it: Any -- List 或 Iterator。
+# n: Int -- 最多产出的元素个数；n <= 0 时立即耗尽。
+# return: ( k: IterKind ) -- 最多产出 n 个元素的惰性迭代器。
 take(it: Any, n: Int) = ( k: TakeK(kind_of(it), n) )
 
+# 从 List 或迭代器获取开头连续满足谓词的元素。
+# ===
+# it: Any -- List 或 Iterator。
+# f: Any -- 前缀谓词，首次为假后永久停止。
+# return: ( k: IterKind ) -- 产出满足条件前缀的惰性迭代器。
 take_while(it: Any, f: Any) = ( k: TakeWhileK(kind_of(it), f) )
 
+# 从 List 或迭代器跳过前 n 个元素。
+# ===
+# it: Any -- List 或 Iterator。
+# n: Int -- 要跳过的元素个数；n <= 0 时不跳过。
+# return: ( k: IterKind ) -- 跳过前 n 个产出后的惰性迭代器；上游更短时为空。
 skip(it: Any, n: Int) = ( k: SkipK(kind_of(it), n) )
 
+# 将两个序列逐项配成二元组。
+# ===
+# a: Any -- 第一路 List 或 Iterator。
+# b: Any -- 第二路 List 或 Iterator。
+# return: ( k: IterKind ) -- 产出 (a 值, b 值) 的惰性迭代器；任一上游耗尽即结束。
 zip(a: Any, b: Any) = ( k: ZipK(kind_of(a), kind_of(b)) )
 
+# 为 List 或迭代器的元素附加从 0 开始递增的下标。
+# ===
+# it: Any -- List 或 Iterator。
+# return: ( k: IterKind ) -- 产出 (下标, 元素) 的惰性迭代器。
 enumerate(it: Any) = ( k: EnumK(kind_of(it), 0) )
 
+# 将两个序列按顺序首尾连接。
+# ===
+# a: Any -- 先遍历的 List 或 Iterator。
+# b: Any -- 在 a 耗尽后遍历的 List 或 Iterator。
+# return: ( k: IterKind ) -- 依次产出 a、b 全部元素的惰性迭代器。
 chain(a: Any, b: Any) = ( k: ChainK(kind_of(a), kind_of(b), false) )
 
+# 将 List 或迭代器的全部元素从左到右折叠为单个值。
+# ===
+# it: Any -- List 或 Iterator，需为有限序列。
+# init: Any -- 初始累积值，也是空序列的结果。
+# f: Any -- 接收当前累积值和当前元素并返回新累积值的函数。
+# return: Any -- 遍历耗尽后的最终累积值。
 fold(it: Any, init: Any, f: Any) -> Any = iter_of(it).fold(init, f)
 
+# 将 List 或迭代器的全部元素收集成列表。
+# ===
+# it: Any -- List 或 Iterator，需为有限序列。
+# return: Any -- 按产出顺序排列的 List(Any)。
 collect(it: Any) -> Any = iter_of(it).collect()
 
+# 统计 List 或迭代器中的元素个数。
+# ===
+# it: Any -- List 或 Iterator；无限序列不会返回。
+# return: Int -- 遍历到耗尽的元素总数。
 count(it: Any) -> Int = iter_of(it).count()
 
+# 判断 List 或迭代器是否存在使谓词为真的元素。
+# ===
+# it: Any -- List 或 Iterator。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: Bool -- 存在满足元素时为 true，耗尽仍无则为 false；首个为真处即停。
 any(it: Any, f: Any) -> Bool = iter_of(it).any(f)
 
+# 判断 List 或迭代器的所有元素是否都使谓词为真。
+# ===
+# it: Any -- List 或 Iterator。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: Bool -- 所有元素均满足时为 true，空序列为 true；首个不满足处即停。
 all(it: Any, f: Any) -> Bool = iter_of(it).all(f)
 
+# 在 List 或迭代器中查找第一个满足谓词的元素。
+# ===
+# it: Any -- List 或 Iterator。
+# f: Any -- 接收元素并返回真值的谓词。
+# return: Any -- 找到时为 Ok(首个满足的元素)，否则为 Err("iter: not found")。
 find(it: Any, f: Any) -> Any = iter_of(it).find(f)
 
+# 取出 List 或有限迭代器的最后一个元素。
+# ===
+# it: Any -- List 或 Iterator，需为有限序列。
+# return: Any -- 非空时为 Ok(最后一个元素)，否则为 Err("iter: empty")。
 last(it: Any) -> Any = iter_of(it).last()

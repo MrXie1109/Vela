@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.tail([1, 2, 3])))

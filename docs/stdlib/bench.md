@@ -1,30 +1,19 @@
 ## bench
 
-Time a piece of code from an ordinary program. `vela bench` benchmark files (`*_bench.vela`) do not use this module — the command times `bench_*` zero-argument functions itself using `--warmup` / `--reps`; this module is for measuring something while a program runs.
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/bench.vela 的形式化注释自动生成，请勿手改。 -->
 
-### measure(f: Fn() -> Any, reps: Int = 30, warmup: Int = 3) -> Ok((Int, Int, Int)) | Err(Str)
-Runs `f` `warmup` times unmeasured (to warm up), then `reps` times measured, and returns `(min, median, max)` in nanoseconds. Each sample includes one function call of overhead; if the work is tiny, loop inside `f` and divide. `reps < 1` is an `Err`; `warmup < 0` counts as 0. Timing uses `std.time.now_ns`. The returned `(lo, med, hi)` satisfies `lo <= med <= hi`:
+## 函数
 
-[//]: # (stdlib/bench/01.vela)
-```console
-vela> import std.bench
-vela> match bench.measure(fn() = 1 + 1, 5, 1)
-  ...   Ok((lo, med, hi)) => print(Str(lo <= med && med <= hi))
-  ...   Err(m) => print(m)
-true
-```
+### measure(f: Fn() -> Any, reps: Int = ..., warmup: Int = ...) -> Result((Int, Int, Int))
 
-`reps < 1` is an `Err` and `f` is not run:
+预热后多次运行零参函数并统计单次调用耗时。
 
-[//]: # (stdlib/bench/02.vela)
-```console
-vela> import std.bench
-vela> match bench.measure(fn() = 1, reps = 0)
-  ...   Ok(_) => print("unexpected")
-  ...   Err(m) => print(m)
-bench.measure: reps must be >= 1
-```
+**参数**
 
----
+- `f` `Fn() -> Any`：每次被测的零参函数，返回值被忽略。
+- `reps` `Int`：计时样本数，默认 30；小于 1 时为错误。
+- `warmup` `Int`：不计时的预热调用次数，默认 3；小于等于 0 时不预热。
 
-[Back to standard library](README.md)
+**返回值**
+
+`Result((Int, Int, Int))`：样本使用 time.now_ns 计时，返回 Ok((最小值, 索引 reps / 2 的样本, 最大值))，单位纳秒；偶数个样本时中位项取偏大者，reps < 1 时返回 Err。

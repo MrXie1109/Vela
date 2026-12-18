@@ -35,9 +35,9 @@ Windows 上的窗口大小来自 `GetConsoleScreenBufferInfo`，原始模式来�
   Makefile 会先编它，再把它排在系统库前面链进来。
 - TLS 后端是编 curl 时选的：Windows 用 Schannel（不用装东西），Linux 用
   OpenSSL（要 `libssl-dev`），macOS 用 SecureTransport（系统自带）。
-- `src/runtime/net_curl.cpp` 是唯一 include curl 头的地方。
-  `src/runtime/net.cpp` 把五个入口（`get` `post` `head` `request` `download`）
-  映到同一次 exchange 上，响应处理只写一遍。
+- 标准库网络函数实际由 `src/ext/net.c` 实现并编入 `libvela`（直接 include
+  curl 头）；`src/runtime/net_curl.cpp` 和 `src/runtime/net.cpp` 是旧的同层实现，
+  不在当前 `std.net` 的调用路径上。
 - 失败是一个值，不是崩溃：`net.*` 返回 `Ok(...) | Err(Str)`，连不上或者 TLS
   出错都以 `Err` 带 libcurl 的消息回来。
 

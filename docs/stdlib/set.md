@@ -1,89 +1,283 @@
 ## set
 
-Module functions over the built-in `Set` type. Vela cannot attach methods to
-built-in types, so every function here is module-level. Sets are immutable:
-`add` / `remove` / `union` / `map` / `filter` return new sets and leave the
-original untouched.
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/set.vela 的形式化注释自动生成，请勿手改。 -->
 
-Built-in `Set` facts:
+## 函数
 
-- `{1, 2, 3}` is a set literal (deduplicated, unordered, persistent HAMT shared
-  with `Map`); `{/}` is the empty set literal (printed as `{/}`), `Set()` is
-  still available as the type's zero value while `{}` remains an empty `Map`.
-- `type(s) == Set`; annotations are written `Set(Int)`.
-- `length(s)`, `for x in s`, structural equality (`{1,2} == {2,1}`) and use as a
-  `Map` key all work.
-- Primitives live under `__builtins.set.{has,add,remove,from_list}`.
+### empty()
 
-```vela
-import std.set
+构造空 Set。
 
-s = {1, 2, 2, 3}
-print(Str(length(s)))                  # 3
-print(Str(type(s) == Set))             # true
-print(Str({/} == set.empty()))         # true
-print(Str(set.union(s, {3, 4})))       # set contents {1, 2, 3, 4} (hash order)
-```
+**返回值**
 
-### empty() -> Set
-The empty set, equal to `{/}` (and to `Set()`). Note that `{}` is an empty
-`Map`.
+不含任何元素的集合。
 
-### singleton(x: 'T) -> Set('T)
-A one-element set.
+### singleton(x)
 
-### from_list(xs: List('T)) -> Set('T)
-Builds a set from a list, removing duplicates.
+构造只含一个元素的 Set。
 
-### to_list(s: Set('T)) -> List('T)
-Elements as a list, in hash order (not insertion order).
+**类型参数**
 
-### contains(s: Set('T), x: 'T) -> Bool
-Membership by structural equality.
+- `'T`：元素类型。
 
-### has(s: Set('T), x: 'T) -> Bool
-Alias for `contains`, matching the built-in name.
+**参数**
 
-### add(s: Set('T), x: 'T) -> Set('T)
-Returns a new set with `x` added; unchanged contents when already present.
+- `x`：要放入集合的元素。
 
-### remove(s: Set('T), x: 'T) -> Set('T)
-Returns a new set without `x`; unchanged contents when absent.
+**返回值**
 
-### union(a: Set('T), b: Set('T)) -> Set('T)
-Set union (O(n + m)).
+仅含 x 的单元素集合。
 
-### intersect(a: Set('T), b: Set('T)) -> Set('T)
-Set intersection; iterates the smaller side and probes the other.
+### from_list(xs: List('T))
 
-### difference(a: Set('T), b: Set('T)) -> Set('T)
-Elements in `a` that are not in `b` (O(|a|)).
+从列表构造去重的 Set。
 
-### is_subset(a: Set('T), b: Set('T)) -> Bool
-Whether every element of `a` is in `b`; the empty set is a subset of any set.
+**类型参数**
 
-### len(s: Set('T)) -> Int
-Number of elements (same as `length(s)`).
+- `'T`：列表元素的类型。
 
-### is_empty(s: Set('T)) -> Bool
-Whether the set has no elements.
+**参数**
 
-### map(s: Set('T), f: Fn('T) -> 'U) -> Set('U)
-Maps elements and rebuilds a set; duplicates in the image collapse.
+- `xs` `List('T)`：输入列表，元素按结构相等去重。
 
-### filter(s: Set('T), f: Fn('T) -> Bool) -> Set('T)
-Keeps elements for which `f` is true, still as a set.
+**返回值**
 
-### fold(s: Set('T), init: 'U, f: Fn('U, 'T) -> 'U) -> 'U
-Folds in hash order; `f` takes `(accumulator, element)`.
+包含 xs 中所有不同元素的新集合。
 
-```vela
-import std.set
+### to_list(s: Set)
 
-a = {1, 2, 3}
-b = {3, 4}
-print(Str(set.intersect(a, b) == {3}))          # true
-print(Str(set.difference(a, b) == {1, 2}))      # true
-print(Str(set.is_subset({1, 2}, a)))            # true
-print(Str(set.fold(a, 0, fn(acc, x) = acc + x))) # 6
-```
+将 Set 的所有元素取出为列表。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：输入集合。
+
+**返回值**
+
+包含全部元素的新列表；顺序是集合的哈希迭代顺序，不承诺插入顺序。
+
+### contains(s: Set, x) -> Bool
+
+判断集合是否包含指定元素。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：要检查的集合。
+- `x`：要查找的值，按结构相等比较。
+
+**返回值**
+
+`Bool`：s 包含与 x 相等的元素时为 true，否则为 false。
+
+### has(s: Set, x) -> Bool
+
+判断集合是否包含指定元素，是 contains 的别名。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：要检查的集合。
+- `x`：要查找的值，按结构相等比较。
+
+**返回值**
+
+`Bool`：s 包含与 x 相等的元素时为 true，否则为 false。
+
+### add(s: Set, x)
+
+返回向集合加入 x 后的新 Set，不修改原集合。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：输入集合。
+- `x`：要加入的元素。
+
+**返回值**
+
+包含 x 的新集合；x 已存在时内容与原集合相同。
+
+### remove(s: Set, x)
+
+返回从集合删除 x 后的新 Set，不修改原集合。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：输入集合。
+- `x`：要删除的元素，按结构相等查找。
+
+**返回值**
+
+不含 x 的新集合；x 不存在时内容与原集合相同。
+
+### union(a: Set, b: Set)
+
+返回两个集合的并集。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `a` `Set`：第一个集合。
+- `b` `Set`：第二个集合。
+
+**返回值**
+
+包含 a 或 b 中所有不同元素的新集合。
+
+### intersect(a: Set, b: Set)
+
+返回两个集合的交集。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `a` `Set`：第一个集合。
+- `b` `Set`：第二个集合。
+
+**返回值**
+
+包含同时属于 a 和 b 的元素的新集合。
+
+### difference(a: Set, b: Set)
+
+返回属于 a 但不属于 b 的差集 a \ b。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `a` `Set`：被减集合。
+- `b` `Set`：要去除其元素的集合。
+
+**返回值**
+
+包含在 a 中且不在 b 中的元素的新集合。
+
+### is_subset(a: Set, b: Set) -> Bool
+
+判断集合 a 是否为集合 b 的子集。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `a` `Set`：候选子集。
+- `b` `Set`：用于包含检查的集合。
+
+**返回值**
+
+`Bool`：a 的每个元素都属于 b 时为 true（空集为 true）；否则为 false。
+
+### len(s: Set) -> Int
+
+返回集合中不同元素的个数。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：要计数的集合。
+
+**返回值**
+
+`Int`：集合的基数。
+
+### is_empty(s: Set) -> Bool
+
+判断集合是否为空。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：要检查的集合。
+
+**返回值**
+
+`Bool`：不含任何元素时为 true，否则为 false。
+
+### map(s: Set, f: Fn('T) -> 'U)
+
+对集合的每个元素应用 f，将结果重新构造成集合。
+
+**类型参数**
+
+- `'T`：输入元素的类型。
+- `'U`：映射结果的类型。
+
+**参数**
+
+- `s` `Set`：输入集合。
+- `f` `Fn('T) -> 'U`：元素映射函数。
+
+**返回值**
+
+包含所有 f(x) 的新集合；重复的结果只保留一个。
+
+### filter(s: Set, f: Fn('T) -> Bool)
+
+保留集合中使判定为真的元素。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+
+**参数**
+
+- `s` `Set`：输入集合。
+- `f` `Fn('T) -> Bool`：接收元素，返回是否保留。
+
+**返回值**
+
+满足 f 的全部元素组成的新集合。
+
+### fold(s: Set, init: 'U, f: Fn('U, 'T) -> 'U) -> 'U
+
+按集合的迭代顺序从左到右用 f 折叠所有元素。
+
+**类型参数**
+
+- `'T`：集合元素类型。
+- `'U`：累积值类型。
+
+**参数**
+
+- `s` `Set`：要遍历的集合。
+- `init` `'U`：初始累积值，也是空集的结果。
+- `f` `Fn('U, 'T) -> 'U`：接收当前累积值和元素，返回新累积值。
+
+**返回值**
+
+`'U`：折叠全部元素后的最终累积值。

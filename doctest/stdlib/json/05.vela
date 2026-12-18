@@ -1,3 +1,0 @@
-import std.json
-
-print(Str(json.get_path({"a": [{"b": 7}]}, "a.0.b", Nil)))

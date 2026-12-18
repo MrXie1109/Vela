@@ -1,4 +1,0 @@
-import std.test
-
-test.eq(1 + 1, 2)
-test.eq("a" + "b", "ab", "字符串拼接")

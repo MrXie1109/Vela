@@ -39,9 +39,10 @@ at run time.
   system libraries.
 - The TLS backend is a curl build-time choice: Schannel on Windows (nothing to
   install), OpenSSL on Linux (`libssl-dev`), SecureTransport on macOS (built in).
-- `src/runtime/net_curl.cpp` is the only file that includes curl headers.
-  `src/runtime/net.cpp` maps the five entry points (`get` `post` `head` `request`
-  `download`) onto a single exchange, so response handling exists once.
+- The standard-library network functions are implemented by `src/ext/net.c`
+  (compiled into `libvela`, which includes the curl headers directly).
+  `src/runtime/net_curl.cpp` and `src/runtime/net.cpp` are older same-layer
+  implementations not used by the current `std.net` call path.
 - Failure is a value, not a crash: `net.*` returns `Ok(...) | Err(Str)`, and an
   unreachable host or a TLS error comes back as `Err` with libcurl's message.
 

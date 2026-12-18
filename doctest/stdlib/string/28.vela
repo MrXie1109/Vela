@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.is_digit("7")))

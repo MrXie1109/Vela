@@ -11,62 +11,142 @@ export empty, singleton, from_list, to_list, contains, has, add, remove,
 export union, intersect, difference, is_subset, len, is_empty,
 export map, filter, fold
 
-# 空集合。注意 `{}` 是空 Map, 空 Set 只能写 Set()。
+# 构造空 Set。
+# ===
+# return: Set -- 不含任何元素的集合。
 empty() = Set()
 
-# 单元素集合。
+# 构造只含一个元素的 Set。
+# ===
+# 'T -- 元素类型。
+# x: 'T -- 要放入集合的元素。
+# return: Set('T) -- 仅含 x 的单元素集合。
 singleton(x) = __builtins.set.from_list([x])
 
-# List -> Set, 自动去重。
+# 从列表构造去重的 Set。
+# ===
+# 'T -- 列表元素的类型。
+# xs: List('T) -- 输入列表，元素按结构相等去重。
+# return: Set('T) -- 包含 xs 中所有不同元素的新集合。
 from_list(xs: List('T)) = __builtins.set.from_list(xs)
 
-# Set -> List。顺序是哈希顺序, 不承诺与插入顺序一致。
+# 将 Set 的所有元素取出为列表。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 输入集合。
+# return: List('T) -- 包含全部元素的新列表；顺序是集合的哈希迭代顺序，不承诺插入顺序。
 to_list(s: Set) = for x in s => x
 
-# 成员判断 (结构相等)。
+# 判断集合是否包含指定元素。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 要检查的集合。
+# x: 'T -- 要查找的值，按结构相等比较。
+# return: Bool -- s 包含与 x 相等的元素时为 true，否则为 false。
 contains(s: Set, x) -> Bool = __builtins.set.has(s, x)
 
-# contains 的别名, 与内置原语同名。
+# 判断集合是否包含指定元素，是 contains 的别名。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 要检查的集合。
+# x: 'T -- 要查找的值，按结构相等比较。
+# return: Bool -- s 包含与 x 相等的元素时为 true，否则为 false。
 has(s: Set, x) -> Bool = __builtins.set.has(s, x)
 
-# 加入一个元素, 返回新集合; 已存在时内容不变。
+# 返回向集合加入 x 后的新 Set，不修改原集合。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 输入集合。
+# x: 'T -- 要加入的元素。
+# return: Set('T) -- 包含 x 的新集合；x 已存在时内容与原集合相同。
 add(s: Set, x) = __builtins.set.add(s, x)
 
-# 删除一个元素, 返回新集合; 不存在时内容不变。
+# 返回从集合删除 x 后的新 Set，不修改原集合。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 输入集合。
+# x: 'T -- 要删除的元素，按结构相等查找。
+# return: Set('T) -- 不含 x 的新集合；x 不存在时内容与原集合相同。
 remove(s: Set, x) = __builtins.set.remove(s, x)
 
-# 并集: O(n + m)。
+# 返回两个集合的并集。
+# ===
+# 'T -- 集合元素类型。
+# a: Set('T) -- 第一个集合。
+# b: Set('T) -- 第二个集合。
+# return: Set('T) -- 包含 a 或 b 中所有不同元素的新集合。
 union(a: Set, b: Set) =
   __builtins.set.from_list(append(to_list(a), to_list(b)))
 
-# 交集: 遍历较小的一边, 在另一边做哈希查找。
+# 返回两个集合的交集。
+# ===
+# 'T -- 集合元素类型。
+# a: Set('T) -- 第一个集合。
+# b: Set('T) -- 第二个集合。
+# return: Set('T) -- 包含同时属于 a 和 b 的元素的新集合。
 intersect(a: Set, b: Set) =
   if length(a) <= length(b) then
     __builtins.set.from_list(for x in a if has(b, x) => x)
   else
     __builtins.set.from_list(for x in b if has(a, x) => x)
 
-# 差集 a \ b: O(|a|)。
+# 返回属于 a 但不属于 b 的差集 a \ b。
+# ===
+# 'T -- 集合元素类型。
+# a: Set('T) -- 被减集合。
+# b: Set('T) -- 要去除其元素的集合。
+# return: Set('T) -- 包含在 a 中且不在 b 中的元素的新集合。
 difference(a: Set, b: Set) =
   __builtins.set.from_list(for x in a if !has(b, x) => x)
 
-# 子集判断: 先比大小剪枝, 再逐个查成员。
+# 判断集合 a 是否为集合 b 的子集。
+# ===
+# 'T -- 集合元素类型。
+# a: Set('T) -- 候选子集。
+# b: Set('T) -- 用于包含检查的集合。
+# return: Bool -- a 的每个元素都属于 b 时为 true（空集为 true）；否则为 false。
 is_subset(a: Set, b: Set) -> Bool =
   if length(a) > length(b) then false
   else for x in a, acc = true => acc && has(b, x)
 
-# 元素个数。
+# 返回集合中不同元素的个数。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 要计数的集合。
+# return: Int -- 集合的基数。
 len(s: Set) -> Int = length(s)
 
-# 是否为空集。
+# 判断集合是否为空。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 要检查的集合。
+# return: Bool -- 不含任何元素时为 true，否则为 false。
 is_empty(s: Set) -> Bool = length(s) == 0
 
-# 映射后重新成集: 结果会去重。
+# 对集合的每个元素应用 f，将结果重新构造成集合。
+# ===
+# 'T -- 输入元素的类型。
+# 'U -- 映射结果的类型。
+# s: Set('T) -- 输入集合。
+# f: Fn('T) -> 'U -- 元素映射函数。
+# return: Set('U) -- 包含所有 f(x) 的新集合；重复的结果只保留一个。
 map(s: Set, f: Fn('T) -> 'U) = __builtins.set.from_list(for x in s => f(x))
 
-# 过滤后保持为集。
+# 保留集合中使判定为真的元素。
+# ===
+# 'T -- 集合元素类型。
+# s: Set('T) -- 输入集合。
+# f: Fn('T) -> Bool -- 接收元素，返回是否保留。
+# return: Set('T) -- 满足 f 的全部元素组成的新集合。
 filter(s: Set, f: Fn('T) -> Bool) = __builtins.set.from_list(for x in s if f(x) => x)
 
-# 折叠。f 的参数顺序是 (累积值, 元素), 与 core.fold / for 累积形态一致。
+# 按集合的迭代顺序从左到右用 f 折叠所有元素。
+# ===
+# 'T -- 集合元素类型。
+# 'U -- 累积值类型。
+# s: Set('T) -- 要遍历的集合。
+# init: 'U -- 初始累积值，也是空集的结果。
+# f: Fn('U, 'T) -> 'U -- 接收当前累积值和元素，返回新累积值。
+# return: 'U -- 折叠全部元素后的最终累积值。
 fold(s: Set, init: 'U, f: Fn('U, 'T) -> 'U) -> 'U =
   for x in s, acc = init => f(acc, x)

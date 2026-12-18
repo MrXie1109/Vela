@@ -43,14 +43,17 @@ export      = "export" ident { "," ident } ;
 ```ebnf
 type-def    = "type" TypeName [ "(" type-param { "," type-param } ")" ]
               "=" type-body ;
-type-param  = ident ;
+type-param  = typevar ;
 type-body   = variant { "|" variant } | record-type ;
 variant     = TypeName [ "(" type { "," type } ")" ] ;
 record-type = "(" field-type { "," field-type } ")" ;
 field-type  = ident ":" type ;
 ```
 
-6.4.1 类型定义一律带 `=`。record 体写在 `=` 之后的 `( 字段: T, … )` 里：
+6.4.1 类型定义一律带 `=`。record 体写在 `=` 之后的 `( 字段: T, … )` 里，例如
+`type Point('T) = ( x: 'T, y: 'T )`；类型参数在头部和体内都写成 `'T`。
+
+## 6.5 续行
 
 ```console
 vela> a = 1
@@ -63,8 +66,12 @@ vela>   |> f
 SyntaxError: expected an expression
 ```
 
-是语法错误（以 `|>` 开头的那一行不构成续行）。**应当**写在一行，或拆成
+6.5.1 以 `|>` 开头的那一行不构成续行，是语法错误。**应当**写在一行，或拆成
 中间变量。
+
+## 6.6 后缀表达式
+
+6.6.1 后缀链由调用、字段访问、下标和 `?` 串联而成；`a.b(c)[i]?` 这样的写法合法。
 
 6.6.2 后缀链 `postfix` 中，调用、字段访问、下标、`?` 可以任意混合，左结合。
 

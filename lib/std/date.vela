@@ -65,9 +65,18 @@ month_names() =
   ["January", "February", "March", "April", "May", "June",
    "July", "August", "September", "October", "November", "December"]
 
+# 判断公历年份是否为闰年。
+# ===
+# year: Int -- 要判断的年份。
+# return: Bool -- 能被 4 整除且不能被 100 整除，或能被 400 整除时为 true。
 is_leap(year: Int) -> Bool =
   (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 
+# 返回指定公历月份的天数。
+# ===
+# year: Int -- 年份，用于判断二月是否为闰月。
+# month: Int -- 月份，取值范围为 1 至 12。
+# return: Int -- 该月的天数；二月在闰年为 29，平年为 28。
 days_in_month(year: Int, month: Int) -> Int =
   if month == 2 then (if is_leap(year) then 29 else 28)
   else
@@ -82,6 +91,10 @@ yday_of(y, m, d) = days_from_civil(y, m, d) - days_from_civil(y, 1, 1) + 1
 
 # ---- 时间戳 <-> Date ----
 
+# 把 Unix 毫秒时间戳换算为 UTC 日期 record。
+# ===
+# ms: Int -- 自 1970-01-01T00:00:00.000Z 起的毫秒数，可为负。
+# return: Any -- Date record，含 year、month、day、hour、minute、second、ms、weekday、yday。
 from_unix_ms(ms: Int) -> Any =
   days = fdiv(ms, 86400000)
   rest = ms - days * 86400000                           # [0, 86399999]
@@ -96,7 +109,10 @@ from_unix_ms(ms: Int) -> Any =
   ( year: y, month: m, day: d, hour: hour, minute: minute, second: second,
     ms: milli, weekday: weekday_of(days), yday: yday_of(y, m, d) )
 
-# 只认这九个字段里的年日月时分秒毫秒: weekday / yday 是算出来的, 传进来不算数。
+# 把 UTC 日期 record 换算为 Unix 毫秒时间戳。
+# ===
+# d: Any -- 含 year、month、day、hour、minute、second、ms 的日期 record。
+# return: Int -- 自 Unix 纪元起的毫秒数；忽略 weekday 与 yday，不校验字段范围。
 to_unix_ms(d: Any) -> Int =
   days = days_from_civil(d.year, d.month, d.day)
   in_day = d.hour * 3600000 + d.minute * 60000 + d.second * 1000 + d.ms
@@ -107,12 +123,30 @@ to_unix_ms(d: Any) -> Int =
 # now_ms 已经搬到 src/ext/sys.c, 不再走 __builtins。
 now_ms_local() -> Int = extern "vela:libvela" "vela_now_ms"
 
+# 读取宿主时钟的当前时刻并换算为 UTC 日期 record。
+# ===
+# return: Any -- 当前 UTC Date record。
 now() -> Any = from_unix_ms(now_ms_local())
 
+# 给 UTC 日期加上指定毫秒数并重新换算各字段。
+# ===
+# d: Any -- 起始 UTC 日期 record。
+# n: Int -- 要增加的毫秒数，可为负。
+# return: Any -- 偏移后的 UTC Date record。
 add_ms(d: Any, n: Int) -> Any = from_unix_ms(to_unix_ms(d) + n)
 
+# 给 UTC 日期加上指定天数并重新换算各字段。
+# ===
+# d: Any -- 起始 UTC 日期 record。
+# n: Int -- 要增加的天数，可为负；一天按 86400000 毫秒计。
+# return: Any -- 偏移后的 UTC Date record。
 add_days(d: Any, n: Int) -> Any = add_ms(d, n * 86400000)
 
+# 计算两个 UTC 日期之间的毫秒差。
+# ===
+# a: Any -- 被减的 UTC 日期 record。
+# b: Any -- 要减去的 UTC 日期 record。
+# return: Int -- a 与 b 的毫秒时间戳之差（a - b）。
 diff_ms(a: Any, b: Any) -> Int = to_unix_ms(a) - to_unix_ms(b)
 
 
@@ -187,9 +221,9 @@ fmt_date(d, f) =
   toks = fmt_tokens(f)
   for pk in toks, acc = "" => render_step(d, acc, pk)
 
-# 值绑定叫 format: 全局内建 format 用的是同一个名字, 而重名的**函数定义**
-# 会被判成永远调不到的死定义 (16.1.9)。值绑定不受那条限制, 所以实现叫
-# fmt_date, 再把结果挂到 format 上。
+# 按模板把 UTC 日期渲染为文本的函数值。
+# ===
+# return: Fn(Any, Str) -> Str -- 接收日期 record 与格式串；支持 YYYY、MM、DD、HH、mm、ss、SSS，其余字符原样输出；负数年份的 YYYY 会带负号且不保持四位宽。
 format = fmt_date
 
 
@@ -241,6 +275,11 @@ check_parts(p, s, pos) =
     in_day = p[3] * 3600000 + p[4] * 60000 + p[5] * 1000 + p[6]
     Ok(from_unix_ms(days * 86400000 + in_day))
 
+# 按格式模板把文本解析为 UTC 日期 record。
+# ===
+# s: Str -- 要解析的日期文本。
+# f: Str -- 格式模板；占位符 YYYY、MM、DD、HH、mm、ss、SSS，其余字符须与 s 逐字匹配，未出现的字段默认取 1970-01-01T00:00:00.000。
+# return: Ok(Any) | Err(Str) -- 成功为含完整日期字段的 Ok(Any)；尾随输入、字面不符、非数字或字段越界为 Err(Str)。
 parse(s: Str, f: Str) -> Ok(Any) | Err(Str) =
   toks = fmt_tokens(f)
   st = for tk in toks, acc = ("", [1970, 1, 1, 0, 0, 0, 0], 0) => p_step(s, tk, acc)
@@ -250,14 +289,26 @@ parse(s: Str, f: Str) -> Ok(Any) | Err(Str) =
 
 # ---- 显示 ----
 
+# 取日期 record 的英文星期全名。
+# ===
+# d: Any -- 含 weekday 字段的 UTC 日期 record，0 表示周日。
+# return: Str -- 对应 weekday 的英文全名（Sunday 至 Saturday）。
 weekday_name(d: Any) -> Str =
   ns = weekday_names()
   ns[d.weekday]
 
+# 取日期 record 的英文月份全名。
+# ===
+# d: Any -- 含 month 字段的 UTC 日期 record，月份为 1 至 12。
+# return: Str -- 对应月份的英文全名（January 至 December）。
 month_name(d: Any) -> Str =
   ns = month_names()
   ns[d.month - 1]
 
+# 把 UTC 日期格式化为带毫秒和 Z 后缀的 ISO 8601 文本。
+# ===
+# d: Any -- 要格式化的 UTC 日期 record。
+# return: Str -- 公元 0 至 9999 年时形如 `YYYY-MM-DDTHH:mm:ss.SSSZ` 的文本；负数年份的 YYYY 会直接夹入负号而不满足该形式。
 iso(d: Any) -> Str = fmt_date(d, "YYYY-MM-DDTHH:mm:ss.SSSZ")
 
 

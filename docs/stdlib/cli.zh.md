@@ -1,87 +1,248 @@
 ## cli
 
-命令行参数解析。`Parser` 是不可变配置：每次 `flag` / `option` 都返回新的
-`Parser`（成员方法返回 `(新 parser, 新 parser)`，变量接收者会重绑，方便链式
-绑定）。`parse` 不改 `Parser`，失败报 `Err(Str)`。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/cli.vela 的形式化注释自动生成，请勿手改。 -->
 
-支持的语法：`--flag` / `-v` 布尔开关；`--out file` 与 `--out=file` 值选项；
-`-o file` / `-o=file` 短选项；`--` 之后的全部算位置参数；`-h` / `--help` 只把
-`help` 置为 `true`，由调用方决定是否打印；位置参数保持出现顺序；不认识的选项
-给 `Err`，不悄悄忽略。
+## 类型
 
-```vela
-import std.cli
+### FlagSpec
 
-p = cli.parser("demo", "demo tool")
-p.flag("verbose", "v", "verbose output")
-p.option("out", "o", "out.txt", "output file")
-match p.parse(["-v", "--out=res.txt", "in1"])
-  Ok(parsed) =>
-    print(Str(parsed.get_flag("verbose")))   # true
-    print(parsed.get_option("out"))          # res.txt
-    print(Str(parsed.positionals()))         # ["in1"]
-  Err(e) => print(e)
-```
+布尔开关的声明。
 
-### Records
-- `FlagSpec = ( name: Str, alias: Str, help: Str )`
-- `OptionSpec = ( name: Str, alias: Str, default: Str, help: Str )`
-- `Parser = ( prog: Str, desc: Str, flags: List(FlagSpec), opts: List(OptionSpec) )`
-- `Parsed = ( flags: Map(Str, Bool), opts: Map(Str, Str), args: List(Str), help: Bool )`
+### OptionSpec
 
-### parser(prog: Str, desc: Str = "") -> Parser
-创建一个没有任何开关和选项的解析器。
+值选项的声明。
 
-### Parser 方法
+### Parser
 
-#### p.flag(name: Str, alias: Str, help: Str) -> (Parser, Parser)
-声明布尔开关；`alias` 可以是 `""` 表示不要短选项。
+不可变的命令行解析器配置。
 
-#### p.option(name: Str, alias: Str, default: Str, help: Str) -> (Parser, Parser)
-声明值选项；没出现时用 `default`。
+### Parsed
 
-#### p.parse(argv: List(Str)) -> (Parser, Result(Parsed))
-解析参数列表（不含程序名）。
+一次命令行解析的结果。
 
-#### p.parse_args() -> (Parser, Result(Parsed))
-解析 `os.args()`。
+## 函数
 
-#### p.help_text() -> (Parser, Str)
-生成用法、描述和选项表。
+### parser(prog: Str, desc: Str = ...) -> Parser
 
-### Parsed 方法
+创建未声明任何开关和值选项的解析器。
 
-#### parsed.get_flag(name: Str) -> (Parsed, Bool)
-开关的布尔值；未知或没出现给 `false`。
+**参数**
 
-#### parsed.get_option(name: Str) -> (Parsed, Str)
-选项的值；没出现或未知给 `""`。
+- `prog` `Str`：程序名，用于帮助文本。
+- `desc` `Str`：程序描述，默认为空串。
 
-#### parsed.positionals() -> (Parsed, List(Str))
-按顺序返回位置参数。
+**返回值**
 
-#### parsed.wants_help() -> (Parsed, Bool)
-是否出现了 `-h` / `--help`。
+`Parser`：新建的解析器配置。
 
-### 模块函数
+### flag(this: Parser, name: Str, alias: Str, help: Str) -> (Parser, Parser)
 
-#### flag(p, name, alias, help) -> Parser
-#### option(p, name, alias, default, help) -> Parser
-非方法形式的构造器，只返回新 `Parser`。
+追加一个布尔开关声明。
 
-#### parse(p: Parser, argv: List(Str)) -> Result(Parsed)
-#### parse_argv(p: Parser, argv: List(Str)) -> Result(Parsed)
-#### parse_env(p: Parser) -> Result(Parsed)
-解析入口，只返回 `Result`（`parse_env` 读 `os.args()`）。
+**参数**
 
-#### help_text(p: Parser) -> Str
-#### format_help(p: Parser) -> Str
-帮助文本，直接给 `Str`。
+- `this` `Parser`：原解析器配置。
+- `name` `Str`：开关长名（不含 `--`）。
+- `alias` `Str`：开关短名（不含 `-`）；空串表示没有短名。
+- `help` `Str`：帮助文本。
 
-#### get_flag(p: Parsed, name: Str) -> Bool
-#### get_option(p: Parsed, name: Str) -> Str
-#### positionals(p: Parsed) -> List(Str)
-#### wants_help(p: Parsed) -> Bool
-#### parsed_flag(p: Parsed, name: Str) -> Bool
-#### parsed_option(p: Parsed, name: Str) -> Str
-接收 `Parsed` 值的模块级访问器。
+**返回值**
+
+`(Parser, Parser)`：二元组两项都是追加开关后的新解析器，原配置不变。
+
+### option(this: Parser, name: Str, alias: Str, default: Str, help: Str) -> (Parser, Parser)
+
+追加一个值选项声明。
+
+**参数**
+
+- `this` `Parser`：原解析器配置。
+- `name` `Str`：选项长名（不含 `--`）。
+- `alias` `Str`：选项短名（不含 `-`）；空串表示没有短名。
+- `default` `Str`：未提供该选项时采用的默认值。
+- `help` `Str`：帮助文本，默认值非空时会在帮助中一并显示。
+
+**返回值**
+
+`(Parser, Parser)`：二元组两项都是追加选项后的新解析器，原配置不变。
+
+### parse(this: Parser, argv: List(Str)) -> (Parser, Result(Parsed))
+
+按当前声明解析参数列表。
+
+**参数**
+
+- `this` `Parser`：要使用的解析器配置，不会被修改。
+- `argv` `List(Str)`：待解析的参数列表，不含程序名。
+
+**返回值**
+
+`(Parser, Result(Parsed))`：原解析器，以及成功时的 Parsed 或失败时的 Err(Str)。
+
+### parse_args(this: Parser) -> (Parser, Result(Parsed))
+
+按当前声明解析 os.args() 返回的进程参数。
+
+**参数**
+
+- `this` `Parser`：要使用的解析器配置，不会被修改。
+
+**返回值**
+
+`(Parser, Result(Parsed))`：原解析器，以及成功时的 Parsed 或失败时的 Err(Str)。
+
+### help_text(this: Parser) -> (Parser, Str)
+
+生成包含用法、描述、已声明选项和 `-h, --help` 的帮助文本。
+
+**参数**
+
+- `this` `Parser`：要生成帮助的解析器配置。
+
+**返回值**
+
+`(Parser, Str)`：原解析器，以及以换行分隔的帮助文本。
+
+### get_flag(this: Parsed, name: Str) -> (Parsed, Bool)
+
+读取布尔开关的解析值。
+
+**参数**
+
+- `this` `Parsed`：解析结果。
+- `name` `Str`：开关长名。
+
+**返回值**
+
+`(Parsed, Bool)`：原解析结果，以及开关值；未知或未出现时为 false。
+
+### get_option(this: Parsed, name: Str) -> (Parsed, Str)
+
+读取值选项的解析值。
+
+**参数**
+
+- `this` `Parsed`：解析结果。
+- `name` `Str`：选项长名。
+
+**返回值**
+
+`(Parsed, Str)`：原解析结果，以及选项值；未知或未出现时为空串。
+
+### positionals(this: Parsed) -> (Parsed, List(Str))
+
+返回按出现顺序收集的位置参数。
+
+**参数**
+
+- `this` `Parsed`：解析结果。
+
+**返回值**
+
+`(Parsed, List(Str))`：原解析结果，以及位置参数列表。
+
+### wants_help(this: Parsed) -> (Parsed, Bool)
+
+查询解析时是否遇到 `-h` 或 `--help`。
+
+**参数**
+
+- `this` `Parsed`：解析结果。
+
+**返回值**
+
+`(Parsed, Bool)`：原解析结果，以及帮助标记。
+
+### with_flag(p: Parser, name: Str, alias: Str, help: Str) -> Parser
+
+追加布尔开关并以模块函数形式返回新解析器。
+
+**参数**
+
+- `p` `Parser`：原解析器配置。
+- `name` `Str`：开关长名（不含 `--`）。
+- `alias` `Str`：开关短名（不含 `-`）；空串表示没有短名。
+- `help` `Str`：帮助文本。
+
+**返回值**
+
+`Parser`：追加开关后的新解析器。
+
+### with_option(p: Parser, name: Str, alias: Str, default: Str, help: Str) -> Parser
+
+追加值选项并以模块函数形式返回新解析器。
+
+**参数**
+
+- `p` `Parser`：原解析器配置。
+- `name` `Str`：选项长名（不含 `--`）。
+- `alias` `Str`：选项短名（不含 `-`）；空串表示没有短名。
+- `default` `Str`：未提供该选项时采用的默认值。
+- `help` `Str`：帮助文本。
+
+**返回值**
+
+`Parser`：追加选项后的新解析器。
+
+### parse_argv(p: Parser, argv: List(Str)) -> Result(Parsed)
+
+解析给定参数列表并只返回结果。
+
+**参数**
+
+- `p` `Parser`：要使用的解析器配置。
+- `argv` `List(Str)`：待解析的参数列表，不含程序名。
+
+**返回值**
+
+`Result(Parsed)`：成功为 Parsed，遇到未知选项、缺值等错误为 Err(Str)。
+
+### parse_env(p: Parser) -> Result(Parsed)
+
+解析 os.args() 返回的进程参数并只返回结果。
+
+**参数**
+
+- `p` `Parser`：要使用的解析器配置。
+
+**返回值**
+
+`Result(Parsed)`：成功为 Parsed，遇到未知选项、缺值等错误为 Err(Str)。
+
+### format_help(p: Parser) -> Str
+
+生成帮助文本并直接返回该文本。
+
+**参数**
+
+- `p` `Parser`：要生成帮助的解析器配置。
+
+**返回值**
+
+`Str`：包含用法、描述、选项表与内置帮助开关的文本。
+
+### parsed_flag(p: Parsed, name: Str) -> Bool
+
+从解析结果读取布尔开关值。
+
+**参数**
+
+- `p` `Parsed`：解析结果。
+- `name` `Str`：开关长名。
+
+**返回值**
+
+`Bool`：开关是否出现；未知名称按 false 处理。
+
+### parsed_option(p: Parsed, name: Str) -> Str
+
+从解析结果读取值选项的值。
+
+**参数**
+
+- `p` `Parsed`：解析结果。
+- `name` `Str`：选项长名。
+
+**返回值**
+
+`Str`：选项值；未知或未出现时为空串。

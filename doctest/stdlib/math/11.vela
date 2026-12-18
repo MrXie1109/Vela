@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.trunc(-3.7)))

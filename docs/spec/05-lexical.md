@@ -45,12 +45,13 @@ MUST NOT affect ASCII identifiers.
 
 ## 5.3 Keywords
 
-5.3.1 The following 19 words are **reserved** and MUST NOT be used as identifiers:
+5.3.1 The following 21 words are **reserved** and MUST NOT be used as identifiers:
 
 ```
 type  export  import  as    from   break  continue
 if    then    else    match for    in     while
 fn    with    true    false Nil
+extern yield
 ```
 
 5.3.2 Reserved words are ASCII lower case, with `Nil` the exception (initial
@@ -170,8 +171,9 @@ SyntaxError: \u{} has no digits
 SyntaxError: unknown escape \q
 ```
 
-5.6.3.5 A string literal has type `Str`. Its content is not interpreted in any
-way beyond the escapes above.
+5.6.3.5 A string literal has type `Str`. Its content is not interpreted beyond the
+escapes above, except that plain strings still accept legacy `${expr}`
+interpolation; `\$` disables dollar interpolation.
 
 5.6.3.6 A string prefixed with `f` MAY contain interpolation: `{` expression `}`. The
 whole span,
@@ -192,10 +194,14 @@ instead, so `f"{x:>8}"` and `format("{:>8}", [x])` agree. Either way the expande
 expression has type `Str`.
 
 5.6.3.8 Double the brace to write one literally: `{{` is `{`, `}}` is `}`. In a
-plain (non-`f`) string braces have no special meaning at all:
+plain (non-`f`) string braces have no special meaning by themselves, but legacy
+`${expr}` interpolation is still accepted (`\$` disables it):
 
 ```vela
-"costs $5"         # plain string, no interpolation
+"costs \$5"       # content is costs $5
+x = 7
+"plain ${x}"       # content is plain 7
+"plain {x}"        # content is plain {x}
 f"literal {{x}}"   # content is literal {x}
 ```
 

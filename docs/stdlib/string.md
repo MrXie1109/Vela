@@ -1,360 +1,505 @@
 ## string
 
-```console
-vela> import std.string
-vela> print(Str(string.split("a,b", ",")))
-Ok(["a", "b"])
-```
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/string.vela 的形式化注释自动生成，请勿手改。 -->
+
+## 函数
+
+### split(s: Str, sep: Str) -> Result(List(Str))
+
+按非空分隔符 sep 将字符串切成字段。
+
+**参数**
+
+- `s` `Str`：要切分的字符串。
+- `sep` `Str`：分隔符，必须是至少一个码点的完整匹配；空分隔符为错误。
+
+**返回值**
+
+`Result(List(Str))`：sep 非空时为 Ok(字段列表)，保留开头、中间和结尾的空字段；sep 为空时为 Err。
 
 ### split_lines(s: Str) -> List(Str)
-Splits on newlines and drops the trailing empty line.
 
-```console
-vela> import std.string
-vela> print(Str(string.split_lines("a\nb\n")))
-["a", "b"]
-```
+按换行符 "\n" 切分字符串并去掉末尾空字段。
+
+**参数**
+
+- `s` `Str`：要切分的字符串；只识别 "\n"，回车不单独处理。
+
+**返回值**
+
+`List(Str)`：去掉所有末尾空行后的字段列表；中间与开头的空字段保留。
 
 ### split_whitespace(s: Str) -> List(Str)
-Splits on any run of whitespace.
 
-```console
-vela> import std.string
-vela> print(Str(string.split_whitespace(" a  b ")))
-["a", "b"]
-```
+按连续 ASCII 空白切分字符串并去掉两端空白。
+
+**参数**
+
+- `s` `Str`：要切分的字符串；空白是空格、制表符、换行或回车。
+
+**返回值**
+
+`List(Str)`：非空字段列表；连续空白视为一个分隔，全空白或空串得到空列表。
 
 ### split_at(s: Str, i: Int) -> (Str, Str)
-Cuts into two halves at index `i`.
 
-```console
-vela> import std.string
-vela> print(Str(string.split_at("abcd", 2)))
-("ab", "cd")
-```
+在下标 i 处将字符串切成前后两段。
+
+**参数**
+
+- `s` `Str`：要切分的字符串。
+- `i` `Int`：切分位置；i <= 0 时前段为空，i >= length(s) 时后段为空。
+
+**返回值**
+
+`(Str, Str)`：(前 i 个码点, 其余码点)，两侧按边界裁剪。
 
 ### join(xs: List('T), sep: Str) -> Str
-Joins the elements with `sep`; each element goes through `Str`.
 
-```console
-vela> import std.string
-vela> print(Str(string.join(["a", "b"], "-")))
-a-b
-```
+用分隔符连接列表元素。
+
+**类型参数**
+
+- `'T`：列表元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要连接的列表，每个元素先用 Str 转为字符串。
+- `sep` `Str`：相邻元素之间插入的分隔符。
+
+**返回值**
+
+`Str`：连接后的字符串；空列表得到空串，单元素列表不插入分隔符。
 
 ### trim(s: Str) -> Str
-Removes whitespace from both ends.
 
-```console
-vela> import std.string
-vela> print(Str(string.trim("  hi  ")))
-hi
-```
+去掉字符串两端的 ASCII 空白。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：去掉两端连续的空格、制表符、换行或回车后的字符串。
 
 ### trim_start(s: Str) -> Str
-Removes leading whitespace.
 
-```console
-vela> import std.string
-vela> print(Str(string.trim_start("  hi  ")))
-hi  
-```
+去掉字符串开头的 ASCII 空白。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：去掉开头连续的空格、制表符、换行或回车后的字符串。
 
 ### trim_end(s: Str) -> Str
-Removes trailing whitespace.
 
-```console
-vela> import std.string
-vela> print(Str(string.trim_end("  hi  ")))
-  hi
-```
+去掉字符串末尾的 ASCII 空白。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：去掉末尾连续的空格、制表符、换行或回车后的字符串。
 
 ### upper(s: Str) -> Str
-Uppercase (ASCII).
 
-```console
-vela> import std.string
-vela> print(Str(string.upper("aBc")))
-ABC
-```
+将字符串中的 ASCII 小写字母转成大写。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：每个 a-z 转成 A-Z，其他字符原样保留。
 
 ### lower(s: Str) -> Str
-Lowercase (ASCII).
 
-```console
-vela> import std.string
-vela> print(Str(string.lower("AbC")))
-abc
-```
+将字符串中的 ASCII 大写字母转成小写。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：每个 A-Z 转成 a-z，其他字符原样保留。
 
 ### capitalize(s: Str) -> Str
-First character uppercase, the rest lowercase.
 
-```console
-vela> import std.string
-vela> print(Str(string.capitalize("hello")))
-Hello
-```
+将首字符按 ASCII 转大写，其余字符按 ASCII 转小写。
 
-### char_at(s: Str, i: Int) -> Ok(Str) | Err(Str)
-The code point at index `i`. Out of range is an error.
+**参数**
 
-```console
-vela> import std.string
-vela> print(Str(string.char_at("abc", 1)))
-Ok("b")
-```
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：转换后的字符串；空串返回空串，非 ASCII 字母不受影响。
+
+### char_at(s: Str, i: Int) -> Result(Str)
+
+取出指定下标的单个码点。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+- `i` `Int`：从 0 开始的码点下标。
+
+**返回值**
+
+`Result(Str)`：下标有效时为 Ok(该码点的单字符串)；i < 0 或 i >= length(s) 时为 Err。
 
 ### substring(s: Str, start: Int, stop: Int) -> Str
-Half-open range `[start, stop)` in code points.
 
-```console
-vela> import std.string
-vela> print(Str(string.substring("abcdef", 1, 3)))
-bc
-```
+取出字符串码点下标半开区间 [start, stop) 的子串。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+- `start` `Int`：起始下标（包含）；小于 0 时按 0 处理。
+- `stop` `Int`：结束下标（不包含）；大于长度时按长度处理。
+
+**返回值**
+
+`Str`：裁剪后区间内的码点；区间为空时返回空串。
 
 ### chars(s: Str) -> List(Str)
-List of single-character strings.
 
-```console
-vela> import std.string
-vela> print(Str(string.chars("ab")))
-["a", "b"]
-```
+将字符串按码点拆为单字符字符串列表。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`List(Str)`：按原顺序排列的码点列表，每项是一个码点长的 Str。
 
 ### bytes(s: Str) -> Int
-Number of UTF-8 bytes.
 
-```console
-vela> import std.string
-vela> print(Str(string.bytes("中文")))
-6
-```
+计算字符串按 UTF-8 编码后的字节数。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Int`：各码点 UTF-8 编码长度之和，每个码点占 1 至 4 字节。
 
 ### repeat(s: Str, n: Int) -> Str
-Repeats `n` times.
 
-```console
-vela> import std.string
-vela> print(Str(string.repeat("ab", 2)))
-abab
-```
+返回将字符串 s 重复 n 次的结果。
+
+**参数**
+
+- `s` `Str`：要重复的字符串。
+- `n` `Int`：重复次数。
+
+**返回值**
+
+`Str`：s 连接 n 次所得字符串；n <= 0 时返回空串。
 
 ### reverse(s: Str) -> Str
-Reverses by code point.
 
-```console
-vela> import std.string
-vela> print(Str(string.reverse("abc")))
-cba
-```
+返回按码点逆序排列的新字符串。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：从最后一个码点到第一个码点连接所得字符串，不拆分多字节编码。
 
 ### replace(s: Str, pat: Str, to: Str) -> Str
-Replaces every occurrence.
 
-```console
-vela> import std.string
-vela> print(Str(string.replace("aXa", "X", "-")))
-a-a
-```
+从左到右将字符串中不重叠匹配 pat 的片段全部替换为 to。
+
+**参数**
+
+- `s` `Str`：原字符串。
+- `pat` `Str`：要查找的模式；为空时原样返回 s。
+- `to` `Str`：替换文本；为空时删除匹配片段。
+
+**返回值**
+
+`Str`：替换后的字符串，匹配片段不参与后续匹配。
 
 ### starts_with(s: Str, p: Str) -> Bool
-Whether the string starts with `p`.
 
-```console
-vela> import std.string
-vela> print(Str(string.starts_with("abc", "ab")))
-true
-```
+判断字符串是否以 p 开头。
+
+**参数**
+
+- `s` `Str`：要检查的字符串。
+- `p` `Str`：候选前缀；空串视为任何字符串的前缀。
+
+**返回值**
+
+`Bool`：s 以 p 开头时为 true；p 比 s 长时为 false。
 
 ### ends_with(s: Str, p: Str) -> Bool
-Whether the string ends with `p`.
 
-```console
-vela> import std.string
-vela> print(Str(string.ends_with("abc", "bc")))
-true
-```
+判断字符串是否以 p 结尾。
+
+**参数**
+
+- `s` `Str`：要检查的字符串。
+- `p` `Str`：候选后缀；空串视为任何字符串的后缀。
+
+**返回值**
+
+`Bool`：s 以 p 结尾时为 true；p 比 s 长时为 false。
 
 ### contains(s: Str, p: Str) -> Bool
-Whether the substring occurs.
 
-```console
-vela> import std.string
-vela> print(Str(string.contains("abc", "b")))
-true
-```
+判断字符串是否包含子串 p。
+
+**参数**
+
+- `s` `Str`：要搜索的字符串。
+- `p` `Str`：要查找的子串；空串包含于任何字符串。
+
+**返回值**
+
+`Bool`：找到 p 时为 true，否则为 false。
 
 ### index_of(s: Str, p: Str) -> Int
-Index of the first occurrence, or `-1`.
 
-```console
-vela> import std.string
-vela> print(Str(string.index_of("abc", "b")))
-1
-```
+返回子串 p 首次出现的码点下标。
+
+**参数**
+
+- `s` `Str`：要搜索的字符串。
+- `p` `Str`：要查找的子串；为空时约定返回 0。
+
+**返回值**
+
+`Int`：首次出现的起始下标，从 0 开始；不存在时为 -1。
 
 ### last_index_of(s: Str, p: Str) -> Int
-Index of the last occurrence, or `-1`.
 
-```console
-vela> import std.string
-vela> print(Str(string.last_index_of("abab", "ab")))
-2
-```
+返回子串 p 最后一次出现的码点下标。
+
+**参数**
+
+- `s` `Str`：要搜索的字符串。
+- `p` `Str`：要查找的子串；为空时约定返回 length(s)。
+
+**返回值**
+
+`Int`：最后一次出现的起始下标，从 0 开始；不存在时为 -1。
 
 ### count(s: Str, p: Str) -> Int
-Number of non-overlapping occurrences.
 
-```console
-vela> import std.string
-vela> print(Str(string.count("aaa", "aa")))
-1
-```
+统计子串 p 在 s 中不重叠出现的次数。
+
+**参数**
+
+- `s` `Str`：要搜索的字符串。
+- `p` `Str`：要计数的子串；为空时返回 0。
+
+**返回值**
+
+`Int`：不重叠匹配的次数，命中后从整个匹配之后继续扫描。
 
 ### strip_prefix(s: Str, p: Str) -> Str
-Drops the prefix; nothing to drop leaves the string unchanged.
 
-```console
-vela> import std.string
-vela> print(Str(string.strip_prefix("abcd", "ab")))
-cd
-```
+去掉字符串的一个开头前缀 p。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+- `p` `Str`：要移除的前缀；为空时不改变内容。
+
+**返回值**
+
+`Str`：s 以 p 开头时为去掉该前缀的剩余部分，否则原样返回 s。
 
 ### strip_suffix(s: Str, p: Str) -> Str
-Drops the suffix.
 
-```console
-vela> import std.string
-vela> print(Str(string.strip_suffix("abcd", "cd")))
-ab
-```
+去掉字符串的一个末尾后缀 p。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+- `p` `Str`：要移除的后缀；为空时不改变内容。
+
+**返回值**
+
+`Str`：s 以 p 结尾时为去掉该后缀的剩余部分，否则原样返回 s。
 
 ### is_empty(s: Str) -> Bool
-Whether the string is empty.
 
-```console
-vela> import std.string
-vela> print(Str(string.is_empty("")))
-true
-```
+判断字符串是否为空串。
+
+**参数**
+
+- `s` `Str`：要检查的字符串。
+
+**返回值**
+
+`Bool`：码点数为 0 时为 true，否则为 false。
 
 ### is_digit(c: Str) -> Bool
-Whether the character is a decimal digit.
 
-```console
-vela> import std.string
-vela> print(Str(string.is_digit("7")))
-true
-```
+判断字符串是否为单个 ASCII 十进制数字。
+
+**参数**
+
+- `c` `Str`：长度须为 1 才可能为真；其他长度返回 false。
+
+**返回值**
+
+`Bool`：c 是 "0" 到 "9" 之一时为 true，否则为 false。
 
 ### is_alpha(c: Str) -> Bool
-Whether the character is an ASCII letter.
 
-```console
-vela> import std.string
-vela> print(Str(string.is_alpha("a")))
-true
-```
+判断字符串是否为单个 ASCII 字母。
+
+**参数**
+
+- `c` `Str`：长度须为 1 才可能为真；其他长度返回 false。
+
+**返回值**
+
+`Bool`：c 是 A-Z 或 a-z 之一时为 true，否则为 false。
 
 ### is_alnum(c: Str) -> Bool
-Letter or digit.
 
-```console
-vela> import std.string
-vela> print(Str(string.is_alnum("7")))
-true
-```
+判断字符串是否为单个 ASCII 字母或数字。
+
+**参数**
+
+- `c` `Str`：长度须为 1 才可能为真；其他长度返回 false。
+
+**返回值**
+
+`Bool`：c 是 ASCII 字母或数字时为 true，否则为 false。
 
 ### is_space(c: Str) -> Bool
-Whitespace character.
 
-```console
-vela> import std.string
-vela> print(Str(string.is_space(" ")))
-true
-```
+判断字符串是否为单个受支持的 ASCII 空白字符。
 
-### pad_start(s: Str, n: Int, c: Str) -> Ok(Str) | Err(Str)
-Pads on the left up to length `n`.
+**参数**
 
-```console
-vela> import std.string
-vela> print(Str(string.pad_start("7", 3, "0")))
-Ok("007")
-```
+- `c` `Str`：要检查的字符串，仅空格、制表符、换行和回车算空白。
 
-### pad_end(s: Str, n: Int, c: Str) -> Ok(Str) | Err(Str)
-Pads on the right up to length `n`.
+**返回值**
 
-```console
-vela> import std.string
-vela> print(Str(string.pad_end("7", 3, "0")))
-Ok("700")
-```
+`Bool`：c 恰为 " "、"\t"、"\n" 或 "\r" 时为 true，否则为 false。
+
+### pad_start(s: Str, n: Int, c: Str) -> Result(Str)
+
+在字符串左侧用单字符 c 补足到 n 个码点。
+
+**参数**
+
+- `s` `Str`：原字符串。
+- `n` `Int`：目标码点长度。
+- `c` `Str`：填充字符，必须恰为一个码点。
+
+**返回值**
+
+`Result(Str)`：c 长度不为 1 时为 Err；长度不足时 Ok(左侧补齐后的字符串)；否则 Ok(s)。
+
+### pad_end(s: Str, n: Int, c: Str) -> Result(Str)
+
+在字符串右侧用单字符 c 补足到 n 个码点。
+
+**参数**
+
+- `s` `Str`：原字符串。
+- `n` `Int`：目标码点长度。
+- `c` `Str`：填充字符，必须恰为一个码点。
+
+**返回值**
+
+`Result(Str)`：c 长度不为 1 时为 Err；长度不足时 Ok(右侧补齐后的字符串)；否则 Ok(s)。
 
 ### truncate(s: Str, n: Int) -> Str
-Cuts to `n` code points.
 
-```console
-vela> import std.string
-vela> print(Str(string.truncate("abcdef", 3)))
-abc
-```
+将字符串按码点截断到最多 n 个字符。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+- `n` `Int`：最多保留的码点数。
+
+**返回值**
+
+`Str`：n <= 0 时为空串；n >= length(s) 时为原串；否则为前 n 个码点。
 
 ### parse_int(s: Str) -> Ok(Int) | Err(Str)
-Parses a decimal integer. A leading `-` is allowed.
 
-```console
-vela> import std.string
-vela> print(Str(string.parse_int("42")))
-Ok(42)
-```
+将十进制整数文本解析为 Int。
 
-### parse_float(s: Str) -> Ok(Float) | Err(Str)
-Parses a float.
+**参数**
 
-```console
-vela> import std.string
-vela> print(Str(string.parse_float("1.5")))
-Ok(1.5)
-```
+- `s` `Str`：完整文本，只允许可选的前导 "+" 或 "-" 加至少一位 ASCII 数字，不接受其他前缀、空格或分隔符。
+
+**返回值**
+
+`Ok(Int) | Err(Str)`：符号正确且数值在 Int 范围内时为 Ok；空串、缺少数字、非数字字符或超出范围时为 Err。
 
 ### parse_bool(s: Str) -> Ok(Bool) | Err(Str)
-Accepts `"true"` and `"false"`.
 
-```console
-vela> import std.string
-vela> print(Str(string.parse_bool("true")))
-Ok(true)
-```
+解析严格的小写布尔字面量。
+
+**参数**
+
+- `s` `Str`：要解析的文本；只接受精确的 "true" 或 "false"，区分大小写。
+
+**返回值**
+
+`Ok(Bool) | Err(Str)`：匹配字面量时为 Ok(对应布尔值)，否则为 Err。
 
 ### to_snake(s: Str) -> Str
-Camel case to snake case.
 
-```console
-vela> import std.string
-vela> print(Str(string.to_snake("fooBar")))
-foo_bar
-```
+将字符串中的 ASCII 大写字母风格化为带下划线的形式。
+
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：每个非首位、且前一字符不是 "_" 的大写字母改写为 "_" 加小写字母；首位或紧跟 "_" 的大写字母只转小写，其他字符原样保留。
 
 ### to_camel(s: Str) -> Str
-Snake case to camel case.
 
-```console
-vela> import std.string
-vela> print(Str(string.to_camel("foo_bar")))
-fooBar
-```
+将下划线分隔形式转换为小驼峰形式。
+
+**参数**
+
+- `s` `Str`：输入字符串；只识别 "_" 作为连接分隔符。
+
+**返回值**
+
+`Str`：删除所有 "_"，并将紧随 "_" 的字符按 ASCII 转大写，其他字符原样保留。
 
 ### to_kebab(s: Str) -> Str
-Camel case to kebab case.
 
-```console
-vela> import std.string
-vela> print(Str(string.to_kebab("fooBar")))
-foo-bar
-```
+将字符串中的 ASCII 大写字母风格化为带短横线的形式。
 
----
+**参数**
+
+- `s` `Str`：输入字符串。
+
+**返回值**
+
+`Str`：每个非首位、且前一字符不是 "-" 的大写字母改写为 "-" 加小写字母；首位或紧跟 "-" 的大写字母只转小写，其他字符原样保留。
+
+## 值
+
+### parse_float
+
+按宿主 strtod 规则将文本解析为 Float。

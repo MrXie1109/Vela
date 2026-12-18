@@ -1,65 +1,119 @@
 ## process
 
-执行外部命令并捕获退出状态、标准输出和标准错误。C 侧（`src/ext/process.c`）
-把 `argv` 直接交给 Windows 的 `CreateProcessW` 或 POSIX 的 `fork`/`execvp`，
-用管道捕获 stdout/stderr；`run` 不经过 shell。输出按 UTF-8 字节原样交回（不转换
-本地代码页）；Windows 上 `cmd` 的换行通常是 CRLF，需要时自行 trim。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/process.vela 的形式化注释自动生成，请勿手改。 -->
 
-退出状态是进程退出码（POSIX 被信号杀死时给 `128 + 信号号`）。`cwd == ""` 继承
-当前目录；`env` 的键值覆盖/追加在继承的环境上；`timeout_ms <= 0` 表示不限时，
-超时会杀掉子进程并返回 `Err("timeout after N ms")`。
-
-```vela
-import std.process
-import std.os
-
-argv =
-  if os.platform() == "windows" then ["cmd", "/C", "echo hi"]
-  else ["echo", "hi"]
-
-match process.run(argv, timeout_ms = 5000)
-  Ok(r) =>
-    print(Str(r.status))          # 0
-    print(r.stdout)               # hi（带换行）
-  Err(e) => print(e)
-```
+## 类型
 
 ### ProcessResult
-record `( status: Int, stdout: Str, stderr: Str )`。
 
-### run(argv: List(Str), cwd: Str = "", env: Map(Str, Str) = {}, timeout_ms: Int = 0) -> Result(ProcessResult)
-直接执行 `argv`（不经过 shell）并捕获输出。
+外部命令的执行结果。
 
-### run_argv(argv: List(Str), cwd: Str = "", env: Map(Str, Str) = {}, timeout_ms: Int = 0) -> Result(ProcessResult)
-`run` 的别名。
+## 函数
 
-### shell(command: Str, cwd: Str = "", env: Map(Str, Str) = {}, timeout_ms: Int = 0) -> Result(ProcessResult)
-经系统 shell 执行一行命令（Windows 走 `cmd /C`，其他平台走 `/bin/sh -c`）。
+### run(argv: List(Str), cwd: Str = ..., env: Map(Str, Str) = ..., timeout_ms: Int = ...) -> Result(ProcessResult)
+
+直接执行 argv 指定程序并捕获退出码、标准输出与标准错误。
+
+**参数**
+
+- `argv` `List(Str)`：非空的参数数组，首项为可执行文件，不经过 shell。
+- `cwd` `Str`：子进程工作目录；空串（默认）继承当前目录。
+- `env` `Map(Str, Str)`：覆盖或追加到继承环境的变量，默认空映射。
+- `timeout_ms` `Int`：超时毫秒数；不大于 0（默认）表示不限时。
+
+**返回值**
+
+`Result(ProcessResult)`：命令结束时为 Ok(ProcessResult)；参数无效、创建进程或管道失败、超时为 Err(Str)；POSIX 下子进程 exec/chdir 失败仍为 Ok 且 status 为 127。
+
+### run_argv(argv: List(Str), cwd: Str = ..., env: Map(Str, Str) = ..., timeout_ms: Int = ...) -> Result(ProcessResult)
+
+直接执行 argv 指定程序，是 run 的同义入口。
+
+**参数**
+
+- `argv` `List(Str)`：非空的参数数组，首项为可执行文件，不经过 shell。
+- `cwd` `Str`：子进程工作目录；空串（默认）继承当前目录。
+- `env` `Map(Str, Str)`：覆盖或追加到继承环境的变量，默认空映射。
+- `timeout_ms` `Int`：超时毫秒数；不大于 0（默认）表示不限时。
+
+**返回值**
+
+`Result(ProcessResult)`：命令结束时为 Ok(ProcessResult)；参数无效、创建进程或管道失败、超时为 Err(Str)；POSIX 下子进程 exec/chdir 失败仍为 Ok 且 status 为 127。
+
+### shell(command: Str, cwd: Str = ..., env: Map(Str, Str) = ..., timeout_ms: Int = ...) -> Result(ProcessResult)
+
+经系统 shell 执行一行命令并捕获退出码与两路输出。
+
+**参数**
+
+- `command` `Str`：交给 shell 执行的命令行；Windows 经 `cmd /C`，其他平台经 `/bin/sh -c`。
+- `cwd` `Str`：子进程工作目录；空串（默认）继承当前目录。
+- `env` `Map(Str, Str)`：覆盖或追加到继承环境的变量，默认空映射。
+- `timeout_ms` `Int`：超时毫秒数；不大于 0（默认）表示不限时。
+
+**返回值**
+
+`Result(ProcessResult)`：命令结束时为 Ok(ProcessResult)；参数无效、创建进程或管道失败、超时为 Err(Str)；POSIX 下子进程 exec/chdir 失败仍为 Ok 且 status 为 127。
 
 ### run_raw(argv: List(Str), cwd: Str, env: Map(Str, Str), timeout_ms: Int) -> Result(Any)
-底层入口，返回包装成 `ProcessResult` 之前的原始 `(status, stdout, stderr)` 元组。
 
-### ProcessResult 方法
+直接调用底层进程接口并返回未包装的执行结果。
 
-#### r.success() -> (ProcessResult, Bool)
-`status == 0` 时为真。
+**参数**
 
-#### r.check() -> (ProcessResult, Result(ProcessResult))
-`status == 0` 给 `Ok(r)`，否则给 `Err("process failed with exit code N")`。
+- `argv` `List(Str)`：非空的参数数组，首项为可执行文件，不经过 shell。
+- `cwd` `Str`：子进程工作目录；空串表示继承当前目录。
+- `env` `Map(Str, Str)`：覆盖或追加到继承环境上的变量。
+- `timeout_ms` `Int`：超时毫秒数；不大于 0 表示不限时，超时会终止直接子进程。
 
-### 模块函数
+**返回值**
 
-#### is_success(r: ProcessResult) -> Bool
-命令是否成功（`status == 0`）。
+`Result(Any)`：Ok 为含 status、stdout、stderr 字段的原始 record；参数无效、创建进程或管道失败、超时为 Err(Str)；POSIX 下 fork 后 exec/chdir 失败仍为 Ok 且 status 为 127。
 
-#### require_ok(r: ProcessResult) -> Result(ProcessResult)
-成功给 `Ok(r)`，否则给带退出码消息的 `Err`。
+### success(this: ProcessResult) -> (ProcessResult, Bool)
 
-```vela
-import std.process
+判断进程结果是否成功。
 
-match process.shell("echo hi")
-  Ok(r) =>
-    if process.is_success(r) then print(r.stdout)
-  Err(e) => print(e)
-```
+**参数**
+
+- `this` `ProcessResult`：要判断的执行结果。
+
+**返回值**
+
+`(ProcessResult, Bool)`：原结果，以及 status == 0 的判断值。
+
+### check(this: ProcessResult) -> (ProcessResult, Result(ProcessResult))
+
+把退出码为零的进程结果包装为 Ok，否则包装为带退出码消息的 Err。
+
+**参数**
+
+- `this` `ProcessResult`：要检查的执行结果。
+
+**返回值**
+
+`(ProcessResult, Result(ProcessResult))`：原结果，以及成功时的 Ok(this) 或失败时的 Err(Str)；失败消息为 `process failed with exit code N`。
+
+### is_success(r: ProcessResult) -> Bool
+
+以模块函数形式判断进程是否以退出码 0 结束。
+
+**参数**
+
+- `r` `ProcessResult`：要判断的执行结果。
+
+**返回值**
+
+`Bool`：status == 0 时为 true，否则为 false。
+
+### require_ok(r: ProcessResult) -> Result(ProcessResult)
+
+要求进程成功结束，以 Result 形式返回原结果或失败消息。
+
+**参数**
+
+- `r` `ProcessResult`：要检查的执行结果。
+
+**返回值**
+
+`Result(ProcessResult)`：status == 0 时为 Ok(r)，否则为 Err(Str)（消息含非零退出码）。

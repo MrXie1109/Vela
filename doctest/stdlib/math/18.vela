@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.log2(8.0)))

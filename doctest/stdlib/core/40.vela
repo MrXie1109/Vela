@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.min_by([3, 1, 2], fn(x) = x)))

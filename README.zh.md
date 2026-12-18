@@ -41,7 +41,7 @@ main() =
 | 风格 | 缩进式表达式；没有分号，也没有 `return` |
 | 值 | `Int`（超出机器字长自动转成任意精度）、`Float`、`Str`、`Bool`、`Nil`、`List`、`Tuple`、`Record`、`Map`、`Range`、`ADT`、`Fn` |
 | 类型 | 可写可不写的标注；类型参数从实参推出来；类型是一等值 |
-| 模式 | 模式匹配、字面量、构造器、守卫；检查穷尽性 |
+| 模式 | 模式匹配、字面量、构造器、守卫；不检查穷尽性（运行时兜底） |
 | 错误 | `Ok` / `Err` 值，`?` 用于提前返回 |
 | 模块 | `std.*`、相对路径文件、以及用 `host/owner/repo` 路径导入的包 |
 | 包 | `vela.json`、`vela.lock`、git / path 依赖、semver 区间、安装时编译 native C |

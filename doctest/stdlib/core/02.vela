@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.map([1, 2, 3], fn(x) = x * 2)))

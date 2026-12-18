@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.log10(100.0)))

@@ -47,7 +47,7 @@ identifiers.
 ```ebnf
 type-def    = "type" TypeName [ "(" type-param { "," type-param } ")" ]
               "=" type-body ;
-type-param  = ident ;
+type-param  = typevar ;
 type-body   = variant { "|" variant } | record-type ;
 variant     = TypeName [ "(" type { "," type } ")" ] ;
 record-type = "(" field-type { "," field-type } ")" ;
@@ -55,7 +55,10 @@ field-type  = ident ":" type ;
 ```
 
 6.4.1 Every type definition uses `=`. A record body is written as
-`( field: T, … )` after the `=`:
+`( field: T, … )` after the `=`, for example `type Point('T) = ( x: 'T, y: 'T )`.
+Type parameters are quoted `'T` in both the header and the body.
+
+## 6.5 Line Continuation
 
 ```console
 vela> a = 1
@@ -68,8 +71,13 @@ vela>   |> f
 SyntaxError: expected an expression
 ```
 
-is a syntax error (the line beginning with `|>` does not continue the previous
-line). Write it on one line, or split out an intermediate variable.
+6.5.1 A line beginning with `|>` does not continue the previous line; it is a
+syntax error. Write it on one line, or split out an intermediate variable.
+
+## 6.6 Postfix Expressions
+
+6.6.1 A postfix chain joins calls, field access, indexing and `?`; forms such as
+`a.b(c)[i]?` are valid.
 
 6.6.2 Inside the postfix chain, calls, field access, indexing and `?` may be mixed
 freely; the chain associates left.

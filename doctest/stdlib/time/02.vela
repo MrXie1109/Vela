@@ -1,3 +1,0 @@
-import std.time
-
-print(Str(time.format_ms(0, "YYYY-MM-DD")))

@@ -1,3 +1,0 @@
-import std.hash
-
-print(Str(hash.md5("abc")))

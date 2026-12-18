@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.filter({"a": 1, "b": 2}, fn(k, v) = v > 1)))

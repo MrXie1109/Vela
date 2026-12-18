@@ -14,8 +14,8 @@ b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式�
 凡是它想要的表达力，语言自己就得有；写不出来是语言的缺陷，不是标准库的
 取舍。
 
-16.1.3 两层对使用者是**透明的**：`import std.core (map)` 之后 `map(xs, f)`
-能用，`core.map(xs, f)` 也能用，不需要知道它在哪一层。
+16.1.3 两层对使用者是**透明的**：`import std.core (map)` 之后 `map(xs, f)` 能用；
+`core.map(xs, f)` 需要整模块导入 `import std.core`（该形式也会绑定导出裸名，见 11.2.5）。
 
 16.1.4 实现**可以**为某些函数同时提供两层版本；源码层**必须**优先生效。
 
@@ -32,14 +32,14 @@ b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式�
 16.1.8 实参类型不符**必须**是运行时诊断：
 
 ```
-RuntimeError: length: argument must be List, Tuple, Map or Str, got Int (0)
+RuntimeError: length: argument must be List, Tuple, Map, Set or Str, got Int (0)
 ```
 
 16.1.8a 诊断**应当**给出正确的替代写法，而不只是说"你错了"。把 Map 传给
 `length` 现在直接给键数。Record 仍然不收：
 
 ```
-RuntimeError: length: argument must be List, Tuple, Map or Str, got Record
+RuntimeError: length: argument must be List, Tuple, Map, Set or Str, got Record
              ((x: 1)); use record.entries(r) then length(...)
 ```
 
@@ -58,26 +58,19 @@ TypeError: definition of `length` is shadowed by a builtin function;
 
 ## 16.2 内建表
 
-16.2.1 实现**必须**提供下列函数：内建共 **87** 个，其中 **16** 个是全局名，
-**71** 个是带点的名字，分在 12 个前缀下（11 个模块前缀加 `record`）。
+16.2.1 实现**必须**提供下列函数：当前内建共 **28** 个，其中 **17** 个是全局名，
+**11** 个是带点的名字（当前由 `src/runtime/builtins.cpp` 的 builtin_table 决定）。
 
 ```text
-全局 (16)    length append Str Int Float Bool format type print assert panic
-             type_of char_code char_from int_of_float float_of_int
-fs (20)      read_file write_file append_file remove_file exists list_dir
-             read_lines write_lines copy rename mkdir mkdir_all remove_dir
-             remove_dir_all walk metadata canonicalize cwd temp_dir mkdtemp
-os (9)       args env set_env exit platform hostname pid cwd chdir
-math (9)     sin cos tan asin acos atan atan2 hypot cbrt
-net (5)      get post head request download
-random (5)   int float bool choice shuffle
-io (5)       read_line read_all write write_err flush
-hash (4)     sha256 md5 crc32 sha256_file
-time (5)     now_ms now_us now_ns monotonic_ms sleep_ms
-list (4)     filter zip sort_by take
-map (2)      get set
-string (2)   lower parse_float
-record (1)   entries
+全局 (17)  length append Str Int Float Bool format format_value type print
+           assert panic type_of char_code char_from int_of_float float_of_int
+list       sort_by
+map        get set
+index      set
+set        has add remove from_list
+os         exit
+time       sleep_ms
+string     parse_float
 ```
 
 16.2.2 每个内建函数带一个**阻塞类别**，供调度器使用（13.6.1）：
@@ -96,7 +89,7 @@ record (1)   entries
 
 16.3.1 `length(x)` → `Int`
 
-返回 `List` 或 `Tuple` 的元素数、`Map` 的键数、`Str` 的字符数、`Bytes` 的字节数。其他类型是诊断。
+返回 `List` 或 `Tuple` 的元素数、`Map` 的键数、`Set` 的元素数、`Range` 的整数个数、`Str` 的码点数、`Bytes` 的字节数。其他类型是诊断。
 
 ```console
 vela> length([1, 2, 3])
@@ -334,9 +327,9 @@ vela> string.split("a,b,c", ",")
 
 ## 16.x Result 与跨模块类型
 
-16.x.1 会失败的标准库函数返回 `Ok(T) | Err(Str)`。`Result(T) = Ok(T) | Err(Str)`
+16.x.1 会失败的标准库函数返回 `Ok(T) | Err(Str)`。`Result('T) = Ok(T) | Err(Str)`
 只在 `std.core` 声明一次；其他标准库文件从 `std.core` 导入 `Result`
-（`import std.core (Result)`），所以它的签名里写的就是 `Result(T)`，不是
+（`import std.core (Result)`），所以它的签名里写的就是 `Result('T)`，不是
 `Any`，所有 `Ok` / `Err` 共享同一个类型。
 
 16.x.2 导入模块时，检查器用**那个文件自己的**类型声明去解析它的标注 ——

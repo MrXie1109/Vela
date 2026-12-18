@@ -1,676 +1,1242 @@
 ## core
 
-`std.core` 是标准库的核心集合模块：`Result` 类型及其组合子、`List` 函数、`Map`
-函数唯一的家。它是一个模块，不是聚合——`std.core`、`std.core`、`std.core`
-这三个旧模块路径已经移除。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/core.vela 的形式化注释自动生成，请勿手改。 -->
 
-```vela
-import std.core
-```
+## 类型
 
-一切都走 `core.` 前缀：`core.is_ok(...)`、`core.map(...)`、`core.get(...)`。
-`Result` 类型与构造器 `Ok` / `Err` 直接导出，所以
-`import std.core (Result, Ok, Err)` 可用。
+### Result('T)
 
-集合永远是第一个参数：`core.map(xs, f)`、`core.has(m, k)`。
+表示成功或失败的结果值。
 
-### 重载
+**类型参数**
 
-有几个名字不止一种形态，按第一个实参的类型重载：
+- `'T`：成功时携带的值的类型。
 
-| 调用 | 解析到 |
-|---|---|
-| `core.map(r, f)`，`r: Result` | `Result` 的 map |
-| `core.map(xs, f)`，`xs: List` | `List` 的 map |
-| `core.flatten(r)`，`r: Result` | `Result` 的 flatten |
-| `core.flatten(xss)`，`xss: List` | `List` 的 flatten |
-| `core.filter(xs, f)`，`xs: List` | `List` 的 filter |
-| `core.filter(m, f)`，`m: Map` | `Map` 的 filter |
-
-没有 `core.list.*`、`core.map.*`、`core.result.*` 这样的命名空间。Map 专属的
-函数（`core.get`、`core.set`、`core.keys`、`core.merge` 等）就是普通的
-`core.` 函数。
-
-```console
-vela> import std.core
-vela> print(Str(core.map(Ok(2), fn(x) = x * 10)))
-Ok(20)
-vela> print(Str(core.map([1, 2], fn(x) = x * 10)))
-[10, 20]
-vela> print(Str(core.flatten(Ok(Ok(1)))))
-Ok(1)
-vela> print(Str(core.flatten([[1], [2]])))
-[1, 2]
-vela> print(Str(core.filter([1, 2, 3], fn(x) = x > 1)))
-[2, 3]
-vela> print(Str(core.filter({"a": 1, "b": 2}, fn(k, v) = v > 1)))
-{"b": 2}
-```
-
-## Result
-
-全语言唯一的 `Result(T) = Ok(T) | Err(Str)` 定义。其他标准库模块从
-`std.core` 导入 `Result`，不再各自声明，所以所有 `Ok` / `Err` 都能直接喂给
-这里的组合子。`Err` 里永远是 `Str`；组合子只做变换，不替调用方决定怎么处理
-错误。只有 `unwrap` / `unwrap_err` 在错误一侧会触发运行时诊断（panic）。
-
-```vela
-import std.core
-
-half(x: Int) -> Result(Int) =
-  if x % 2 == 0 then Ok(x / 2) else Err("odd")
-
-r = core.and_then(core.map(Ok(8), fn(x) = x + 2), half)
-print(Str(r))                      # Ok(5)
-```
-
-### Result, Ok, Err
-类型与两个构造器。
+## 函数
 
 ### is_ok(r: Result('T)) -> Bool
-`Ok` 给 `true`，`Err` 给 `false`。不取值。
+
+判断 Result 是否为 Ok。
+
+**类型参数**
+
+- `'T`：Result 中 Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要判断的结果。
+
+**返回值**
+
+`Bool`：r 为 Ok 时为 true，否则为 false。
 
 ### is_err(r: Result('T)) -> Bool
-`Err` 给 `true`，`Ok` 给 `false`。
+
+判断 Result 是否为 Err。
+
+**类型参数**
+
+- `'T`：Result 中 Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要判断的结果。
+
+**返回值**
+
+`Bool`：r 为 Err 时为 true，否则为 false。
 
 ### unwrap(r: Result('T)) -> 'T
-取出 `Ok` 的值；`Err` 时把错误消息当诊断抛出（panic）。
+
+取出 Ok 中的值，Err 时触发运行时诊断。
+
+**类型参数**
+
+- `'T`：Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要拆开的结果。
+
+**返回值**
+
+`'T`：Ok 携带的值；r 为 Err 时以错误消息中止。
 
 ### unwrap_err(r: Result('T)) -> Str
-取出 `Err` 的消息；在 `Ok` 上调用是调用方逻辑错误，触发 panic。
+
+取出 Err 中的错误消息，Ok 时触发运行时诊断。
+
+**类型参数**
+
+- `'T`：Result 中 Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要拆开的结果。
+
+**返回值**
+
+`Str`：Err 携带的错误消息；r 为 Ok 时中止。
 
 ### unwrap_or(r: Result('T), default: 'T) -> 'T
-`Ok` 取原值，`Err` 给 `default`。
+
+取出 Ok 中的值，Err 时返回默认值。
+
+**类型参数**
+
+- `'T`：Ok 的值与默认值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要拆开的结果。
+- `default` `'T`：r 为 Err 时返回的值。
+
+**返回值**
+
+`'T`：Ok 的值或 default。
 
 ### unwrap_or_else(r: Result('T), f: Fn(Str) -> 'T) -> 'T
-`Ok` 取原值，`Err` 时用错误消息算 `f(message)`。`f` 只在 `Err` 时调用。
 
-### map(r: Result('T), f: Fn('T) -> 'U) -> Result('U)
-变换 `Ok` 里的值；`Err` 原样穿过。
+取出 Ok 中的值，Err 时用错误消息计算备用值。
+
+**类型参数**
+
+- `'T`：Ok 的值与备用值的类型。
+
+**参数**
+
+- `r` `Result('T)`：要拆开的结果。
+- `f` `Fn(Str) -> 'T`：仅在 r 为 Err 时以错误消息调用。
+
+**返回值**
+
+`'T`：Ok 的值或 f(e)。
+
+### map
+
+#### map(r: Result('T), f: Fn('T) -> 'U) -> Result('U)
+
+映射 Result 中 Ok 的值，Err 原样保留。
+
+**类型参数**
+
+- `'T`：成功值的输入类型。
+- `'U`：成功值的输出类型。
+
+**参数**
+
+- `r` `Result('T)`：输入结果。
+- `f` `Fn('T) -> 'U`：仅在 r 为 Ok 时变换其值。
+
+**返回值**
+
+`Result('U)`：Ok(f(v)) 或原来的 Err(e)。
+
+#### map(xs: List('T), f: Fn('T) -> 'U) -> List('U)
+
+对列表的每个元素应用 f，保持顺序和长度。
+
+**类型参数**
+
+- `'T`：输入元素的类型。
+- `'U`：输出元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> 'U`：元素变换函数。
+
+**返回值**
+
+`List('U)`：按原顺序排列的 f(x)。
 
 ### map_err(r: Result('T), f: Fn(Str) -> Str) -> Result('T)
-变换 `Err` 里的消息；`Ok` 原样穿过。
+
+用 f 变换 Err 中的错误消息，Ok 原样保留。
+
+**类型参数**
+
+- `'T`：Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：输入结果。
+- `f` `Fn(Str) -> Str`：仅在 r 为 Err 时变换错误消息。
+
+**返回值**
+
+`Result('T)`：原来的 Ok(v) 或 Err(f(e))。
 
 ### and_then(r: Result('T), f: Fn('T) -> Result('U)) -> Result('U)
-接一段可能失败的计算：`Ok(v)` 喂给 `f(v)`，`Err` 原样穿过。
+
+对 Ok 的值继续执行可能失败的计算，Err 原样保留。
+
+**类型参数**
+
+- `'T`：输入成功值的类型。
+- `'U`：后续计算的成功值类型。
+
+**参数**
+
+- `r` `Result('T)`：输入结果。
+- `f` `Fn('T) -> Result('U)`：仅在 r 为 Ok 时以其值调用。
+
+**返回值**
+
+`Result('U)`：f(v) 或原来的 Err(e)。
 
 ### or_else(r: Result('T), f: Fn(Str) -> Result('T)) -> Result('T)
-失败时的补救：`Err(e)` 喂给 `f(e)`，`Ok` 原样穿过。
 
-### flatten(r: Result(Result('T))) -> Result('T)
-两层 `Result` 压平一层。
+对 Err 尝试恢复，Ok 原样保留。
+
+**类型参数**
+
+- `'T`：Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result('T)`：输入结果。
+- `f` `Fn(Str) -> Result('T)`：仅在 r 为 Err 时以错误消息调用。
+
+**返回值**
+
+`Result('T)`：原来的 Ok(v) 或 f(e)。
+
+### flatten
+
+#### flatten(r: Result(Result('T))) -> Result('T)
+
+将两层嵌套的 Result 压平为一层。
+
+**类型参数**
+
+- `'T`：最内层 Ok 携带的值的类型。
+
+**参数**
+
+- `r` `Result(Result('T))`：要压平的嵌套结果。
+
+**返回值**
+
+`Result('T)`：内层结果；外层 Err 原样返回。
+
+#### flatten(xss: List(List('T))) -> List('T)
+
+按顺序连接列表的列表，展平一层。
+
+**类型参数**
+
+- `'T`：最内层元素的类型。
+
+**参数**
+
+- `xss` `List(List('T))`：要展平的列表。
+
+**返回值**
+
+`List('T)`：与 concat(xss) 相同的展平结果。
 
 ### collect(rs: List(Result('T))) -> Result(List('T))
-把一串 `Result` 收成一个装列表的 `Result`：全 `Ok` 得 `Ok(List)`，遇到第一个
-`Err` 就停在那个 `Err` 上。空表给 `Ok([])`。
 
-```vela
-import std.core
+将 Result 列表收集为列表的 Result。
 
-print(Str(core.collect([Ok(1), Ok(2)])))          # Ok([1, 2])
-print(Str(core.collect([Ok(1), Err("no"), Ok(3)]))) # Err("no")
-print(Str(core.map_err(Err("bad"), fn(e) = "x: " + e))) # Err("x: bad")
-```
+**类型参数**
 
-## List
+- `'T`：每个 Ok 携带的值的类型。
 
-List 函数都以列表为第一个参数，返回新列表（或一个值），不修改输入。与 Map
-同名的函数走重载——见[重载](#重载)。
+**参数**
 
-### map(xs: List('T), f: Fn('T) -> 'U) -> List('U)
-对每个元素应用 `f`，顺序不变。
+- `rs` `List(Result('T))`：要收集的结果列表。
 
-```console
-vela> import std.core
-vela> print(Str(core.map([1, 2, 3], fn(x) = x * 2)))
-[2, 4, 6]
-```
+**返回值**
 
-### filter(xs: List('T), f: Fn('T) -> Bool) -> List('T)
-保留 `f` 为真的元素。
+`Result(List('T))`：全部为 Ok 时按原顺序得到 Ok(List)；否则为第一个 Err。
 
-```console
-vela> import std.core
-vela> print(Str(core.filter([1, 2, 3, 4], fn(x) = x % 2 == 0)))
-[2, 4]
-```
+### filter
+
+#### filter(m: Map('K, 'V), f: Fn('K, 'V) -> Bool) -> Map('K, 'V)
+
+保留 Map 中使判定为真的键值对。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要过滤的 Map。
+- `f` `Fn('K, 'V) -> Bool`：接收键和值，返回是否保留。
+
+**返回值**
+
+`Map('K, 'V)`：保留项按原迭代顺序组成的新 Map。
+
+#### filter(xs: List('T), f: Fn('T) -> Bool) -> List('T)
+
+保留列表中使判定为真的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> Bool`：接收元素，返回是否保留。
+
+**返回值**
+
+`List('T)`：保留元素按原相对顺序组成的新列表。
 
 ### fold(xs: List('T), init: 'U, f: Fn('U, 'T) -> 'U) -> 'U
-从左到右累积。`f` 第一个参数是累积值。
 
-```console
-vela> import std.core
-vela> print(Str(core.fold([1, 2, 3], 0, fn(a, x) = a + x)))
-6
-```
+从左到右用 f 将列表折叠为单个值。
+
+**类型参数**
+
+- `'T`：列表元素的类型。
+- `'U`：累积值的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `init` `'U`：初始累积值；空列表直接返回它。
+- `f` `Fn('U, 'T) -> 'U`：接收当前累积值和元素，返回新累积值。
+
+**返回值**
+
+`'U`：折叠所有元素后的累积值。
 
 ### reverse(xs: List('T)) -> List('T)
-倒序。
 
-```console
-vela> import std.core
-vela> print(Str(core.reverse([1, 2, 3])))
-[3, 2, 1]
-```
+返回元素顺序反转的新列表。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List('T)`：逆序排列的元素列表。
 
 ### take(xs: List('T), n: Int) -> List('T)
-前 `n` 个。`n <= 0` 给空表。
 
-```console
-vela> import std.core
-vela> print(Str(core.take([1, 2, 3], 2)))
-[1, 2]
-```
+取列表的前 n 个元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `n` `Int`：要保留的元素个数。
+
+**返回值**
+
+`List('T)`：n <= 0 时为空列表；n >= 长度时为原列表；否则为前 n 个元素。
 
 ### drop(xs: List('T), n: Int) -> List('T)
-丢掉前 `n` 个。
 
-```console
-vela> import std.core
-vela> print(Str(core.drop([1, 2, 3], 1)))
-[2, 3]
-```
+跳过列表的前 n 个元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `n` `Int`：要跳过的元素个数。
+
+**返回值**
+
+`List('T)`：n <= 0 时为原列表；n >= 长度时为空列表；否则为剩余元素。
 
 ### take_while(xs: List('T), f: Fn('T) -> Bool) -> List('T)
-从头开始取，直到 `f` 为假。
 
-```console
-vela> import std.core
-vela> print(Str(core.take_while([1, 2, 3, 1], fn(x) = x < 3)))
-[1, 2]
-```
+取列表开头连续满足 f 的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> Bool`：前缀判定，首次为假处停止取元素。
+
+**返回值**
+
+`List('T)`：最长的满足 f 的前缀；全满足时包含所有元素。
 
 ### drop_while(xs: List('T), f: Fn('T) -> Bool) -> List('T)
-丢掉开头满足 `f` 的部分。
 
-```console
-vela> import std.core
-vela> print(Str(core.drop_while([1, 2, 3, 1], fn(x) = x < 3)))
-[3, 1]
-```
+丢弃列表开头连续满足 f 的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> Bool`：前缀判定，首次为假处停止丢弃。
+
+**返回值**
+
+`List('T)`：去掉最长满足 f 的前缀后的剩余元素。
 
 ### concat(xss: List(List('T))) -> List('T)
-展平一层。
 
-```console
-vela> import std.core
-vela> print(Str(core.concat([[1], [2, 3]])))
-[1, 2, 3]
-```
+按顺序连接列表的列表，展平一层。
 
-### flatten(xss: List(List('T))) -> List('T)
-同 `concat`。
+**类型参数**
 
-```console
-vela> import std.core
-vela> print(Str(core.flatten([[1], [2]])))
-[1, 2]
-```
+- `'T`：最内层元素的类型。
+
+**参数**
+
+- `xss` `List(List('T))`：要连接的列表。
+
+**返回值**
+
+`List('T)`：各内层列表按原顺序连接后的元素列表。
 
 ### flat_map(xs: List('T), f: Fn('T) -> List('U)) -> List('U)
-映射后展平一层。
 
-```console
-vela> import std.core
-vela> print(Str(core.flat_map([1, 2], fn(x) = [x, x])))
-[1, 1, 2, 2]
-```
+对每个元素应用 f，再按顺序连接返回的列表。
+
+**类型参数**
+
+- `'T`：输入元素的类型。
+- `'U`：输出元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> List('U)`：把单个元素映射为列表。
+
+**返回值**
+
+`List('U)`：各结果列表按原元素顺序连接并展平一层。
 
 ### any(xs: List('T), f: Fn('T) -> Bool) -> Bool
-有一个满足就真。空表给 `false`。
 
-```console
-vela> import std.core
-vela> print(Str(core.any([1, 2], fn(x) = x > 1)))
-true
-```
+判断列表是否存在满足 f 的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> Bool`：元素判定函数。
+
+**返回值**
+
+`Bool`：任一元素使 f 为真时为 true；空列表为 false。
 
 ### all(xs: List('T), f: Fn('T) -> Bool) -> Bool
-全都满足才真。空表给 `true`。
 
-```console
-vela> import std.core
-vela> print(Str(core.all([1, 2], fn(x) = x > 0)))
-true
-```
+判断列表的所有元素是否都满足 f。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `f` `Fn('T) -> Bool`：元素判定函数。
+
+**返回值**
+
+`Bool`：所有元素都使 f 为真时为 true；空列表为 true。
 
 ### find(xs: List('T), f: Fn('T) -> Bool) -> Int
-第一个满足 `f` 的下标，找不到给 `-1`；要元素就 `xs[下标]`。
 
-```console
-vela> import std.core
-vela> print(Str(core.find([1, 2, 3], fn(x) = x > 1)))
-1
-```
+返回第一个满足 f 的元素下标。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要搜索的列表。
+- `f` `Fn('T) -> Bool`：元素判定函数。
+
+**返回值**
+
+`Int`：第一个满足条件的下标，从 0 开始；没有时为 -1。
 
 ### contains(xs: List('T), x: 'T) -> Bool
-有没有这个元素。结构相等。
 
-```console
-vela> import std.core
-vela> print(Str(core.contains([1, 2], 2)))
-true
-```
+判断列表是否包含指定元素，使用结构相等。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要搜索的列表。
+- `x` `'T`：要查找的值。
+
+**返回值**
+
+`Bool`：存在与 x 结构相等的元素时为 true，否则为 false。
 
 ### index_of(xs: List('T), x: 'T) -> Int
-第一次出现的下标，没有给 `-1`。
 
-```console
-vela> import std.core
-vela> print(Str(core.index_of(["a", "b"], "b")))
-1
-```
+返回指定元素首次出现的下标。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要搜索的列表。
+- `x` `'T`：要查找的值，按结构相等比较。
+
+**返回值**
+
+`Int`：首次出现的下标，从 0 开始；不存在时为 -1。
 
 ### position(xs: List('T), f: Fn('T) -> Bool) -> Int
-第一个满足 `f` 的下标，没有给 `-1`。
 
-```console
-vela> import std.core
-vela> print(Str(core.position([1, 2, 3], fn(x) = x > 1)))
-1
-```
+返回第一个满足 f 的元素下标。
 
-### zip(a: List('T), b: List('U)) -> List(('T, 'U))
-配对，长度取最短。
+**类型参数**
 
-```console
-vela> import std.core
-vela> print(Str(core.zip([1, 2], [10, 20])))
-[(1, 10), (2, 20)]
-```
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要搜索的列表。
+- `f` `Fn('T) -> Bool`：元素判定函数。
+
+**返回值**
+
+`Int`：第一个满足条件的下标，从 0 开始；没有时为 -1。
+
+### zip(xs: List('T), ys: List('U)) -> List(('T, 'U))
+
+将两个列表按下标配成二元组对，长度取较短者。
+
+**类型参数**
+
+- `'T`：第一个列表元素的类型。
+- `'U`：第二个列表元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：第一个列表。
+- `ys` `List('U)`：第二个列表。
+
+**返回值**
+
+`List(('T, 'U))`：按顺序排列的 (xs[i], ys[i])，共 min(len(xs), len(ys)) 个。
 
 ### enumerate(xs: List('T)) -> List((Int, 'T))
-每个元素带上下标。
 
-```console
-vela> import std.core
-vela> print(Str(core.enumerate(["a", "b"])))
-[(0, "a"), (1, "b")]
-```
+为每个元素附上从 0 开始的下标。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List((Int, 'T))`：按原顺序排列的 (下标, 元素) 二元组列表。
 
 ### chunks(xs: List('T), n: Int) -> Result(List(List('T)))
-每 `n` 个切一片，最后一片可能不足。
 
-```console
-vela> import std.core
-vela> print(Str(core.chunks([1, 2, 3, 4, 5], 2)))
-Ok([[1, 2], [3, 4], [5]])
-```
+按固定大小将列表分为连续块。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `n` `Int`：每块最多包含的元素个数。
+
+**返回值**
+
+`Result(List(List('T)))`：n > 0 时为 Ok(分块列表)，最后一块可不足 n 个；n <= 0 时为 Err。
 
 ### windows(xs: List('T), n: Int) -> Result(List(List('T)))
-长度 `n` 的滑动窗口。
 
-```console
-vela> import std.core
-vela> print(Str(core.windows([1, 2, 3], 2)))
-Ok([[1, 2], [2, 3]])
-```
+返回列表所有长度为 n 的连续滑动窗口。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `n` `Int`：窗口长度。
+
+**返回值**
+
+`Result(List(List('T)))`：n > 0 时为 Ok(窗口列表)；n <= 0 时为 Err；n 大于列表长度时 Ok([])。
 
 ### partition(xs: List('T), f: Fn('T) -> Bool) -> (List('T), List('T))
-分成（满足的，不满足的）。
 
-```console
-vela> import std.core
-vela> print(Str(core.partition([1, 2, 3], fn(x) = x % 2 == 0)))
-([2], [1, 3])
-```
+按判定结果将列表分成两组。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要分组的列表。
+- `f` `Fn('T) -> Bool`：为真放入第一组，为假放入第二组。
+
+**返回值**
+
+`(List('T), List('T))`：第一项为满足 f 的元素，第二项为其余元素；两组均保持原相对顺序。
 
 ### dedup(xs: List('T)) -> List('T)
-去掉相邻重复。
 
-```console
-vela> import std.core
-vela> print(Str(core.dedup([1, 1, 2, 2, 1])))
-[1, 2, 1]
-```
+去除列表中相邻的重复元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List('T)`：保留每组相邻相等元素的首个；被其他元素隔开的重复仍保留。
 
 ### unique(xs: List('T)) -> List('T)
-去掉所有重复，保留首次出现。
 
-```console
-vela> import std.core
-vela> print(Str(core.unique([1, 2, 1, 3])))
-[1, 2, 3]
-```
+去除列表中的所有重复元素，保留首次出现。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List('T)`：按首次出现顺序排列的去重结果。
 
 ### intersperse(xs: List('T), sep: 'T) -> List('T)
-元素之间插入 `sep`。
 
-```console
-vela> import std.core
-vela> print(Str(core.intersperse([1, 2, 3], 0)))
-[1, 0, 2, 0, 3]
-```
+在相邻元素之间插入分隔值 sep。
+
+**类型参数**
+
+- `'T`：元素和分隔值的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `sep` `'T`：插入每对相邻元素之间的值。
+
+**返回值**
+
+`List('T)`：含原元素与 n - 1 个 sep，长度为 2n - 1（n > 0）；空列表返回空列表，单元素列表内容不变。
 
 ### scan(xs: List('T), init: 'U, f: Fn('U, 'T) -> 'U) -> List('U)
-累积的每一步，含初值。
 
-```console
-vela> import std.core
-vela> print(Str(core.scan([1, 2, 3], 0, fn(a, x) = a + x)))
-[0, 1, 3, 6]
-```
+从左到右累积每一步的结果，包含初始值。
+
+**类型参数**
+
+- `'T`：列表元素的类型。
+- `'U`：累积值的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `init` `'U`：初始累积值，作为结果首项。
+- `f` `Fn('U, 'T) -> 'U`：接收上一步累积值和当前元素。
+
+**返回值**
+
+`List('U)`：长度为 len(xs) + 1 的累积结果列表，首项为 init。
 
 ### repeat(x: 'T, n: Int) -> List('T)
-重复 `n` 次。
 
-```console
-vela> import std.core
-vela> print(Str(core.repeat("x", 3)))
-["x", "x", "x"]
-```
+返回重复包含 n 个相同元素的列表。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `x` `'T`：要重复的元素。
+- `n` `Int`：重复次数。
+
+**返回值**
+
+`List('T)`：n 个 x 组成的列表；n <= 0 时为空列表。
 
 ### slice(xs: List('T), start: Int, stop: Int) -> List('T)
-半开区间 `[start, stop)`。越界自动裁到边界。
 
-```console
-vela> import std.core
-vela> print(Str(core.slice([1, 2, 3, 4], 1, 3)))
-[2, 3]
-```
+取列表的半开下标区间 [start, stop)。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `start` `Int`：起始下标（包含）；小于 0 时视为 0。
+- `stop` `Int`：结束下标（不包含）；大于长度时视为长度。
+
+**返回值**
+
+`List('T)`：裁剪后区间内的元素；区间为空时返回空列表。
 
 ### insert(xs: List('T), i: Int, x: 'T) -> List('T)
-在下标 `i` 处插入 `x`。
 
-```console
-vela> import std.core
-vela> print(Str(core.insert([1, 3], 1, 2)))
-[1, 2, 3]
-```
+在下标 i 处插入元素 x。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `i` `Int`：插入位置；i <= 0 插到开头，i >= 长度接在末尾。
+- `x` `'T`：要插入的元素。
+
+**返回值**
+
+`List('T)`：插入后的新列表，原元素相对顺序不变。
 
 ### remove_at(xs: List('T), i: Int) -> List('T)
-删掉下标 `i`。
 
-```console
-vela> import std.core
-vela> print(Str(core.remove_at([1, 2, 3], 1)))
-[1, 3]
-```
+删除指定下标处的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `i` `Int`：要删除的下标，从 0 开始。
+
+**返回值**
+
+`List('T)`：删除该元素后的新列表；下标越界（含负数）时返回内容不变的列表。
 
 ### swap(xs: List('T), i: Int, j: Int) -> List('T)
-交换两个位置。
 
-```console
-vela> import std.core
-vela> print(Str(core.swap([1, 2, 3], 0, 2)))
-[3, 2, 1]
-```
+交换指定两个下标处的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `i` `Int`：参与交换的第一个下标。
+- `j` `Int`：参与交换的第二个下标。
+
+**返回值**
+
+`List('T)`：交换后的新列表；任一下标越界（含负数）时返回内容不变的列表。
 
 ### first(xs: List('T), d: 'T) -> 'T
-第一个，空表给 `d`。
 
-```console
-vela> import std.core
-vela> print(Str(core.first([1, 2], 0)))
-1
-```
+返回列表的第一个元素，空列表返回默认值。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `d` `'T`：空列表时返回的默认值。
+
+**返回值**
+
+`'T`：xs[0] 或 d。
 
 ### last(xs: List('T), d: 'T) -> 'T
-最后一个，空表给 `d`。
 
-```console
-vela> import std.core
-vela> print(Str(core.last([1, 2], 0)))
-2
-```
+返回列表的最后一个元素，空列表返回默认值。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `d` `'T`：空列表时返回的默认值。
+
+**返回值**
+
+`'T`：最后一个元素或 d。
 
 ### init(xs: List('T)) -> List('T)
-去掉最后一个。
 
-```console
-vela> import std.core
-vela> print(Str(core.init([1, 2, 3])))
-[1, 2]
-```
+返回去掉最后一个元素后的列表。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List('T)`：除最后一个元素外的所有元素；空列表仍返回空列表。
 
 ### tail(xs: List('T)) -> List('T)
-去掉第一个。
 
-```console
-vela> import std.core
-vela> print(Str(core.tail([1, 2, 3])))
-[2, 3]
-```
+返回去掉第一个元素后的列表。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+
+**返回值**
+
+`List('T)`：除第一个元素外的所有元素；空列表仍返回空列表。
 
 ### nth(xs: List('T), i: Int, d: 'T) -> 'T
-第 `i` 个，越界给 `d`。
 
-```console
-vela> import std.core
-vela> print(Str(core.nth([1, 2], 5, 0)))
-0
-```
+返回指定下标处的元素，越界时返回默认值。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：输入列表。
+- `i` `Int`：要读取的下标，从 0 开始。
+- `d` `'T`：下标越界（含负数）时返回的默认值。
+
+**返回值**
+
+`'T`：xs[i] 或 d。
 
 ### sum(xs: List(Int)) -> Int
-求和。空表给 0。
 
-```console
-vela> import std.core
-vela> print(Str(core.sum([1, 2, 3])))
-6
-```
+返回整数列表中所有元素的和。
+
+**参数**
+
+- `xs` `List(Int)`：要求和的整数列表。
+
+**返回值**
+
+`Int`：所有元素之和；空列表为 0。
 
 ### product(xs: List(Int)) -> Int
-求积。空表给 1。
 
-```console
-vela> import std.core
-vela> print(Str(core.product([2, 3, 4])))
-24
-```
+返回整数列表中所有元素的积。
+
+**参数**
+
+- `xs` `List(Int)`：要求积的整数列表。
+
+**返回值**
+
+`Int`：所有元素之积；空列表为 1。
 
 ### min_by(xs: List('T), f: Fn('T) -> Int) -> Result('T)
-按 `f` 最小的元素。空表报错。
 
-```console
-vela> import std.core
-vela> print(Str(core.min_by([3, 1, 2], fn(x) = x)))
-Ok(1)
-```
+返回使 f 的值最小的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：候选元素列表。
+- `f` `Fn('T) -> Int`：计算比较键的函数。
+
+**返回值**
+
+`Result('T)`：非空时为 Ok(最小的元素)，并列时取靠前者；空列表为 Err("min_by: empty list")。
 
 ### max_by(xs: List('T), f: Fn('T) -> Int) -> Result('T)
-按 `f` 最大的元素。空表报错。
 
-```console
-vela> import std.core
-vela> print(Str(core.max_by([3, 1, 2], fn(x) = x)))
-Ok(3)
-```
+返回使 f 的值最大的元素。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：候选元素列表。
+- `f` `Fn('T) -> Int`：计算比较键的函数。
+
+**返回值**
+
+`Result('T)`：非空时为 Ok(最大的元素)，并列时取靠前者；空列表为 Err("max_by: empty list")。
 
 ### frequencies(xs: List('T)) -> Map('T, Int)
-每个值出现几次。
 
-```console
-vela> import std.core
-vela> print(Str(core.frequencies(["a", "b", "a"])))
-{"a": 2, "b": 1}
-```
+统计列表中各值出现的次数。
+
+**类型参数**
+
+- `'T`：元素的类型，也是结果键的类型。
+
+**参数**
+
+- `xs` `List('T)`：要统计的列表。
+
+**返回值**
+
+`Map('T, Int)`：每个不同值映射到其出现次数，键按首次出现顺序排列。
 
 ### starts_with(xs: List('T), p: List('T)) -> Bool
-是否以 `p` 开头。
 
-```console
-vela> import std.core
-vela> print(Str(core.starts_with([1, 2, 3], [1, 2])))
-true
-```
+判断列表是否以指定前缀开头。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要检查的列表。
+- `p` `List('T)`：候选前缀，按结构相等比较。
+
+**返回值**
+
+`Bool`：xs 的开头等于 p 时为 true；空前缀为 true，前缀长于 xs 时为 false。
 
 ### ends_with(xs: List('T), p: List('T)) -> Bool
-是否以 `p` 结尾。
 
-```console
-vela> import std.core
-vela> print(Str(core.ends_with([1, 2, 3], [3])))
-true
-```
+判断列表是否以指定后缀结尾。
+
+**类型参数**
+
+- `'T`：元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：要检查的列表。
+- `p` `List('T)`：候选后缀，按结构相等比较。
+
+**返回值**
+
+`Bool`：xs 的末尾等于 p 时为 true；空后缀为 true，后缀长于 xs 时为 false。
 
 ### sort(xs: List('T)) -> List('T)
-自然序。全是数字或全是 `Str`。
 
-```console
-vela> import std.core
-vela> print(Str(core.sort([3, 1, 2])))
-[1, 2, 3]
-```
+按自然序升序稳定排序，返回新列表。
 
-### sort_by(xs: List('T), f: Fn('T) -> Int) -> List('T)
-按 `f` 给的键排序，稳定。
+**类型参数**
 
-```console
-vela> import std.core
-vela> print(Str(core.sort_by([3, 1], fn(x) = 0 - x)))
-[3, 1]
-```
+- `'T`：元素的类型；所有元素须同为数值或同为 Str。
 
-## Map
+**参数**
 
-`Map` 是持久化哈希 trie：`core.set` 返回新 map，`m` 不变。常用写法是 `m[k]`
-和 `m[k] = v`（重绑定）。
+- `xs` `List('T)`：要排序的列表。
 
-### get(m: Map('K, 'V), k: 'K, d: 'V) -> 'V
-取出 `k` 对应的值，没有就给 `d`。常用写法是 `m[k]`（键不存在时是运行时诊断）；需要默认值时用 `if core.has(m, k) then m[k] else d`。
+**返回值**
 
-```console
-vela> import std.core
-vela> print(Str(core.get({"a": 1}, "a", 0)))
-1
-```
-
-### get_or(m: Map('K, 'V), k: 'K, d: 'V) -> 'V
-同 `get`。
-
-### set(m: Map('K, 'V), k: 'K, v: 'V) -> Map('K, 'V)
-设一个键。返回新 Map。常用写法是 `m[k] = v`（重绑定，没有可变状态）。
-
-```console
-vela> import std.core
-vela> print(Str(core.set({}, "a", 1)))
-{"a": 1}
-```
-
-### has(m: Map('K, 'V), k: 'K) -> Bool
-有这个键吗。
-
-```console
-vela> import std.core
-vela> print(Str(core.has({}, "a")))
-false
-```
-
-### remove(m: Map('K, 'V), k: 'K) -> Map('K, 'V)
-删一个键。
-
-```console
-vela> import std.core
-vela> print(Str(core.remove({"a": 1}, "a")))
-{}
-```
+`List('T)`：升序排列的新列表，相等元素保持原相对顺序；混合不可比较的元素触发运行时诊断。
 
 ### keys(m: Map('K, 'V)) -> List('K)
-所有键，哈希顺序。
 
-```console
-vela> import std.core
-vela> print(Str(core.keys({"a": 1})))
-["a"]
-```
+按键的迭代顺序返回 Map 的所有键。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要取键的 Map。
+
+**返回值**
+
+`List('K)`：包含所有键的新列表。
 
 ### values(m: Map('K, 'V)) -> List('V)
-所有值，哈希顺序。
 
-```console
-vela> import std.core
-vela> print(Str(core.values({"a": 1})))
-[1]
-```
+按键的迭代顺序返回 Map 的所有值。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要取值的 Map。
+
+**返回值**
+
+`List('V)`：包含所有值的新列表。
+
+### has(m: Map('K, 'V), k: 'K) -> Bool
+
+判断 Map 是否包含指定键。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要检查的 Map。
+- `k` `'K`：要查找的键。
+
+**返回值**
+
+`Bool`：存在与 k 相等的键时为 true，否则为 false。
+
+### remove(m: Map('K, 'V), k: 'K) -> Map('K, 'V)
+
+返回删除指定键后的新 Map，不修改原 Map。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：输入 Map。
+- `k` `'K`：要删除的键。
+
+**返回值**
+
+`Map('K, 'V)`：不含 k 的新 Map；k 不存在时内容与原 Map 相同。
+
+### get_or(m: Map('K, 'V), k: 'K, d: 'V) -> 'V
+
+按键查找 Map 的值，键缺失时返回默认值。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要查询的 Map。
+- `k` `'K`：要查找的键。
+- `d` `'V`：键不存在时返回的默认值。
+
+**返回值**
+
+`'V`：m 中 k 的值或 d；与 get 语义相同。
 
 ### len(m: Map('K, 'V)) -> Int
-键的数量。
 
-```console
-vela> import std.core
-vela> print(Str(core.len({})))
-0
-```
+返回 Map 中键值对的数量。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要计数的 Map。
+
+**返回值**
+
+`Int`：键值对的数量。
 
 ### is_empty(m: Map('K, 'V)) -> Bool
-是不是没有键。
 
-```console
-vela> import std.core
-vela> print(Str(core.is_empty({})))
-true
-```
+判断 Map 是否为空。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要检查的 Map。
+
+**返回值**
+
+`Bool`：不含任何键值对时为 true，否则为 false。
 
 ### merge(a: Map('K, 'V), b: Map('K, 'V)) -> Map('K, 'V)
-合并，`b` 的键覆盖 `a` 的。
 
-```console
-vela> import std.core
-vela> print(Str(core.merge({"a": 1}, {"a": 2})))
-{"a": 2}
-```
+合并两个 Map，重叠键以 b 的值为准。
 
-### filter(m: Map('K, 'V), f: Fn('K, 'V) -> Bool) -> Map('K, 'V)
-保留满足的键值对。
+**类型参数**
 
-```console
-vela> import std.core
-vela> print(Str(core.filter({"a": 1, "b": 2}, fn(k, v) = v > 1)))
-{"b": 2}
-```
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `a` `Map('K, 'V)`：先取条目的 Map。
+- `b` `Map('K, 'V)`：后写入、覆盖重叠键的 Map。
+
+**返回值**
+
+`Map('K, 'V)`：a 的顺序在前，b 的新键接在后。
 
 ### map_values(m: Map('K, 'V), f: Fn('V) -> 'U) -> Map('K, 'U)
-变换所有值。
 
-```console
-vela> import std.core
-vela> print(Str(core.map_values({"a": 1}, fn(v) = v * 2)))
-{"a": 2}
-```
+对 Map 的所有值应用 f，保持键和迭代顺序不变。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：输入值的类型。
+- `'U`：输出值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：输入 Map。
+- `f` `Fn('V) -> 'U`：值的变换函数。
+
+**返回值**
+
+`Map('K, 'U)`：键不变、值为 f(v) 的新 Map。
 
 ### map_keys(m: Map('K, 'V), f: Fn('K) -> 'L) -> Map('L, 'V)
-变换所有键。新键撞上时后者胜。
 
-```console
-vela> import std.core
-vela> print(Str(core.map_keys({"a": 1}, fn(k) = k + "!")))
-{"a!": 1}
-```
+对 Map 的所有键应用 f，保留对应的值。
+
+**类型参数**
+
+- `'K`：输入键的类型。
+- `'L`：输出键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：输入 Map。
+- `f` `Fn('K) -> 'L`：键的变换函数。
+
+**返回值**
+
+`Map('L, 'V)`：新键组成的新 Map；新键冲突时后遍历的条目覆盖前者。
 
 ### invert(m: Map('K, 'V)) -> Map('V, 'K)
-键值互换。值重复时后者胜。
 
-```console
-vela> import std.core
-vela> print(Str(core.invert({"a": 1})))
-{1: "a"}
-```
+交换 Map 的键和值。
+
+**类型参数**
+
+- `'K`：原键的类型，成为新值的类型。
+- `'V`：原值的类型，成为新键的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：输入 Map。
+
+**返回值**
+
+`Map('V, 'K)`：值为重复键时，后遍历的条目覆盖前者。
 
 ### from_entries(es: List(('K, 'V))) -> Map('K, 'V)
-从键值对列表构造。键重复时后者胜。
 
-```console
-vela> import std.core
-vela> print(Str(core.from_entries([("a", 1)])))
-{"a": 1}
-```
+从键值对列表构造 Map。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `es` `List(('K, 'V))`：按顺序插入的键值对。
+
+**返回值**
+
+`Map('K, 'V)`：重复键取最后一个值，键的位置保留首次出现的位置。
 
 ### update(m: Map('K, 'V), k: 'K, f: Fn('V) -> 'V) -> Result(Map('K, 'V))
-改一个键的值。键不存在时报错。
 
-```console
-vela> import std.core
-vela> print(Str(core.update({"a": 1}, "a", fn(v) = v + 1)))
-Ok({"a": 2})
-```
+用 f 更新 Map 中已存在的键。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：输入 Map，保持不变。
+- `k` `'K`：要更新的键。
+- `f` `Fn('V) -> 'V`：以原值为参数计算新值。
+
+**返回值**
+
+`Result(Map('K, 'V))`：键存在时为 Ok(更新后的新 Map)，否则为 Err("update: key not found")。
 
 ### each(m: Map('K, 'V), f: Fn('K, 'V) -> Nil) -> Nil
-对每个键值对执行 `f`。
 
-```console
-vela> import std.core
-vela> print(Str(core.each({"a": 1}, fn(k, v) = print(k))))
-a
-Nil
-```
+对 Map 的每个键值对调用 f，仅用于副作用。
+
+**类型参数**
+
+- `'K`：键的类型。
+- `'V`：值的类型。
+
+**参数**
+
+- `m` `Map('K, 'V)`：要遍历的 Map。
+- `f` `Fn('K, 'V) -> Nil`：按键值对调用的函数，返回值被忽略。
+
+**返回值**
+
+`Nil`：遍历结束后返回 Nil。
+
+## 值
+
+### sort_by
+
+按 f 计算的键升序稳定排序，返回新列表。
+
+### get
+
+按键查找 Map 的值，键缺失时返回默认值。
+
+### set
+
+返回将指定键设为指定值的新 Map。

@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.take_while([1, 2, 3, 1], fn(x) = x < 3)))

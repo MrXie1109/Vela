@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.get({"a": 1}, "a", 0)))

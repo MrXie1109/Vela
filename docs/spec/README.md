@@ -48,8 +48,8 @@ The per-module standard library reference is in
 
 ## Version and status
 
-The normative clauses currently match the implementation: the 46 cases in
-`goal/run.py` are green, and every example in this specification has been run
+Known differences from the implementation are tracked by the audit reports in
+`docs/proposals/audit-*.md`; the console examples in this specification are run
 against `build/vela.exe`.
 
 Recent changes worth knowing about (for returning readers):

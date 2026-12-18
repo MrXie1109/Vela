@@ -1,3 +1,0 @@
-import std.path
-
-print(Str(path.extension("a/b.txt")))

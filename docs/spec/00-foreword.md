@@ -54,5 +54,5 @@ Stated up front so nobody has to look for it:
 
 ## 0.4 Version
 
-This document corresponds to implementation version `0.5`. Chapter numbers do not
+This document corresponds to implementation version `0.2.0`. Chapter numbers do not
 change with the version; new clauses take new numbers and never reuse an old one.

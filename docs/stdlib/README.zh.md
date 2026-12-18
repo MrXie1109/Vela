@@ -1,6 +1,6 @@
 # Vela 标准库接口
 
-每个函数一行签名、一句说明、一个例子。
+模块页由 `tools/gen_stdlib_docs.py` 根据 `lib/std/*.vela` 中的形式化 `# ===` 注释自动生成；要改内容请改源码注释后重新运行生成脚本。
 
 约定：
 
@@ -17,7 +17,7 @@
 
 | 模块 | 导出数 | 内容 |
 |---|---|---|
-| [core](core.zh.md) | 74 | 核心集合：唯一的 `Result(T)` 定义与组合子、List 函数、Map 函数，以及它们之间的重载 |
+| [core](core.zh.md) | 74 | 核心集合：唯一的 `Result('T)` 定义与组合子、List 函数、Map 函数，以及它们之间的重载 |
 | [string](string.zh.md) | 40 | 字符串：切分、查找、大小写、补齐、解析 |
 | [iter](iter.zh.md) | 23 | 惰性迭代器：构造、变换、终结器（成员方法与模块函数） |
 | [set](set.zh.md) | 17 | 内置 `Set` 之上的集合运算：增删、并交差、折叠 |
@@ -56,7 +56,7 @@
 这些不需要 import。
 
 ### length(x) -> Int
-`List` / `Tuple` / `Map` / `Str` 的长度。`Str` 按码点算，`Map` 给键数。
+`List` / `Tuple` / `Map` / `Set` / `Str` / `Bytes` / `Range` 的长度。`Str` 按码点算，`Map` 和 `Set` 给元素数。
 
 ```console
 vela> print(Str(length([1, 2, 3])))
@@ -66,7 +66,7 @@ vela> print(Str(length("中文")))
 ```
 
 ### append(a: List('T), b: List('T)) -> List('T)
-两个列表拼接。两个 `Str` 也能拼接；两类混用报错。
+两个列表拼接。两个 `Str` 或两个 `Bytes` 也能拼接；不同种类混用报错。
 
 ```console
 vela> print(Str(append([1, 2], [3])))
@@ -127,8 +127,7 @@ hi
     assert(1 + 1 == 2, "math works")
 
 ### format(tpl: Str, args: List(Any)) -> Str
-`{}` 按顺序替换。只认裸的 `{}`：`{:<8}` 会原样吐出来，多余的实参被静默
-丢弃 —— 格式说明符写错不会报错，只会悄悄少东西。
+支持 `{[index][:spec]}`：填充字符、对齐（`<`、`>`、`^`）、符号、`#`、补零、宽度、精度，以及类型 `b B o d x X a A e E f F g G s`。字面花括号写 `{{` / `}}`。格式说明符写错、缺实参或多实参都返回 `Err(Str)`（未被检查的结果会中止）。
 
 ```console
 vela> print(Str(format("{} + {} = {}", [1, 2, 3])))

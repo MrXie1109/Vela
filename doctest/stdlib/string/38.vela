@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.to_snake("fooBar")))

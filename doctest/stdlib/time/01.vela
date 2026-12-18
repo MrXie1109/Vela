@@ -1,3 +1,0 @@
-import std.time
-
-print(Str(time.from_unix_ms(0)))

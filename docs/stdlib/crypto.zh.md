@@ -1,44 +1,99 @@
 ## crypto
 
-摘要、HMAC、恒定时间比较与安全随机。实现在 `src/ext/crypto.c`（自包含的
-SHA-512 / SHA-256 / HMAC-SHA256，不依赖外部密码库）；`random_bytes` 走宿主的
-安全随机源（Windows 用 `BCryptGenRandom`，其他平台读 `/dev/urandom`）。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/crypto.vela 的形式化注释自动生成，请勿手改。 -->
 
-约定：
+## 函数
 
-- `sha512` / `hmac_sha256` 返回小写十六进制 `Str`，都收 `Str` 或 `Bytes`，按字节
-  算，不看码点。
-- `constant_time_eq` 对 `Str` 或 `Bytes` 做恒定时间比较；长度不同直接 `false`。
-- `random_bytes(n)` 返回 `Result(Bytes)`；`n` 非法、内存不足、随机源失败都是 `Err`。
+### sha512
 
-```vela
-import std.crypto
+#### sha512(s: Str) -> Str
 
-digest = crypto.sha512("abc")
-print(Str(length(digest)))                    # 128 个十六进制字符
-print(Str(crypto.constant_time_eq(b"abc", b"abc")))  # true
-print(crypto.hmac_sha256("key", "message"))
-```
+计算字符串字节的 SHA-512 摘要。
 
-### sha512(s: Str) -> Str
-SHA-512 摘要，小写十六进制（128 个字符）。另有重载 `sha512(b: Bytes) -> Str`。
+**参数**
 
-### hmac_sha256(key: Str, msg: Str) -> Str
-HMAC-SHA256（RFC 2104），小写十六进制（64 个字符）。超过块长度的 key 会先哈希。
-另有 `Bytes` 版本：`hmac_sha256(key: Bytes, msg: Bytes) -> Str`。
+- `s` `Str`：输入字符串，按 UTF-8 字节计算
 
-### constant_time_eq(a: Str, b: Str) -> Bool
-面向密钥的恒定时间比较；内容相等给 `true`。另有重载
-`constant_time_eq(a: Bytes, b: Bytes) -> Bool`。
+**返回值**
+
+`Str`：128 个小写十六进制字符组成的摘要
+
+#### sha512(b: Bytes) -> Str
+
+计算字节串的 SHA-512 摘要。
+
+**参数**
+
+- `b` `Bytes`：输入字节串
+
+**返回值**
+
+`Str`：128 个小写十六进制字符组成的摘要
+
+### hmac_sha256
+
+#### hmac_sha256(key: Str, msg: Str) -> Str
+
+计算字符串的 HMAC-SHA256（RFC 2104）。
+
+**参数**
+
+- `key` `Str`：密钥，按字节使用
+- `msg` `Str`：消息，按字节使用
+
+**返回值**
+
+`Str`：64 个小写十六进制字符组成的认证码
+
+#### hmac_sha256(key: Bytes, msg: Bytes) -> Str
+
+计算字节串的 HMAC-SHA256（RFC 2104）。
+
+**参数**
+
+- `key` `Bytes`：密钥字节串
+- `msg` `Bytes`：消息字节串
+
+**返回值**
+
+`Str`：64 个小写十六进制字符组成的认证码
+
+### constant_time_eq
+
+#### constant_time_eq(a: Str, b: Str) -> Bool
+
+以恒定时间比较两个字符串的字节内容是否相等。
+
+**参数**
+
+- `a` `Str`：第一个字符串
+- `b` `Str`：第二个字符串
+
+**返回值**
+
+`Bool`：内容相等为 true；长度不同直接为 false，长度相同时比较耗时不随首个差异位置变化
+
+#### constant_time_eq(a: Bytes, b: Bytes) -> Bool
+
+以恒定时间比较两个字节串是否相等。
+
+**参数**
+
+- `a` `Bytes`：第一个字节串
+- `b` `Bytes`：第二个字节串
+
+**返回值**
+
+`Bool`：内容相等为 true；长度不同直接为 false，长度相同时比较耗时不随首个差异位置变化
 
 ### random_bytes(n: Int) -> Result(Bytes)
-`n` 个密码学安全随机字节。`n < 0`（或分配 / 随机源失败）给 `Err`；`n == 0`
-给 `Ok(b"")`。
 
-```vela
-import std.crypto
+从操作系统安全随机源生成指定长度的随机字节。
 
-match crypto.random_bytes(16)
-  Ok(b) => print(Str(length(b)))              # 16
-  Err(e) => print(e)
-```
+**参数**
+
+- `n` `Int`：字节数，须为 0 到 67108864（64 MiB）之间的整数
+
+**返回值**
+
+`Result(Bytes)`：成功为 Ok(n 个随机字节，n == 0 时为空串)；n 为负、超过 64 MiB 上限、内存不足或随机源失败时为 Err

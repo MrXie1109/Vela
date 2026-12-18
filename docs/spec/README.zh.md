@@ -42,8 +42,8 @@
 
 ## 版本与状态
 
-当前版本的规范性条款已经和实现对齐：`goal/run.py` 的 46 个用例全绿，规范里
-所有示例都对着 `build/vela.exe` 实际跑过。
+规范与实现仍有已知差异，审计以 `docs/proposals/audit-*.md` 为准；规范里的
+console 示例会对 `build/vela.exe` 实际运行验证。
 
 几处最近变动（老读者注意）：
 

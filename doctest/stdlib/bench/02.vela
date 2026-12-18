@@ -1,5 +1,0 @@
-import std.bench
-
-match bench.measure(fn() = 1, reps = 0)
-  Ok(_) => print("unexpected")
-  Err(m) => print(m)

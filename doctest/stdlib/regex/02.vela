@@ -1,3 +1,0 @@
-import std.regex
-
-print(Str(regex.find("a+b", "xaab")))

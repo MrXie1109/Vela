@@ -28,8 +28,12 @@ show(v: Any) -> Str =
 say(msg: Str, tail: Str) -> Str =
   if msg == "" then tail else msg + ": " + tail
 
-# eq(actual, expected, msg = "") -> Nil
-# 相等判断用 ==。不等时断言失败, 消息里有期望值与实际值。
+# 断言两个值用 `==` 比较相等。
+# ===
+# actual: Any -- 实际值。
+# expected: Any -- 期望值。
+# msg: Str -- 失败消息的可选前缀，默认为空串。
+# return: Nil -- 相等时无副作用；不等时触发断言失败，消息含期望值、实际值及非空前缀。
 eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
   if actual == expected then
     Nil
@@ -37,7 +41,12 @@ eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
     assert(false, say(msg, "expected " + show(expected) + ", got " + show(actual)))
     Nil
 
-# neq(actual, expected, msg = "") -> Nil
+# 断言两个值用 `!=` 比较不相等。
+# ===
+# actual: Any -- 实际值。
+# expected: Any -- 不应与之相等的值。
+# msg: Str -- 失败消息的可选前缀，默认为空串。
+# return: Nil -- 不相等时无副作用；相等时触发断言失败，消息含期望之外的值及非空前缀。
 neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
   if actual != expected then
     Nil
@@ -45,8 +54,13 @@ neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
     assert(false, say(msg, "expected anything but " + show(expected)))
     Nil
 
-# approx(actual, expected, eps, msg = "") -> Nil
-# 浮点/整数都可: |actual - expected| <= eps 算通过。
+# 断言数值近似相等，允许误差为 eps。
+# ===
+# actual: Any -- 实际数值（整数或浮点）。
+# expected: Any -- 期望数值（整数或浮点）。
+# eps: Float -- 允许的最大绝对误差。
+# msg: Str -- 失败消息的可选前缀，默认为空串。
+# return: Nil -- 当 `|actual - expected| <= eps` 时通过，否则触发断言失败并报告期望值、误差与实际值。
 approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
   if math.abs(actual - expected) <= eps then
     Nil
@@ -54,7 +68,11 @@ approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
     assert(false, say(msg, "expected " + show(expected) + " +- " + Str(eps) + ", got " + show(actual)))
     Nil
 
-# is_true(cond, msg = "") -> Nil
+# 断言条件为真。
+# ===
+# cond: Bool -- 待检查的条件。
+# msg: Str -- 失败消息的可选前缀，默认为空串。
+# return: Nil -- cond 为 true 时通过，否则触发断言失败并报告 `expected true, got false`。
 is_true(cond: Bool, msg: Str = "") -> Nil =
   if cond then
     Nil
@@ -62,7 +80,11 @@ is_true(cond: Bool, msg: Str = "") -> Nil =
     assert(false, say(msg, "expected true, got false"))
     Nil
 
-# is_false(cond, msg = "") -> Nil
+# 断言条件为假。
+# ===
+# cond: Bool -- 待检查的条件。
+# msg: Str -- 失败消息的可选前缀，默认为空串。
+# return: Nil -- cond 为 false 时通过，否则触发断言失败并报告 `expected false, got true`。
 is_false(cond: Bool, msg: Str = "") -> Nil =
   if cond then
     assert(false, say(msg, "expected false, got true"))
@@ -70,7 +92,10 @@ is_false(cond: Bool, msg: Str = "") -> Nil =
   else
     Nil
 
-# fail(msg) -> Nil: 直接让这条用例失败。
+# 直接让当前测试断言失败。
+# ===
+# msg: Str -- 失败消息正文。
+# return: Nil -- 正常不返回；调用 assert(false, msg) 触发失败。
 fail(msg: Str) -> Nil =
   assert(false, msg)
   Nil

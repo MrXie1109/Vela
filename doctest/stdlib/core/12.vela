@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.flat_map([1, 2], fn(x) = [x, x])))

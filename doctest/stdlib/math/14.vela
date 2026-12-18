@@ -1,4 +1,0 @@
-import std.math
-
-print(Str(math.pow(3.0, 2.0)))
-print(Str(math.pow(2, 10)))

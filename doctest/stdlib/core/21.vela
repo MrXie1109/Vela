@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.chunks([1, 2, 3, 4, 5], 2)))

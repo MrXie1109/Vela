@@ -1,37 +1,66 @@
 ## random
 
-```vela
-import std.random
-```
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/random.vela 的形式化注释自动生成，请勿手改。 -->
 
-A thread-local generator. There is no seed and no state to manage; every call
-draws the next value.
-
-Chinese version: [random.zh.md](random.zh.md)
+## 函数
 
 ### int(lo: Int, hi: Int) -> Int
-An integer in `[lo, hi)`. `lo == hi` returns `lo`.
 
-    random.int(1, 7)                # 1 to 6
+生成指定半开区间内的随机整数。
+
+**参数**
+
+- `lo` `Int`：区间下界（包含）。
+- `hi` `Int`：区间上界（不包含）。
+
+**返回值**
+
+`Int`：hi > lo 时按均匀分布返回 [lo, hi) 内的整数；hi <= lo 时返回 lo。
 
 ### float() -> Float
-A float in `[0.0, 1.0)`.
 
-    random.float()
+生成 [0, 1) 区间内的随机浮点数。
+
+**返回值**
+
+`Float`：用 53 位随机尾数生成、均匀分布于 [0, 1) 的 Float。
 
 ### bool() -> Bool
-True or false.
 
-    random.bool()
+生成随机布尔值。
+
+**返回值**
+
+`Bool`：由线程局部随机发生器的低位生成的 true 或 false。
 
 ### choice(xs: List('T)) -> 'T
-One element at random. An empty list is an error.
 
-    random.choice([1, 2, 3])
+从非空列表中均匀随机选出一个元素。
+
+**类型参数**
+
+- `'T`：列表元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：非空候选列表。
+
+**返回值**
+
+`'T`：随机选中的一个元素副本；空列表触发运行时诊断。
 
 ### shuffle(xs: List('T)) -> List('T)
-Shuffled copy; the argument is not changed.
 
-    random.shuffle([1, 2, 3])
+返回包含列表全部元素的新随机排列。
 
----
+**类型参数**
+
+- `'T`：列表元素的类型。
+
+**参数**
+
+- `xs` `List('T)`：候选元素列表，保持不变。
+
+**返回值**
+
+`List('T)`：Fisher-Yates 洗牌后的新列表，包含与原列表相同的元素；空列表和单元素列表原样复制。

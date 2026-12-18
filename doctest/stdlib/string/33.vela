@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.pad_end("7", 3, "0")))

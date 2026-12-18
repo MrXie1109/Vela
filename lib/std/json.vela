@@ -303,6 +303,10 @@ jdocument(self, s) =
       k = jskip_ws(s, nx)
       if k < length(s) then jerr(s, k, "trailing garbage after value") else (ok, v, nx)
 
+# 解析 JSON 文本为对应的 Vela 值。
+# ===
+# s: Str -- 待解析的 JSON 文本（按 UTF-8 字节串透传）
+# return: Ok(Any) | Err(Str) -- 成功为 Ok(值)：对象转 Map、数组转 List、整数转 Int、带小数或指数转 Float、null 转 Nil；失败为 Err(带字节偏移的错误消息)
 parse(s: Str) -> Ok(Any) | Err(Str) =
   (ok, v, _) = jdocument(jvalue, s)
   if ok then Ok(v) else Err(v)
@@ -396,6 +400,10 @@ jemit(d, v) =
   else if t == "Tuple" then jemit_array(jemit, d + 1, v)
   else jdiag("stringify: cannot serialize value of type " + t)
 
+# 把 Vela 值序列化为紧凑 JSON 文本。
+# ===
+# v: Any -- 要序列化的值，支持 Nil、Bool、Int、Float、Str、List、Tuple、Map 和 Record
+# return: Str -- 无多余空白的 JSON 文本，对象键按键名排序，非 ASCII 字符原样输出；遇到 NaN/Inf、非 Str 键、不支持的类型或嵌套过深时 panic
 stringify(v: Any) -> Str = jemit(0, v)
 
 # ---------- pretty ----------
@@ -453,12 +461,21 @@ jp_emit(k, v, d) =
   else if t == "Tuple" then jp_array(k, d, v)
   else jdiag("pretty: cannot serialize value of type " + t)
 
+# 把 Vela 值序列化为带缩进的多行 JSON 文本。
+# ===
+# v: Any -- 要格式化的值，可序列化类型同 stringify
+# indent: Int -- 每层缩进的空格数；<= 0 时退回紧凑输出
+# return: Str -- 多行 JSON 文本，非空容器每个元素一行、空容器写作 [] 或 {}，对象键按键名排序；panic 条件同 stringify
 pretty(v: Any, indent: Int) -> Str = if indent <= 0 then jemit(0, v) else jp_emit(indent, v, 0)
 
 # ---------- is_valid ----------
 #
 # 只问"能不能解析", 值本身扔掉。错误消息留在 parse 那边, 这里看一眼就够了。
 
+# 判断一段文本是否为合法 JSON。
+# ===
+# s: Str -- 待检查的文本
+# return: Bool -- parse 能成功解析时为 true，否则为 false
 is_valid(s: Str) -> Bool =
   match parse(s)
     Ok(_) => true
@@ -513,6 +530,12 @@ jpath_lookup(v, segs, i) =
     (ok, next) = jpath_step(v, segs[i])
     if ok then jpath_lookup(next, segs, i + 1) else (false, Nil)
 
+# 按点分路径从嵌套的 Map、List 或 Tuple 中取值。
+# ===
+# v: Any -- 查找的根值
+# path: Str -- 以 '.' 分隔的路径段；Map 按字符串键取，List/Tuple 按十进制非负下标取；空路径返回 v 本身
+# d: Any -- 任一段取不到时返回的默认值
+# return: Any -- 找到的值；键不存在、下标越界、段不是数字或中途遇到非容器时返回 d
 get_path(v: Any, path: Str, d: Any) -> Any =
   segs = jpath_segs(path)
   if length(segs) == 0 then v
@@ -532,4 +555,9 @@ jmerge(a, b) =
       acc[key] = if core.has(acc, key) then jmerge(acc[key], v) else v
       acc
 
+# 深合并两个值：两边同为 Map 时递归合并，否则由 b 覆盖。
+# ===
+# a: Any -- 左值，不被修改
+# b: Any -- 右值，同名键的值以 b 为准
+# return: Any -- 合并后的新 Map；两边不都是 Map 时直接返回 b，嵌套时只有两边都是 Map 的键才递归合并
 merge(a: Any, b: Any) -> Any = jmerge(a, b)

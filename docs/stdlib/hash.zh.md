@@ -1,32 +1,53 @@
 ## hash
 
-```console
-vela> import std.hash
-vela> print(Str(hash.sha256("abc")))
-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
-```
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/hash.vela 的形式化注释自动生成，请勿手改。 -->
+
+## 函数
+
+### sha256(s: Str) -> Str
+
+计算字符串底层字节的 SHA-256 摘要。
+
+**参数**
+
+- `s` `Str`：要计算摘要的文本，底层字节原样参与计算，不做编码转换。
+
+**返回值**
+
+`Str`：64 个小写十六进制字符组成的 SHA-256 摘要。
 
 ### md5(s: Str) -> Str
-字符串的 MD5。
 
-```console
-vela> import std.hash
-vela> print(Str(hash.md5("abc")))
-900150983cd24fb0d6963f7d28e17f72
-```
+计算字符串底层字节的 MD5 摘要。
+
+**参数**
+
+- `s` `Str`：要计算摘要的文本，底层字节原样参与计算，不做编码转换。
+
+**返回值**
+
+`Str`：32 个小写十六进制字符组成的 MD5 摘要。
 
 ### crc32(s: Str) -> Int
-32 位校验和。
 
-```console
-vela> import std.hash
-vela> print(Str(hash.crc32("abc")))
-891568578
-```
+计算字符串底层字节的 CRC-32 校验值。
+
+**参数**
+
+- `s` `Str`：要计算校验值的文本，底层字节原样参与计算，不做编码转换。
+
+**返回值**
+
+`Int`：CRC-32 的无符号 32 位结果，以非负 Int 返回，而非十六进制串。
 
 ### sha256_file(path: Str) -> Ok(Str) | Err(Str)
-文件内容的 SHA-256。
 
-    hash.sha256_file("a.bin")       # Ok("…")
+读取文件的全部原始字节并计算 SHA-256 摘要。
 
----
+**参数**
+
+- `path` `Str`：要读取的文件路径；空路径视为错误。
+
+**返回值**
+
+`Ok(Str) | Err(Str)`：读取成功时为 Ok(64 个小写十六进制字符组成的摘要)；空路径、打开失败、读失败或内存不足时为 Err。

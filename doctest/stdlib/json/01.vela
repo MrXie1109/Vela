@@ -1,3 +1,0 @@
-import std.json
-
-print(Str(json.parse("[1, 2]")))

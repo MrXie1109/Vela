@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.nth([1, 2], 5, 0)))

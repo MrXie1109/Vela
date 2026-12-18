@@ -47,7 +47,7 @@ vela> add(1, 2)
 
 ## 2. Values
 
-Fifteen kinds, in five groups:
+Sixteen kinds, in five groups:
 
 | Group | Values |
 |---|---|
@@ -428,9 +428,7 @@ vela> area(s: Shape) -> Float =
 area = fn(Shape) -> Float
 ```
 
-A zero-argument constructor is `Empty`, **not** `Empty()`.
-
-### Constructor names
+A zero-argument constructor is written `Empty`; the current implementation also accepts `Empty()`.
 
 [//]: # (language/17.vela)
 ```console
@@ -445,8 +443,8 @@ vela> g(Dup(1))
 vela> h(Dup("x"))
 = Dup("x")
 ```
-```
-```
+
+### Constructor names
 
 **Two types may share a constructor name.** `type A = Dup(Int)` and
 `type B = Dup(Str)` can coexist; `Dup` is resolved by context — the expected type
@@ -483,9 +481,10 @@ vela> for x in 1..5 => x * x
 = [1, 4, 9, 16, 25]
 ```
 
-`[1..10]` builds a list; `1..10` is a **lazy `Range`** holding only its two
-endpoints. A range is closed at both ends and iterates by index — `1..1000000`
-costs nothing to create.
+`[1..10]` builds a list; `1..10` is a `Range` holding only its two endpoints,
+closed at both ends. Creating it expands nothing; operations that iterate or
+convert it (such as `for` or `length`) materialize a `List`, and more than
+50,000,000 elements fail with `range is too large to materialize`.
 
 ### Map
 
@@ -710,8 +709,10 @@ vela> 1 << 70
 Bitwise `&` `|` `^` `<<` `>>` work on integers and require them non-negative —
 there is no agreed two's-complement reading for negatives, so rather than guess,
 it errors. Shifting past 64 bits **promotes to a big integer**, so `1 << 70` is
-exact. Precedence follows C: `2 * 3 | 1` is `(2 * 3) | 1` = 7, and `|` `^` `&`
-bind looser than comparison but tighter than `..`.
+exact. Precedence, loose to tight: comparison, `|`, `^`, `&`, `..`, additive,
+multiplicative. Thus `1 | 2 == 3` is `(1 | 2) == 3` (true), `1 | 2..4` is
+`1 | (2..4)` (a type error: a range cannot be ORed), and `2 * 3 | 1` is still
+`(2 * 3) | 1` = 7.
 
 ---
 
@@ -916,11 +917,11 @@ argument.
 | `io` | `read_line` `write_err` |
 | `time` | `now_ms` `now_us` `now_ns` `monotonic_ms` `sleep_ms` `unix_ms` |
 | `net` | `get` `post` `head` `request` `download` |
-| `path` | `join` `dirname` `basename` `ext` `normalize` `relative` `match_glob` |
+| `path` | `join` `dirname` `basename` `extension` `normalize` `relative` `match_glob` |
 | `os` | `args` `env` `cwd` `chdir` `pid` `platform` `hostname` `exit` |
 | `date` | UTC calendar math over epoch milliseconds |
-| `hash` | `sha256` `sha256_file` `md5` |
-| `regex` | `is_match` `find` `capture` `capture_all` `split` `replace` |
+| `hash` | `sha256` `sha256_file` `md5` `crc32` |
+| `regex` | `is_match` `find` `captures` `capture_all` `split` `replace` |
 | `csv` | `parse` `parse_with` `stringify` |
 | `random` | `int` `float` `bool` `choice` `shuffle` |
 | `memory` | `alloc` `free` `read` `write` `aread` `awrite` `aexchange` (mutable cells, pointer is `Int`) |

@@ -18,27 +18,57 @@ import std.core (Result)
 
 export args, env, set_env, exit, platform, hostname, pid, cwd, chdir, system
 
+# 返回运行时保存的脚本参数快照。
+# ===
+# return: List(Str) -- 传给脚本的参数列表，不含程序名与脚本名。
 args() -> List(Str) = __builtins.os.args()
 
+# 读取当前进程的环境变量。
+# ===
+# name: Str -- 环境变量名，不能为空串。
+# return: Ok(Str) | Err(Str) -- 变量存在时为 Ok(值)，空名称或未设置时为 Err(Str)。
 env(name: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_os_env"
 
+# 设置当前进程的环境变量，已有同名变量会被覆盖。
+# ===
+# name: Str -- 环境变量名，不能为空串。
+# value: Str -- 要设置的值；Windows 下空串会删除该变量，POSIX 下保留为空串值。
+# return: Ok(Nil) | Err(Str) -- 设置成功为 Ok(Nil)，名称为空或系统调用失败为 Err(Str)。
 set_env(name: Str, value: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_os_set_env"
 
-# exit 留在内建里: 它要做的是"排空输出队列 -> 让 VM 正常收摊 -> 退进程"。
-# 外部函数只会 exit(3), 那时 worker 线程还在跑, 队列还没排空, 退出阶段直接
-# 抛 std::system_error。
+# 立即终止当前进程的函数值，退出前会排空有界输出队列并刷新标准流。
+# ===
+# return: Fn(Int) -> Nil -- 接收整数退出码并结束进程的宿主函数；调用后不返回。
 exit: Fn(Int) -> Nil = __builtins.os.exit
 
+# 获取当前操作系统平台标识。
+# ===
+# return: Str -- 编译目标为 Windows 时是 `windows`，macOS 时是 `macos`，其他平台是 `linux`。
 platform() -> Str = extern "vela:libvela" "vela_os_platform"
 
+# 获取本机主机名。
+# ===
+# return: Ok(Str) | Err(Str) -- 成功为 Ok(主机名)，系统调用失败为 Err(Str)。
 hostname() -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_os_hostname"
 
+# 获取当前进程标识符。
+# ===
+# return: Int -- 当前进程的操作系统 PID。
 pid() -> Int = extern "vela:libvela" "vela_os_pid"
 
-# 跑一条 shell 命令, 给退出码。`main` 返回 Err 不会影响进程退出码, 想让 CI
-# 知道失败了就用它: os.system("...") 拿到非零再 os.exit。
+# 刷新已有输出后经系统 shell 同步执行命令并返回退出码。
+# ===
+# cmd: Str -- 要执行的命令行，不能为空；Windows 经 `cmd /c`，其他平台经 C `system`。
+# return: Ok(Int) | Err(Str) -- 命令执行后为 Ok(退出码)（POSIX 信号终止为 128 加信号号）；空命令、内存不足或启动失败为 Err(Str)。
 system(cmd: Str) -> Ok(Int) | Err(Str) = extern "vela:libvela" "vela_os_system"
 
+# 获取当前进程的工作目录。
+# ===
+# return: Str -- 成功为当前工作目录且分隔符统一为 `/`（获取失败时底层返回 Err(Str)，与声明类型不符）。
 cwd() -> Str = extern "vela:libvela" "vela_os_cwd"
 
+# 切换当前进程的工作目录。
+# ===
+# path: Str -- 新的工作目录路径，不能为空串。
+# return: Ok(Nil) | Err(Str) -- 切换成功为 Ok(Nil)，路径为空或切换失败为 Err(Str)。
 chdir(path: Str) -> Ok(Nil) | Err(Str) = extern "vela:libvela" "vela_os_chdir"

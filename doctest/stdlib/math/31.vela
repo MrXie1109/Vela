@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.is_nan(0.0 / 0.0)))

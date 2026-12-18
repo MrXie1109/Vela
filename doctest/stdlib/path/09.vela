@@ -1,3 +1,0 @@
-import std.path
-
-print(Str(path.parent("a/b.txt")))

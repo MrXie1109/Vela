@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.truncate("abcdef", 3)))

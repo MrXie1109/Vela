@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.floor(3.7)))

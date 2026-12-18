@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.slice([1, 2, 3, 4], 1, 3)))

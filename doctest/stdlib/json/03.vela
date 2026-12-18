@@ -1,3 +1,0 @@
-import std.json
-
-print(json.pretty({"a": 1}, 2))

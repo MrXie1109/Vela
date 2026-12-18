@@ -1,3 +1,0 @@
-import std.date
-
-print(Str(date.month_name(date.from_unix_ms(0))))

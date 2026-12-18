@@ -1,96 +1,341 @@
 ## stats
 
-Descriptive statistics. Pure Vela; the input is `List(Int)` or `List(Float)`
-(`Int` is a subtype of `Float`, so one signature accepts both) and results are
-`Float`.
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/stats.vela 的形式化注释自动生成，请勿手改。 -->
 
-Two entry points exist:
+## 类型
 
-- Module functions: `stats.mean([1, 2, 3])`, `stats.percentile(xs, 90)`.
-- A `Dataset` record: `ds = stats.dataset(xs); ds.mean(); ds.percentile(90)`.
-  Methods return `(receiver, value)` and rebind a variable receiver.
+### Dataset
 
-Definitions:
-
-- Empty list: `mean` / `median` / `mode` / `modes` / `variance` / `stddev` /
-  `percentile` / `min` / `max` / `range` / `summary` give `Err`; `sum` gives
-  `0.0`.
-- `variance` / `stddev` are **population** statistics (divide by `n`, not
-  `n - 1`).
-- `median` of an even-length list averages the two middle values.
-- `mode` breaks ties toward the smallest value; `modes` returns all tied modes
-  in ascending order.
-- `percentile` uses linear interpolation (R-7, numpy default):
-  `rank = p / 100 * (n - 1)`, interpolating between neighbours. `p` must be in
-  `[0, 100]`, otherwise `Err`.
-- `NaN` / `Inf` are not sanitized and propagate by IEEE arithmetic.
-
-```vela
-import std.stats
-
-xs = [2, 4, 4, 4, 5, 5, 7, 9]
-print(Str(stats.mean(xs)))        # Ok(5.0)
-print(Str(stats.median(xs)))      # Ok(4.5)
-print(Str(stats.stddev(xs)))      # Ok(2.0)
-```
-
-### dataset(xs: List(Float)) -> Dataset
-Wraps a list in a `Dataset` record `( xs: List(Float) )`.
-
-### summary(xs: List(Float)) -> Result(Summary)
-Returns `Ok((count, sum, mean, min, max))`; empty gives `Err`.
-
-### sum(xs: List(Float)) -> Float
-Total; the empty list gives `0.0`.
-
-### min(xs: List(Float)) -> Result(Float)
-Smallest element; empty gives `Err`.
-
-### max(xs: List(Float)) -> Result(Float)
-Largest element; empty gives `Err`.
-
-### range(xs: List(Float)) -> Result(Float)
-`max - min`; empty gives `Err`.
-
-### mean(xs: List(Float)) -> Result(Float)
-Arithmetic mean; empty gives `Err`.
-
-### median(xs: List(Float)) -> Result(Float)
-Middle value (average of the middle two when even); empty gives `Err`.
-
-### mode(xs: List(Float)) -> Result(Float)
-Most frequent value; ties pick the smallest; empty gives `Err`.
-
-### modes(xs: List(Float)) -> Result(List(Float))
-All most frequent values in ascending order; empty gives `Err`.
-
-### variance(xs: List(Float)) -> Result(Float)
-Population variance (divide by `n`); empty gives `Err`.
-
-### stddev(xs: List(Float)) -> Result(Float)
-Population standard deviation (`sqrt(variance)`); empty gives `Err`.
-
-### percentile(xs: List(Float), p: Float) -> Result(Float)
-Linear-interpolated percentile for `p` in `[0, 100]`; out-of-range, `NaN` or
-empty input gives `Err`.
-
-### Dataset methods
-`Dataset` has the same operations as methods: `sum()` -> `Float`;
-`min()` `max()` `range()` `mean()` `median()` `mode()` `modes()` `variance()`
-`stddev()` `summary()` return `Result(...)`; `percentile(p)` returns
-`Result(Float)`. The receiver is not mutated.
+描述统计数据集：包装一列浮点样本。
 
 ### Summary
-Record with fields `count: Int`, `sum: Float`, `mean: Float`, `min: Float`,
-`max: Float`.
 
-```vela
-import std.stats
-import std.core
+一组样本的汇总统计结果。
 
-ds = stats.dataset([1, 2, 3, 4])
-print(Str(ds.percentile(50)))     # Ok(2.5)
-print(Str(ds.variance()))         # Ok(1.25)
-sm = core.unwrap(stats.summary([1, 2, 3, 4]))
-print(Str(sm.mean))               # 2.5
-```
+## 函数
+
+### dataset(xs: List(Float)) -> Dataset
+
+构造数据集对象，供链式调用 Dataset 方法。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Dataset`：包装 xs 的 Dataset record
+
+### summary
+
+#### summary(xs: List(Float)) -> Result(Summary)
+
+生成样本的汇总统计（个数、总和、均值、最小值、最大值）。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Summary)`：Ok(汇总 record)；空列表为 Err("stats.summary: empty list")
+
+#### summary(this: Dataset) -> (Dataset, Result(Summary))
+
+返回数据集与汇总统计（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Summary))`：(this, Ok(汇总 record)) 或 (this, Err(消息))
+
+### sum
+
+#### sum(xs: List(Float)) -> Float
+
+计算样本总和。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Float`：所有样本之和；空列表为 0.0
+
+#### sum(this: Dataset) -> (Dataset, Float)
+
+返回数据集与样本总和（空数据集为 0.0）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Float)`：(this, 所有样本之和)
+
+### min
+
+#### min(xs: List(Float)) -> Result(Float)
+
+查找样本最小值。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(最小值)；空列表为 Err("stats.min: empty list")
+
+#### min(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与样本最小值（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(最小值)) 或 (this, Err(消息))
+
+### max
+
+#### max(xs: List(Float)) -> Result(Float)
+
+查找样本最大值。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(最大值)；空列表为 Err("stats.max: empty list")
+
+#### max(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与样本最大值（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(最大值)) 或 (this, Err(消息))
+
+### range
+
+#### range(xs: List(Float)) -> Result(Float)
+
+计算极差（最大值减最小值）。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(max - min)；空列表为 Err("stats.range: empty list")
+
+#### range(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与极差（最大值减最小值；空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(极差)) 或 (this, Err(消息))
+
+### mean
+
+#### mean(xs: List(Float)) -> Result(Float)
+
+计算算术平均值。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(总和 / 个数)；空列表为 Err("stats.mean: empty list")
+
+#### mean(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与算术平均值（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(均值)) 或 (this, Err(消息))
+
+### median
+
+#### median(xs: List(Float)) -> Result(Float)
+
+计算中位数：排序后奇数个取正中间，偶数个取中间两数的算术平均。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(中位数)；空列表为 Err("stats.median: empty list")
+
+#### median(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与中位数（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(中位数)) 或 (this, Err(消息))
+
+### mode
+
+#### mode(xs: List(Float)) -> Result(Float)
+
+查找众数（出现次数最多的值），并列时取最小值。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(众数)；空列表为 Err("stats.mode: empty list")
+
+#### mode(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与众数（并列取最小值；空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(众数)) 或 (this, Err(消息))
+
+### modes
+
+#### modes(xs: List(Float)) -> Result(List(Float))
+
+查找全部众数（出现次数最多的所有值），按升序排列。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(List(Float))`：Ok(升序的并列众数列表)；空列表为 Err("stats.mode: empty list")
+
+#### modes(this: Dataset) -> (Dataset, Result(List(Float)))
+
+返回数据集与全部众数（升序；空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(List(Float)))`：(this, Ok(升序众数列表)) 或 (this, Err(消息))
+
+### variance
+
+#### variance(xs: List(Float)) -> Result(Float)
+
+计算总体方差（除以 n）。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(各样本与均值之差的平方的平均值)；空列表为 Err("stats.variance: empty list")
+
+#### variance(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与总体方差（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(总体方差)) 或 (this, Err(消息))
+
+### stddev
+
+#### stddev(xs: List(Float)) -> Result(Float)
+
+计算总体标准差（总体方差的平方根）。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+
+**返回值**
+
+`Result(Float)`：Ok(sqrt(总体方差))；空列表为 Err("stats.variance: empty list")
+
+#### stddev(this: Dataset) -> (Dataset, Result(Float))
+
+返回数据集与总体标准差（空数据集为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(总体标准差)) 或 (this, Err(消息))
+
+### percentile
+
+#### percentile(xs: List(Float), p: Float) -> Result(Float)
+
+计算百分位数（R-7 线性插值，同 numpy 默认）。
+
+**参数**
+
+- `xs` `List(Float)`：样本列表
+- `p` `Float`：百分位，须在 [0, 100] 内且不为 NaN
+
+**返回值**
+
+`Result(Float)`：Ok(排序后按 rank = p/100*(n-1) 线性插值的结果)；空列表或 p 越界、为 NaN 时为 Err
+
+#### percentile(this: Dataset, p: Float) -> (Dataset, Result(Float))
+
+返回数据集与百分位数（R-7 线性插值；空数据集或 p 越界、为 NaN 时为 Err）。
+
+**参数**
+
+- `this` `Dataset`：数据集（原样返回）
+- `p` `Float`：百分位，须在 [0, 100] 内且不为 NaN
+
+**返回值**
+
+`(Dataset, Result(Float))`：(this, Ok(百分位数)) 或 (this, Err(消息))

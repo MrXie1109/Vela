@@ -1,3 +1,0 @@
-import std.date
-
-print(Str(date.weekday_name(date.from_unix_ms(0))))

@@ -156,8 +156,8 @@ a) at a call, an argument type incompatible with the parameter annotation
    type);
 b) a function body whose actual return type is incompatible with the return
    annotation;
-c) the arms of a `match` returning different types;
-d) the two branches of an `if` returning different types;
+c) the arms of a `match` whose types differ and cannot form a union (different branches form a union, 7.9; type difference alone is not rejected);
+d) the two branches of an `if` whose types differ and cannot form a union;
 e) a reference to an undefined name;
 f) use of a record field that does not exist;
 g) an undefined constructor name, or the wrong number of arguments for one;
@@ -255,10 +255,29 @@ vela> b
 = {"y": 2, "x": 1}
 ```
 
-7.11.3 Code that depends on a particular order MUST sort for itself. JSON object keys
-carry no meaning, so `json.stringify` sorts them; the same holds anywhere else a
-stable order is needed.
+## 7.10 Generic Type Parameters
 
-7.11.4 A key's hash is defined only for `Int`, `Str` and `Bool`. Keys of any other
-type all land in one leaf bucket and are found by linear scan — correct, just not
-fast.
+7.10.1 `'T` in a type annotation is a type variable; equal names within one
+function/type signature denote the same type.
+7.10.2 A type declaration such as `type Result('T) = Ok('T) | Err(Str)` MUST spell
+the parameter as a quoted `'T` in both the header and the body; bare `T` is a
+syntax error.
+7.10.3 Every type variable of a function signature MUST occur in at least one
+parameter annotation; one that occurs only in the return type is a diagnostic.
+7.10.4 Failure to infer/unify a type variable from the arguments at a call site is
+a type diagnostic.
+7.10.5 Within one call or annotation check, repeated occurrences of one type
+variable MUST denote the same concrete type; a conflict MUST NOT degrade to `Any`
+(see 7.6.1k).
+
+## 7.11 Map Order and Hashing
+
+7.11.1 A `Map` gives no ordering guarantee for traversal; code that needs an order
+MUST sort explicitly.
+7.11.2 Keys are hashed structurally; supported kinds include `Int`, `Str`, `Bool`,
+`Bytes`, `Tuple`, `List`, `Range`, `ADT`, `Record`, `Set` and other immutable
+structural values.
+7.11.3 JSON object keys have no semantics: `json.stringify` sorts Map keys, while
+Record fields keep their declared/record order.
+7.11.4 The older implementation hashed only `Int` / `Str` / `Bool`; the current
+implementation also handles the structural values in 7.11.2.

@@ -1,3 +1,0 @@
-import std.date
-
-print(Str(date.to_unix_ms(date.from_unix_ms(0))))

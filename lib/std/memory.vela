@@ -3,18 +3,49 @@
 # read/write 用松弛原子; 带 a 的 (aread / awrite / aexchange) 用顺序一致原子。
 # 单元里放的是 Bytes。
 
+# 分配一个初始内容为 b 的可变内存单元。
+# ===
+# b: Bytes -- 单元初始保存的字节串，分配时复制其值。
+# return: Int -- 成功为单元地址（宿主内存指针）；参数不是 Bytes 或内存不足时触发运行时错误。
 alloc(b: Bytes) -> Int = extern "vela:libvela" "vela_memory_alloc"
 
+# 释放由 alloc 返回且仍存活的内存单元及其保存的字节。
+# ===
+# p: Int -- alloc 返回的单元地址。
+# return: Nil -- 释放成功为 Nil；空指针、无效指针或重复释放触发运行时错误。
 free(p: Int) -> Nil = extern "vela:libvela" "vela_memory_free"
 
+# 用 relaxed 原子载入读取单元当前保存的字节副本。
+# ===
+# p: Int -- 有效的内存单元地址。
+# return: Bytes -- 读取到的字节串副本；无效指针触发运行时错误。
 read(p: Int) -> Bytes = extern "vela:libvela" "vela_memory_read"
 
+# 用 relaxed 原子交换替换单元保存的字节。
+# ===
+# p: Int -- 有效的内存单元地址。
+# b: Bytes -- 要存入的新字节串。
+# return: Nil -- 替换成功为 Nil；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。
 write(p: Int, b: Bytes) -> Nil = extern "vela:libvela" "vela_memory_write"
 
+# 用顺序一致原子载入读取单元当前保存的字节副本。
+# ===
+# p: Int -- 有效的内存单元地址。
+# return: Bytes -- 读取到的字节串副本；无效指针触发运行时错误。
 aread(p: Int) -> Bytes = extern "vela:libvela" "vela_memory_aread"
 
+# 用顺序一致原子交换替换单元保存的字节。
+# ===
+# p: Int -- 有效的内存单元地址。
+# b: Bytes -- 要存入的新字节串。
+# return: Nil -- 替换成功为 Nil；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。
 awrite(p: Int, b: Bytes) -> Nil = extern "vela:libvela" "vela_memory_awrite"
 
+# 以顺序一致原子交换把 b 存入单元，并返回此前保存的字节。
+# ===
+# p: Int -- 有效的内存单元地址。
+# b: Bytes -- 要存入的新字节串。
+# return: Bytes -- 被替换出的旧字节串；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。
 aexchange(p: Int, b: Bytes) -> Bytes = extern "vela:libvela" "vela_memory_aexchange"
 
 export alloc, free, read, write, aread, awrite, aexchange

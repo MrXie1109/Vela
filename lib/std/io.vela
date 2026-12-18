@@ -13,20 +13,37 @@ import std.core (Result)
 
 export read_line, read_all, prompt, write, write_err, flush
 
+# 从标准输入读取一行，去掉行尾换行并剔除回车符。
+# ===
+# return: Ok(Str) | Err(Str) -- 读到至少一个已保存的字符或换行时为 Ok(该行文本，不含 "\n" 和 "\r")；未读到内容即到 EOF 时为 Err("eof")。
 read_line() -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_io_read_line"
 
+# 从标准输入读取直到 EOF 的全部剩余内容。
+# ===
+# return: Ok(Str) | Err(Str) -- 读到非空内容时为 Ok(原样文本，含原有换行)；空输入或未读即到 EOF 时为 Err("eof")；读错误时为 Err("read failed")。
 read_all() -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_io_read_all"
 
+# 将字符串原样写入标准输出 stdout。
+# ===
+# s: Str -- 要写出的文本。
+# return: Nil -- 不追加换行，也不显式刷新缓冲；写出失败触发运行时诊断。
 write(s: Str) -> Nil = extern "vela:libvela" "vela_io_write"
 
+# 将字符串原样写入标准错误流 stderr。
+# ===
+# s: Str -- 要写出的文本。
+# return: Nil -- 不追加换行，也不显式调用 fflush；写出失败触发运行时诊断。
 write_err(s: Str) -> Nil = extern "vela:libvela" "vela_io_write_err"
 
+# 刷新标准输出和标准错误流的缓冲。
+# ===
+# return: Nil -- 调用 fflush(stdout) 与 fflush(stderr) 后返回 Nil。
 flush() -> Nil = extern "vela:libvela" "vela_io_flush"
 
-# 提示符先落地, 再等输入。print 走有序通道 (提交即返回), 而 read_line 读之前
-# 会 io_drain, 所以这个先后是确定的 —— 用户不会看到光标先于提示语。
-# 用 print 而不是 write: 后者不刷缓冲, 提示符可能一直压在缓冲区里,
-# 等用户输入的时候屏幕上什么都没有。
+# 先输出提示文本，再从标准输入读取一行。
+# ===
+# msg: Str -- 提示文本，经 print 输出并换行。
+# return: Ok(Str) | Err(Str) -- 与随后 read_line 的结果相同：Ok(读到的行) 或 EOF 时的 Err("eof")。
 prompt(msg: Str) -> Ok(Str) | Err(Str) =
   print(msg)
   read_line()

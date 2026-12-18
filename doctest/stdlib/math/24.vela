@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.acos(1.0)))

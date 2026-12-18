@@ -1,3 +1,0 @@
-import std.date
-
-print(Str(date.add_ms(date.from_unix_ms(0), 86400000).day))

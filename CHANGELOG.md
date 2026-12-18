@@ -37,6 +37,19 @@
 
 ### Language and standard library fixes
 
+- Standard library sources (`lib/std/*.vela`) now carry formal `# ===` doc
+  comments (summary, type parameters, parameters, return value), and
+  `tools/gen_stdlib_docs.py` generates `docs/stdlib/*.md` and `*.zh.md` from
+  them via `vela doc --json`.
+- `vela install` now materializes exactly what an existing `vela.lock` pins
+  instead of re-resolving dependencies; dependency trees containing committed
+  binary artifacts (`.so`, `.dll`, `.dylib`, `.o`, `.a`) are rejected.
+- Documentation audit fixes: type parameters in type declarations use `'T`,
+  builtin-table and import behavior in the spec match the implementation, and
+  language/stdlib docs cover Range materialization, bitwise precedence,
+  number/type equality exceptions, variadic/default arguments, Set iteration,
+  string interpolation and legacy `${}` behavior.
+
 - Type declarations now spell their type parameters as quoted type variables:
   `type Result('T) = Ok('T) | Err(Str)` and `type Box('T) = ( v: 'T )`.
   Header parameters must be `'T`; unquoted `T` in a parameterised type body is

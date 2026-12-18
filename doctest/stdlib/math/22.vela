@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.tan(0.0)))

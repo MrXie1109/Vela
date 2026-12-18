@@ -1,3 +1,0 @@
-import std.json
-
-print(Str(json.is_valid("{")))

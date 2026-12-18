@@ -1,2 +1,0 @@
-import std.fs
-fs.read_file("no-such-file.txt")

@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.max(1, 2)))

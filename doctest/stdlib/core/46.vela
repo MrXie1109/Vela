@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.sort_by([3, 1], fn(x) = 0 - x)))

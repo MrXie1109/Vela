@@ -1,3 +1,0 @@
-import std.hash
-
-print(Str(hash.crc32("abc")))

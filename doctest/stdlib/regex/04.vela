@@ -1,3 +1,0 @@
-import std.regex
-
-print(Str(regex.captures("(\\d+)-(\\d+)", "1-2")))

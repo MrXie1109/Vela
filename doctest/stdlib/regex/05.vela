@@ -1,3 +1,0 @@
-import std.regex
-
-print(Str(regex.capture_all("(\\d)", "12")))

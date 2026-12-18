@@ -36,9 +36,10 @@ every name the imported module exports is bound directly in this module's scope
 file's syntax tree, so an implementation **MUST NOT** perform undefined-name
 checking on that file — a typo only fails at run time.
 
-11.2.5 A `std.` module **MUST NOT** be imported flat: `import std.core` binds only
-the module name `core`; use `core.map`. For bare names, name them
-(`import std.core (map)`).
+11.2.5 In the current implementation, `import std.core` binds the module name `core`
+and also binds every export as a bare name (so both `core.map(...)` and
+`map(...)` work). A named import `import std.core (map)` binds only the listed
+bare names and does not bind the module name `core`.
 
 ## 11.3 Path resolution
 

@@ -1,3 +1,0 @@
-import std.string
-
-print(Str(string.strip_suffix("abcd", "cd")))

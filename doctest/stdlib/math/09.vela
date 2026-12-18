@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.ceil(3.2)))

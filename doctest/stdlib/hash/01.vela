@@ -1,3 +1,0 @@
-import std.hash
-
-print(Str(hash.sha256("abc")))

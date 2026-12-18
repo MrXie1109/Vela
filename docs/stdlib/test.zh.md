@@ -1,47 +1,86 @@
 ## test
 
-测试断言，配合 `vela test` 使用。测试文件是 `*_test.vela`，放在项目根的 `tests/` 下；顶层定义里名字以 `test_` 开头的零参函数就是用例，`vela test` 按定义顺序逐个调用，断言失败只会让这一条用例失败。
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/test.vela 的形式化注释自动生成，请勿手改。 -->
 
-[//]: # (stdlib/test/01.vela)
-```console
-vela> import std.test
-vela> test.eq(1 + 1, 2)
-vela> test.eq("a" + "b", "ab", "字符串拼接")
-```
+## 函数
 
-失败的消息带期望值、实际值和可选的前缀：
+### eq(actual: Any, expected: Any, msg: Str = ...) -> Nil
 
-```text
-test.eq(1 + 1, 3, "算术")    # RuntimeError: 算术: expected 3, got 2
-```
+断言两个值用 `==` 比较相等。
 
-### eq(actual: Any, expected: Any, msg: Str = "") -> Nil
-`actual == expected` 成立则通过，否则断言失败。`Str` 值在消息里带引号，`"a"` 和 `a` 分得清。
+**参数**
 
-### neq(actual: Any, expected: Any, msg: Str = "") -> Nil
-`actual != expected` 成立则通过，否则断言失败。
+- `actual` `Any`：实际值。
+- `expected` `Any`：期望值。
+- `msg` `Str`：失败消息的可选前缀，默认为空串。
 
-### approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil
-`|actual - expected| <= eps` 则通过。浮点比较用它，别用 `eq`。
+**返回值**
 
-[//]: # (stdlib/test/02.vela)
-```console
-vela> import std.test
-vela> test.approx(0.1 + 0.2, 0.3, 0.00001)
-vela> test.neq(1, 2)
-vela> test.is_true(1 < 2)
-vela> test.is_false(1 > 2)
-```
+`Nil`：相等时无副作用；不等时触发断言失败，消息含期望值、实际值及非空前缀。
 
-### is_true(cond: Bool, msg: Str = "") -> Nil
-`cond` 为真则通过，否则断言失败。
+### neq(actual: Any, expected: Any, msg: Str = ...) -> Nil
 
-### is_false(cond: Bool, msg: Str = "") -> Nil
-`cond` 为假则通过，否则断言失败。
+断言两个值用 `!=` 比较不相等。
+
+**参数**
+
+- `actual` `Any`：实际值。
+- `expected` `Any`：不应与之相等的值。
+- `msg` `Str`：失败消息的可选前缀，默认为空串。
+
+**返回值**
+
+`Nil`：不相等时无副作用；相等时触发断言失败，消息含期望之外的值及非空前缀。
+
+### approx(actual: Any, expected: Any, eps: Float, msg: Str = ...) -> Nil
+
+断言数值近似相等，允许误差为 eps。
+
+**参数**
+
+- `actual` `Any`：实际数值（整数或浮点）。
+- `expected` `Any`：期望数值（整数或浮点）。
+- `eps` `Float`：允许的最大绝对误差。
+- `msg` `Str`：失败消息的可选前缀，默认为空串。
+
+**返回值**
+
+`Nil`：当 `|actual - expected| <= eps` 时通过，否则触发断言失败并报告期望值、误差与实际值。
+
+### is_true(cond: Bool, msg: Str = ...) -> Nil
+
+断言条件为真。
+
+**参数**
+
+- `cond` `Bool`：待检查的条件。
+- `msg` `Str`：失败消息的可选前缀，默认为空串。
+
+**返回值**
+
+`Nil`：cond 为 true 时通过，否则触发断言失败并报告 `expected true, got false`。
+
+### is_false(cond: Bool, msg: Str = ...) -> Nil
+
+断言条件为假。
+
+**参数**
+
+- `cond` `Bool`：待检查的条件。
+- `msg` `Str`：失败消息的可选前缀，默认为空串。
+
+**返回值**
+
+`Nil`：cond 为 false 时通过，否则触发断言失败并报告 `expected false, got true`。
 
 ### fail(msg: Str) -> Nil
-直接让当前用例失败，消息是 `msg`。
 
----
+直接让当前测试断言失败。
 
-[返回标准库](README.zh.md)
+**参数**
+
+- `msg` `Str`：失败消息正文。
+
+**返回值**
+
+`Nil`：正常不返回；调用 assert(false, msg) 触发失败。

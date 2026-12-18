@@ -88,9 +88,11 @@ the bare source line otherwise.
 15.2.7 The line recorded for a frame is where that frame **stopped** (the call
 it was making), not the line the function was defined on.
 
-15.2.8 When a standard library function fails, the position **MUST** point at
-the line inside `lib/std/` that failed, not at the user's call site. The user
-wants to know who broke, not who touched it:
+15.2.8 When a standard library function fails in the Vela source layer, the
+position **SHOULD** point at the line inside `lib/std/` that failed, not at the
+user's call site. Host C++ builtins (for example `core.sort_by`) and pure
+`extern` functions have no `lib/std` frame and are reported at the call site. The
+user wants to know who broke, not who touched it:
 
 ```
 Traceback (most recent call last):

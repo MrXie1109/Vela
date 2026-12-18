@@ -18,9 +18,12 @@ evaluation, but MUST NOT repeat it.
 exists.
 
 8.2.2 **Structural equality**: two values are equal if and only if they have the
-same tag and recursively equal contents.
+same tag and recursively equal contents. Numeric values are an exception: `Int`
+and `Float` compare numerically (`1 == 1.0` is true); `TypeVal` has a compatibility
+comparison with the matching type-name string (`type(1) == "Int"` is true).
 
-8.2.3 `==` and `!=` MUST use structural equality. For function values (`Fn`,
+8.2.3 `==` and `!=` MUST use structural equality (including the numeric/type
+exceptions in 8.2.2). For function values (`Fn`,
 `Builtin`) the result of a comparison is **not** specified; an implementation MAY
 return `false` or report a diagnostic.
 
@@ -133,9 +136,10 @@ with integer division.
 ||   &&   == != < <= > >=   |   ^   &   ..   << >>   + -   * / %   **
 ```
 
-`**` associates to the right; the prefix operators `-` `!` `*` bind tighter than
-`**`. The chain follows C: the bitwise operators sit between comparison and the
-range operator.
+`**` associates to the right; prefix `-` `!` `*` bind tighter than `**`. In the
+current implementation the chain (loose to tight) is: comparison < `|` < `^` < `&`
+< `..` < `<< >>` < `+ -` < `* / %` < `**`. Thus `1 | 2 == 3` is `(1 | 2) == 3`:
+unlike C, bitwise operators bind tighter than equality.
 
 ```console
 vela> 2 * 3 | 1
@@ -148,7 +152,7 @@ vela> 2 ** 3 ** 2
 = 512
 ```
 
-8.3.12 `&=` `|=` are incremental bindings (6.8.11): `x &= v` is `x = x & v`.
+8.3.12 `+=` `-=` `*=` `/=` `%=` `^=` `&=` `|=` are incremental bindings (6.8.11): for example `x &= v` is `x = x & v`.
 
 ## 8.3b Error Propagation `?`
 
@@ -170,6 +174,24 @@ vela> length(s[0])
 vela> char_code(s[0])
 = 20013
 ```
+
+## 8.4 Strings and Bytes
+
+8.4.1 `Str` is a UTF-8 byte string; `s[i]` indexes by code point and returns a
+single-character `Str`; `length(s)` counts code points, not bytes.
+8.4.2 `Bytes` is a byte sequence; `b[i]` returns byte i as an `Int` in 0-255, and
+`length(b)` is the byte count.
+
+## 8.5 Indexing, Length and Code Points
+
+8.5.1 An index `xs[i]` MUST be an `Int` in range; negative or out-of-range indices
+are runtime diagnostics.
+8.5.2 `List` / `Tuple` / `Bytes` / `Range` subscripts start at 0; `Map` is indexed by
+key, not by integer position.
+8.5.3 `length` counts code points for `Str`, bytes for `Bytes`, elements for
+`List`/`Tuple`/`Set`, keys for `Map`, and integers covered by a `Range`.
+8.5.4 Subscripting `Bytes` yields `Int`; subscripting `Str` yields a one-character
+`Str`; the two are not interchangeable.
 
 8.5.5 The `Str` returned by `s[i]` may therefore occupy 1 to 4 bytes, depending on
 the code point. `length(s[i])` is always 1; measuring it in host bytes is
@@ -217,9 +239,10 @@ RuntimeError: index 10 out of range (length 3)
 
 8.6.2 The subscript on a `Tuple` likewise MUST be an `Int` within range.
 
-8.6.2a `a[i] = v` is rebinding sugar: for `Map` it expands to `a = set(a, i, v)`
-(any key); for `List` / `Tuple` it copies and replaces element `i`, rebinding `a`
-(the old value is unchanged — no in-place mutation).
+8.6.2a Inside a block binding statement, `a[i] = v` is rebinding sugar: for `Map`
+it expands to `a = set(a, i, v)` (any key); for `List` / `Tuple` it copies and
+replaces element `i`, rebinding `a` (the old value is unchanged — no in-place
+mutation). Top-level expression positions do not provide this sugar.
 
 8.6.3 Field access `r.f` on a `Record` is resolved at compile time. A field that
 does not exist is a type diagnostic.
@@ -308,8 +331,8 @@ in 0-255; out of range is the diagnostic `index <i> out of range (length <n>)`.
 
 8.7.2 Only the selected branch is evaluated.
 
-8.7.3 The two branches MUST have the same type (7.6.1d), unless they form a union
-(7.9.3).
+8.7.3 When the branch types differ but form a union (7.9.3), the result is that
+union; only an unmergeable pair is a type error.
 
 ## 8.8 match
 
@@ -325,15 +348,18 @@ evaluated.
 RuntimeError: no match arm matched Square(2.0)
 ```
 
-8.8.4 The bodies of all arms MUST have the same type (7.6.1c).
+8.8.4 When arm bodies have different types that form a union (7.9.3), the result
+is that union; only an unmergeable set of types is a type error.
 
 8.8.5 Exhaustiveness of `match` SHOULD be checked; the current implementation does
 **not** enforce it and relies on the runtime diagnostic of 8.8.3 as a backstop.
 
 ## 8.8b Range
 
-8.8b.1 `lo..hi` is a **lazy integer interval**, a `Range` value. It is not expanded
-into a sequence — `for x in 1..1000000` does not build a million elements first.
+8.8b.1 `lo..hi` is a `Range` value holding only its two endpoints; creating it
+does not expand a sequence. Operations that iterate or convert it (such as `for`
+or `length`) first materialize a `List`; more than 50,000,000 elements fail with
+`range is too large to materialize`.
 
 ```console
 vela> r = 1..10
@@ -369,7 +395,7 @@ true, regardless of how it was built.
 where matching succeeds, and collects the results into a `List` in the original
 order.
 
-8.9.2 `xs` MUST be iterable: a `List`, `Tuple`, `Map`, `Str`, `Bytes` or `Range`, or a value
+8.9.2 `xs` MUST be iterable: a `List`, `Tuple`, `Map`, `Set`, `Str`, `Bytes` or `Range`, or a value
 whose type defines `__iter__(this: T) -> (T, I)` where iterator type `I` defines
 `__next__(this: I) -> (I, Ok(value) | Err(…))`. `for` calls `__next__` once per
 round: `Ok` yields the element and `Err` ends the loop. After `break` no further
@@ -474,12 +500,12 @@ forces to one). Otherwise it is a runtime diagnostic:
 RuntimeError: not callable: 42
 ```
 
-8.11.3 The number of arguments MUST equal the number of parameters. A mismatch is
-a runtime diagnostic:
-
-```
-RuntimeError: expected 1 arguments, got 0
-```
+8.11.3 Calls bind arguments using the parameter rules: default parameters, keyword
+arguments, `*rest` and `...kw` are supported. Too few, too many or unknown keyword
+arguments are diagnostics. Direct calls to known functions report
+`TypeError: call to f: expected ... arguments, got ...` during type checking; only
+dynamic calls through a function value reach the runtime
+`RuntimeError: expected ... arguments, got ...`.
 
 8.11.4 Calls MUST be tail-call optimised: when a call's result is returned directly
 as the current function's value, the implementation SHOULD reuse the current frame.

@@ -1,3 +1,0 @@
-import std.date
-
-print(Str(date.format(date.from_unix_ms(0), "YYYY-MM-DD")))

@@ -92,12 +92,21 @@ cafter_quote(s, i, dlm, rows, row, acc) =
 
 cdocument(s, dlm) = cfield_start(s, 0, dlm, [], [])
 
+# 用指定分隔符把 CSV 文本解析为二维字符串表（支持引号字段、"" 转义和字段内换行）。
+# ===
+# s: Str -- 待解析的 CSV 文本；空串解析为零行，行尾可为 CRLF、LF 或 CR，末尾换行不额外产生空行
+# delim: Str -- 分隔符，必须恰好是单个字符
+# return: Ok(Any) | Err(Str) -- 成功为 Ok(行列表，每行为字段列表)；分隔符长度不为 1、引号未闭合、闭合引号后有多余字符等为 Err(带字节偏移的消息)
 parse_with(s: Str, delim: Str) -> Ok(Any) | Err(Str) =
   if length(delim) != 1 then Err("csv: delimiter must be a single character, got " + delim)
   else
     (ok, out, _) = cdocument(s, delim)
     if ok then Ok(out) else Err(out)
 
+# 用逗号作分隔符解析 CSV 文本，等价于 parse_with(s, ",")。
+# ===
+# s: Str -- 待解析的 CSV 文本
+# return: Ok(Any) | Err(Str) -- 成功为 Ok(行列表，每行为字段列表)，空串为 Ok([])；语法错误为 Err(带字节偏移的消息)
 parse(s: Str) -> Ok(Any) | Err(Str) = parse_with(s, ",")
 
 # ---------- 生成 ----------
@@ -132,4 +141,8 @@ cjoin_rows(rows, dlm, i) =
   if i >= length(rows) then ""
   else cjoin_fields(rows[i], dlm, 0) + "\n" + cjoin_rows(rows, dlm, i + 1)
 
+# 把二维字符串表序列化为 CSV 文本，每行以 "\n" 结尾（最后一行也如此）。
+# ===
+# rows: List(List(Str)) -- 行列表，每行为字段列表
+# return: Str -- CSV 文本；字段含逗号、双引号、回车或换行时用双引号包裹，内部双引号写成两个；空行列表为 ""
 stringify(rows: List(List(Str))) -> Str = cjoin_rows(rows, ",", 0)

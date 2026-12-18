@@ -1,2 +1,0 @@
-import std.core
-print(Str(core.from_entries([("a", 1)])))

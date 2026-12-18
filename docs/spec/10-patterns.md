@@ -133,8 +133,10 @@ match".
 one body (6.8.4).
 
 10.7.3 The names bound by the alternatives **SHOULD** be the same set. The
-current implementation does not enforce this: a name missing from the
-alternative that matched is simply undefined, and using it is diagnosed later.
+current implementation does not enforce equal sets, but referencing a name bound
+only by some alternatives is normally reported by the static checker as
+`TypeError: undefined name`; only names missed by static analysis reach the
+runtime diagnostic.
 
 ## 10.8 Patterns on the left of a binding
 

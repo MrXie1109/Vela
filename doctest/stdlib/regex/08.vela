@@ -1,3 +1,0 @@
-import std.regex
-
-print(Str(regex.split("\\s+", "a  b")))

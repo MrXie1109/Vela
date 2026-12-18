@@ -1,6 +1,6 @@
 # Vela standard library
 
-One signature, one sentence, one example per function.
+The module pages are generated from the formal `# ===` comments in `lib/std/*.vela` by `tools/gen_stdlib_docs.py`. Edit the source comments, then rerun the generator.
 
 Conventions:
 
@@ -17,7 +17,7 @@ Chinese version: [README.zh.md](README.zh.md)
 
 | Module | Exports | Contents |
 |---|---|---|
-| [core](core.md) | 74 | Core collections: the single `Result(T)` definition and its combinators, List functions, Map functions, and the overloads between them |
+| [core](core.md) | 74 | Core collections: the single `Result('T)` definition and its combinators, List functions, Map functions, and the overloads between them |
 | [string](string.md) | 40 | Strings: split, find, case, pad, parse |
 | [iter](iter.md) | 23 | Lazy iterators: constructors, transforms, terminals (methods and module functions) |
 | [set](set.md) | 17 | Set operations over the built-in `Set`: add, remove, union, intersect, fold |
@@ -57,7 +57,7 @@ under Globals below and in the language reference.
 These need no import.
 
 ### length(x) -> Int
-Length of a `List`, `Tuple`, `Map` or `Str`. A `Str` counts code points.
+Length of a `List`, `Tuple`, `Map`, `Set`, `Str`, `Bytes` or `Range`. A `Str` counts code points.
 
 ```console
 vela> print(Str(length([1, 2, 3])))
@@ -67,7 +67,7 @@ vela> print(Str(length("中文")))
 ```
 
 ### append(a: List('T), b: List('T)) -> List('T)
-Concatenates two lists. Also concatenates two `Str`; mixing the two is an error.
+Concatenates two lists. Also concatenates two `Str` or two `Bytes`; mixing kinds is an error.
 
 ```console
 vela> print(Str(append([1, 2], [3])))
@@ -131,9 +131,11 @@ Stops with `msg` when `cond` is false.
     assert(1 + 1 == 2, "math works")
 
 ### format(tpl: Str, args: List(Any)) -> Str
-Replaces each `{}` with the arguments in order. Only the bare `{}` is
-recognised: `{:<8}` is emitted verbatim and extra arguments are silently
-dropped, so a stray format spec fails quietly rather than loudly.
+Replaces each `{[index][:spec]}` with the matching argument. Supports fill,
+alignment (`<`, `>`, `^`), sign, `#`, zero padding, width, precision and the
+types `b B o d x X a A e E f F g G s`. Use `{{` / `}}` for literal braces.
+A malformed spec, missing argument or unused argument returns `Err(Str)` (or
+panics when the result is not checked).
 
 ```console
 vela> print(Str(format("{} + {} = {}", [1, 2, 3])))

@@ -1,3 +1,0 @@
-import std.regex
-
-print(Str(regex.is_match("a+b", "xaab")))

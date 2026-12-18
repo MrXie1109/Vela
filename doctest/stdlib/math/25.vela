@@ -1,3 +1,0 @@
-import std.math
-
-print(Str(math.atan(1.0)))

@@ -1,6 +1,0 @@
-import std.test
-
-test.approx(0.1 + 0.2, 0.3, 0.00001)
-test.neq(1, 2)
-test.is_true(1 < 2)
-test.is_false(1 > 2)

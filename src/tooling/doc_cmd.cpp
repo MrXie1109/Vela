@@ -103,10 +103,27 @@ std::vector<std::string> split_lines(const std::string& src) {
   return lines;
 }
 
-// 函数定义上面紧挨着的注释块 (行号 line 是 1 起的)。中间隔了空行就没有摘要 ——
-// 那通常意味着上面的注释说的是别的东西。
-std::string summary_above(const std::vector<std::string>& lines, int line) {
-  if (line <= 1 || (size_t)(line - 1) > lines.size()) return std::string();
+// 定义上面紧挨着的注释块。`# ===` 之前是摘要，之后是形式化说明:
+//   # 'T -- 类型参数说明
+//   # x: Int -- 参数说明
+//   # return: Bool -- 返回值说明
+struct FormalDoc {
+  std::string summary;
+  std::vector<std::pair<std::string, std::string>> type_params;
+  std::map<std::string, std::string> param_docs;
+  std::string returns_doc;
+};
+
+std::string trim_ws(const std::string& s) {
+  size_t b = 0, e = s.size();
+  while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r')) ++b;
+  while (e > b && (s[e - 1] == ' ' || s[e - 1] == '\t' || s[e - 1] == '\r')) --e;
+  return s.substr(b, e - b);
+}
+
+FormalDoc doc_above(const std::vector<std::string>& lines, int line) {
+  FormalDoc d;
+  if (line <= 1 || (size_t)(line - 1) > lines.size()) return d;
   std::vector<std::string> block;
   int i = line - 2;
   for (; i >= 0; --i) {
@@ -122,12 +139,33 @@ std::string summary_above(const std::vector<std::string>& lines, int line) {
     break;
   }
   std::reverse(block.begin(), block.end());
-  std::string out;
-  for (size_t k = 0; k < block.size(); ++k) {
-    if (k) out += "\n";
-    out += block[k];
+  size_t sep = block.size();
+  for (size_t k = 0; k < block.size(); ++k)
+    if (trim_ws(block[k]) == "===") { sep = k; break; }
+  for (size_t k = 0; k < sep; ++k) {
+    if (k) d.summary += "\n";
+    d.summary += block[k];
   }
-  return out;
+  while (!d.summary.empty() && (d.summary.back() == '\n' || d.summary.back() == '\r'))
+    d.summary.pop_back();
+  if (sep == block.size()) return d;
+  for (size_t k = sep + 1; k < block.size(); ++k) {
+    std::string t = trim_ws(block[k]);
+    size_t dash = t.find(" --");
+    if (dash == std::string::npos) continue;
+    std::string left = trim_ws(t.substr(0, dash));
+    std::string desc = trim_ws(t.substr(dash + 3));
+    if (left.rfind("return:", 0) == 0) {
+      d.returns_doc = desc;
+    } else if (!left.empty() && left[0] == '\'') {
+      d.type_params.emplace_back(left.substr(1), desc);
+    } else {
+      size_t c = left.find(':');
+      if (c != std::string::npos)
+        d.param_docs[trim_ws(left.substr(0, c))] = desc;
+    }
+  }
+  return d;
 }
 
 std::string first_line(const std::string& s) {
@@ -168,17 +206,52 @@ bool build_module(const std::string& path, pkg::Json* mod, std::string* why, std
   pkg::Json m = pkg::Json::object();
   m.set("file", pkg::Json::string(display_path(path)));
   m.set("module", pkg::Json::string(module_name_of(path)));
+  auto doc_fields = [](pkg::Json& e, const FormalDoc& fd) {
+    e.set("summary", pkg::Json::string(fd.summary));
+    e.set("returns_doc", pkg::Json::string(fd.returns_doc));
+    pkg::Json tps = pkg::Json::array();
+    for (const auto& tp : fd.type_params) {
+      pkg::Json o = pkg::Json::object();
+      o.set("name", pkg::Json::string(tp.first));
+      o.set("doc", pkg::Json::string(tp.second));
+      tps.push(o);
+    }
+    e.set("type_params", tps);
+  };
+  auto def_json = [&](const Definition& def, const FormalDoc& fd) {
+    pkg::Json o = pkg::Json::object();
+    o.set("line", pkg::Json::integer((int64_t)def.line));
+    pkg::Json params = pkg::Json::array();
+    for (size_t i = 0; i < def.params.size(); ++i) {
+      pkg::Json p = pkg::Json::object();
+      p.set("name", pkg::Json::string(def.params[i]));
+      p.set("type", pkg::Json::string(i < def.param_types.size() ? def.param_types[i] : ""));
+      const bool has_default = i < def.param_defaults.size() && def.param_defaults[i] != nullptr;
+      p.set("default", pkg::Json::boolean(has_default));
+      auto di = fd.param_docs.find(def.params[i]);
+      p.set("doc", pkg::Json::string(di == fd.param_docs.end() ? "" : di->second));
+      params.push(p);
+    }
+    o.set("params", params);
+    o.set("vararg", pkg::Json::string(def.vararg));
+    o.set("kwarg", pkg::Json::string(def.kwarg));
+    o.set("returns", pkg::Json::string(def.return_type));
+    doc_fields(o, fd);
+    return o;
+  };
   pkg::Json arr = pkg::Json::array();
   for (size_t k = 0; k < prog.exports.size(); ++k) {
     const std::string& name = prog.exports[k];
     pkg::Json e = pkg::Json::object();
     e.set("name", pkg::Json::string(name));
 
-    const Definition* def = nullptr;
+    std::vector<const Definition*> defs;
     for (size_t d = 0; d < prog.defs.size(); ++d)
-      if (prog.defs[d].name == name) def = &prog.defs[d];
+      if (prog.defs[d].name == name) defs.push_back(&prog.defs[d]);
+    const Definition* def = defs.empty() ? nullptr : defs.back();
     if (def) {
       e.set("kind", pkg::Json::string(def->is_fn ? "fn" : "value"));
+      FormalDoc fd = doc_above(lines, def->line);
       e.set("line", pkg::Json::integer((int64_t)def->line));
       pkg::Json params = pkg::Json::array();
       for (size_t i = 0; i < def->params.size(); ++i) {
@@ -187,17 +260,28 @@ bool build_module(const std::string& path, pkg::Json* mod, std::string* why, std
         p.set("type", pkg::Json::string(i < def->param_types.size() ? def->param_types[i] : ""));
         const bool has_default = i < def->param_defaults.size() && def->param_defaults[i] != nullptr;
         p.set("default", pkg::Json::boolean(has_default));
+        auto di = fd.param_docs.find(def->params[i]);
+        p.set("doc", pkg::Json::string(di == fd.param_docs.end() ? "" : di->second));
         params.push(p);
       }
       e.set("params", params);
       e.set("vararg", pkg::Json::string(def->vararg));
       e.set("kwarg", pkg::Json::string(def->kwarg));
       e.set("returns", pkg::Json::string(def->return_type));
-      e.set("summary", pkg::Json::string(summary_above(lines, def->line)));
+      doc_fields(e, fd);
+      if (defs.size() > 1) {
+        pkg::Json ov = pkg::Json::array();
+        for (const Definition* d : defs) {
+          FormalDoc ofd = doc_above(lines, d->line);
+          ov.push(def_json(*d, ofd));
+        }
+        e.set("overloads", ov);
+      }
     } else {
+      const TypeDef* td = nullptr;
       bool is_type = false, is_ctor = false;
       for (size_t t = 0; t < prog.types.size(); ++t) {
-        if (prog.types[t].name == name) is_type = true;
+        if (prog.types[t].name == name) { is_type = true; td = &prog.types[t]; }
         if (!prog.types[t].is_record) {
           for (size_t v = 0; v < prog.types[t].variants.size(); ++v)
             if (prog.types[t].variants[v] == name) is_ctor = true;
@@ -205,6 +289,27 @@ bool build_module(const std::string& path, pkg::Json* mod, std::string* why, std
       }
       e.set("kind", pkg::Json::string(is_type ? "type"
                                              : (is_ctor ? "value" : "unknown")));
+      if (td) {
+        int tline = 0;
+        for (size_t i = 0; i < lines.size(); ++i) {
+          std::string t = lines[i];
+          size_t b = 0;
+          while (b < t.size() && (t[b] == ' ' || t[b] == '\t')) ++b;
+          if (t.compare(b, 5, "type ") != 0) continue;
+          size_t j = b + 5;
+          while (j < t.size() && (t[j] == ' ' || t[j] == '\t')) ++j;
+          if (t.compare(j, td->name.size(), td->name) == 0 &&
+              (j + td->name.size() == t.size() ||
+               !(std::isalnum((unsigned char)t[j + td->name.size()]) ||
+                 t[j + td->name.size()] == '_'))) {
+            tline = (int)i + 1;
+            break;
+          }
+        }
+        FormalDoc fd = doc_above(lines, tline);
+        e.set("line", pkg::Json::integer((int64_t)tline));
+        doc_fields(e, fd);
+      }
     }
     arr.push(e);
   }

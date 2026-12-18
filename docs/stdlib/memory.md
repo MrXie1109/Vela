@@ -1,40 +1,92 @@
 ## memory
 
-Mutable state for Vela: cells on the host heap. A pointer is just an `Int`
-(host address); a cell holds `Bytes`, is allocated with `alloc` and must be
-released with `free` — there is no GC. `read` / `write` use relaxed atomics;
-the `a`-prefixed calls (`aread` / `awrite` / `aexchange`) use sequentially
-consistent atomics, so cells can coordinate between threads.
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/memory.vela 的形式化注释自动生成，请勿手改。 -->
 
-```vela
-import std.memory
-
-p = memory.alloc(b"hi")
-memory.awrite(p, b"ok")
-v = memory.read(p)
-memory.free(p)
-print(Str(v))                 # b"ok"
-```
+## 函数
 
 ### alloc(b: Bytes) -> Int
-Allocates a cell initialized to `b` and returns its pointer (`Int`). Release it
-with `free`.
+
+分配一个初始内容为 b 的可变内存单元。
+
+**参数**
+
+- `b` `Bytes`：单元初始保存的字节串，分配时复制其值。
+
+**返回值**
+
+`Int`：成功为单元地址（宿主内存指针）；参数不是 Bytes 或内存不足时触发运行时错误。
 
 ### free(p: Int) -> Nil
-Frees a cell previously returned by `alloc`. Do not free the same pointer twice.
+
+释放由 alloc 返回且仍存活的内存单元及其保存的字节。
+
+**参数**
+
+- `p` `Int`：alloc 返回的单元地址。
+
+**返回值**
+
+`Nil`：释放成功为 Nil；空指针、无效指针或重复释放触发运行时错误。
 
 ### read(p: Int) -> Bytes
-Reads the cell's bytes with relaxed ordering.
+
+用 relaxed 原子载入读取单元当前保存的字节副本。
+
+**参数**
+
+- `p` `Int`：有效的内存单元地址。
+
+**返回值**
+
+`Bytes`：读取到的字节串副本；无效指针触发运行时错误。
 
 ### write(p: Int, b: Bytes) -> Nil
-Replaces the cell's bytes with relaxed ordering.
+
+用 relaxed 原子交换替换单元保存的字节。
+
+**参数**
+
+- `p` `Int`：有效的内存单元地址。
+- `b` `Bytes`：要存入的新字节串。
+
+**返回值**
+
+`Nil`：替换成功为 Nil；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。
 
 ### aread(p: Int) -> Bytes
-Reads the cell with sequentially consistent ordering.
+
+用顺序一致原子载入读取单元当前保存的字节副本。
+
+**参数**
+
+- `p` `Int`：有效的内存单元地址。
+
+**返回值**
+
+`Bytes`：读取到的字节串副本；无效指针触发运行时错误。
 
 ### awrite(p: Int, b: Bytes) -> Nil
-Replaces the cell's bytes with sequentially consistent ordering.
+
+用顺序一致原子交换替换单元保存的字节。
+
+**参数**
+
+- `p` `Int`：有效的内存单元地址。
+- `b` `Bytes`：要存入的新字节串。
+
+**返回值**
+
+`Nil`：替换成功为 Nil；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。
 
 ### aexchange(p: Int, b: Bytes) -> Bytes
-Atomically stores `b` in the cell and returns the previous bytes (sequentially
-consistent).
+
+以顺序一致原子交换把 b 存入单元，并返回此前保存的字节。
+
+**参数**
+
+- `p` `Int`：有效的内存单元地址。
+- `b` `Bytes`：要存入的新字节串。
+
+**返回值**
+
+`Bytes`：被替换出的旧字节串；无效指针、参数不是 Bytes 或内存不足时触发运行时错误。

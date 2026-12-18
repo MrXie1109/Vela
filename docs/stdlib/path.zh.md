@@ -1,110 +1,153 @@
 ## path
 
-```console
-vela> import std.path
-vela> print(Str(path.join("a", "b.txt")))
-a/b.txt
-```
+<!-- 由 tools/gen_stdlib_docs.py 从 lib/std/path.vela 的形式化注释自动生成，请勿手改。 -->
+
+## 函数
+
+### join(a: Str, b: Str) -> Str
+
+拼接两段路径并统一用 `/` 分隔，不化简 `.` 与 `..`。
+
+**参数**
+
+- `a` `Str`：前段路径；为空时采用 b，否则保留其根与段。
+- `b` `Str`：后段路径；为空时保留 a，为绝对路径时以它为准，否则把它的各段接到 a 后。
+
+**返回值**
+
+`Str`：用 `/` 连接的路径；结果为空时写作 `.`。
 
 ### basename(p: Str) -> Str
-最后一段。
 
-```console
-vela> import std.path
-vela> print(Str(path.basename("a/b.txt")))
-b.txt
-```
+取路径的最后一段。
+
+**参数**
+
+- `p` `Str`：输入路径，`/` 与 `\\` 均视为分隔符，盘符不计入段。
+
+**返回值**
+
+`Str`：最后一个非空段；没有任何段时为空串。
 
 ### dirname(p: Str) -> Str
-去掉最后一段。
 
-```console
-vela> import std.path
-vela> print(Str(path.dirname("a/b.txt")))
-a
-```
+去掉最后一段并返回剩余目录部分。
+
+**参数**
+
+- `p` `Str`：输入路径，`/` 与 `\\` 均视为分隔符。
+
+**返回值**
+
+`Str`：保留原根目录的父路径；没有剩余段时，有根则返回根（如 `/`），否则返回 `.`。
 
 ### extension(p: Str) -> Str
-扩展名，带点。没有给空串。
 
-```console
-vela> import std.path
-vela> print(Str(path.extension("a/b.txt")))
-.txt
-```
+取路径最后一段的扩展名。
+
+**参数**
+
+- `p` `Str`：输入路径。
+
+**返回值**
+
+`Str`：从最后一个点起到末尾的文本（包含点）；没有点或唯一的点在段首（如 `.bashrc`）时为空串。
 
 ### stem(p: Str) -> Str
-文件名去掉扩展名。
 
-```console
-vela> import std.path
-vela> print(Str(path.stem("a/b.txt")))
-b
-```
+取路径最后一段去掉扩展名后的主干。
+
+**参数**
+
+- `p` `Str`：输入路径。
+
+**返回值**
+
+`Str`：最后一个点之前的文本；没有点或唯一的点在段首时返回整个最后一段。
 
 ### is_abs(p: Str) -> Bool
-是不是绝对路径。
 
-```console
-vela> import std.path
-vela> print(Str(path.is_abs("/x")))
-true
-```
+判断路径是否为绝对路径。
+
+**参数**
+
+- `p` `Str`：输入的路径文本。
+
+**返回值**
+
+`Bool`：以 `/` 或 `\\` 开头，或使用盘符前缀（ASCII 字母后跟 `:`）时为 true，否则为 false。
 
 ### normalize(p: Str) -> Str
-化简 `.` / `..` / 重复分隔符。
 
-```console
-vela> import std.path
-vela> print(Str(path.normalize("a/./b/../c")))
-a/c
-```
+按词法化简路径并统一为 `/` 分隔。
+
+**参数**
+
+- `p` `Str`：输入路径。
+
+**返回值**
+
+`Str`：消去 `.`、重复分隔符并用 `..` 抵消可回退的前段；绝对路径丢弃越过根的 `..`，相对路径保留无法抵消的 `..`，结果为空时写作 `.`（不访问文件系统）。
 
 ### split_parts(p: Str) -> List(Str)
-按分隔符拆成段。
 
-```console
-vela> import std.path
-vela> print(Str(path.split_parts("a/b/c")))
-["a", "b", "c"]
-```
+按 `/` 或 `\\` 把路径拆成非空段。
+
+**参数**
+
+- `p` `Str`：输入路径；连续、开头或结尾的分隔符不产生空段，盘符不单独剥离，会作为一段保留。
+
+**返回值**
+
+`List(Str)`：按出现顺序排列的各段。
 
 ### parent(p: Str) -> Str
-同 `dirname`。
 
-```console
-vela> import std.path
-vela> print(Str(path.parent("a/b.txt")))
-a
-```
+取父目录，行为与 dirname 相同。
+
+**参数**
+
+- `p` `Str`：输入路径。
+
+**返回值**
+
+`Str`：去掉最后一段后的父路径；无目录前缀时返回 `.`，有根时保留根。
 
 ### set_extension(p: Str, ext: Str) -> Str
-换扩展名。
 
-```console
-vela> import std.path
-vela> print(Str(path.set_extension("a.txt", ".md")))
-a.md
-```
+替换路径最后一段的扩展名。
+
+**参数**
+
+- `p` `Str`：输入路径。
+- `ext` `Str`：新扩展名；空串表示删除扩展名，非空且不以 `.` 开头时自动补一个点。
+
+**返回值**
+
+`Str`：保留原目录部分、用新扩展名替换旧扩展名的路径。
 
 ### relative(base: Str, target: Str) -> Str
-从 `base` 走到 `target` 的相对路径。两边先 normalize，再逐段吃掉公共前缀，
-`base` 剩下的段换成 `..`，接上 `target` 剩下的段；完全重合给 `"."`。给不出
-相对路径的两种情况直接返回 `normalize(target)`：根不同（绝对对相对，或盘符 /
-UNC 根不一样），或任一方 normalize 之后还留着开头的 `..`。
 
-    path.relative("a/b/c", "a/b/d/e.txt")   # "../d/e.txt"
-    path.relative("a/b", "a/b")             # "."
+计算从 base 目录走到 target 的相对路径。
+
+**参数**
+
+- `base` `Str`：起点目录路径，先做 normalize。
+- `target` `Str`：目标路径，先做 normalize。
+
+**返回值**
+
+`Str`：公共段前缀之后的相对路径（用 `/` 分隔，必要时以 `..` 回退，完全重合为 `.`）；根不同或任一方仍含无法消去的 `..` 时返回规范化后的 target。
 
 ### match_glob(path: Str, pattern: Str) -> Bool
-整条路径的通配符匹配，纯字面判定，不碰文件系统，也不解析 `.`/`..`。分隔符
-两侧都统一成 `/`，根必须一致。按段比较，所以 `*`、`?`、`[...]` 不跨 `/`：
-`*` 零个或多个字符，`?` 恰好一个字符，`[abc]` / `[a-z]` / `[!0-9]`（或
-`[^0-9]`）是字符集合（可取反）。`**` 单独成段时匹配零个或多个整段；段内连续
-的 `*` 当普通 `*`。`*` 也能匹配以点开头的名字，没闭合的 `[` 按普通字符处理。
 
-    path.match_glob("a/b.txt", "a/*.txt")   # true
-    path.match_glob("a/b/c.txt", "a/**/*.txt") # true
-    path.match_glob("a/b/c.txt", "a/*.txt") # false
+判断整条路径是否匹配通配模式，仅做字面段匹配。
 
----
+**参数**
+
+- `path` `Str`：待匹配路径；仅统一分隔符，不解析 `.` 与 `..`。
+- `pattern` `Str`：通配模式；`*` 匹配段内零或多个字符，`?` 匹配段内一个字符，`[...]` 匹配字符集合，独占一段的 `**` 匹配零或多个整段。
+
+**返回值**
+
+`Bool`：根相同且所有段匹配时为 true；`*` 可匹配段首的点，未闭合的 `[` 按普通字符处理。

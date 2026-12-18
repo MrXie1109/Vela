@@ -1,3 +1,0 @@
-import std.csv
-
-print(Str(csv.parse_with("a;b", ";")))

@@ -42,7 +42,7 @@ program's output does not depend on how the work was scheduled.
 | Style | indentation-based expressions; no semicolons, no `return` |
 | Values | `Int` (arbitrary precision beyond machine word), `Float`, `Str`, `Bool`, `Nil`, `List`, `Tuple`, `Record`, `Map`, `Range`, `ADT`, `Fn` |
 | Types | optional annotations; type parameters inferred from arguments; types are first-class |
-| Match | patterns, literals, constructors, guards; exhaustiveness is checked |
+| Match | patterns, literals, constructors, guards; exhaustiveness is not checked (runtime fallback) |
 | Errors | `Ok` / `Err` values, `?` for early return |
 | Modules | `std.*`, relative files, and packages imported by `host/owner/repo` path |
 | Packages | `vela.json`, `vela.lock`, git/path dependencies, semver ranges, native C compiled on install |
