@@ -3,6 +3,7 @@
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <cctype>
 
 #include "pkg/error.h"
 
@@ -229,7 +230,11 @@ Manifest Manifest::from_json(const Json& j, const std::string& file) {
 
 void Manifest::check_identity(const std::string& expect_name) const {
   if (expect_name.empty()) return;
-  if (name != expect_name)
+  bool same = name.size() == expect_name.size();
+  for (size_t i = 0; same && i < name.size(); ++i)
+    same = std::tolower((unsigned char)name[i]) ==
+           std::tolower((unsigned char)expect_name[i]);
+  if (!same)
     pkg_fail("package name mismatch: vela.json says \"" + name +
              "\" but it was installed from \"" + expect_name +
              "\" (spec 18.3.2: a fork must change \"name\")");

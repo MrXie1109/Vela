@@ -30,7 +30,7 @@ import std.core (Result)
 import std.string
 
 # 保存拆解后的 URL 各组成部分。
-# ===
+# ====================
 # scheme: Str -- 小写协议名；未指定协议时为空串。
 # host: Str -- 小写主机名；IPv6 主机去掉方括号后保存，未指定主机时为空串。
 # port: Int -- 端口号；0 表示未显式指定端口。
@@ -185,7 +185,7 @@ parse_authority(scheme: Str, rest: Str, query: Str,
         Ok(make_url(scheme, string.lower(host), port, path, query, fragment))
 
 # 将 URL 文本拆解为 Url，不归一化路径或解码查询与片段。
-# ===
+# ====================
 # raw: Str -- 要解析的完整 URL、协议相对引用或相对引用。
 # return: Result(Url) -- 语法可接受时为 Ok(Url)，scheme 和 host 转小写；空输入、空白或控制字符、userinfo、空主机、非法端口或非法 IPv6 括号等返回 Err。
 parse(raw: Str) -> Result(Url) =
@@ -231,7 +231,7 @@ host_text(u: Url) -> Str =
   if string.contains(u.host, ":") then "[" + u.host + "]" else u.host
 
 # 根据 Url 的字段重建 URL 文本。
-# ===
+# ====================
 # u: Url -- 要重建的 URL 记录。
 # return: Str -- scheme 非空时加 "scheme:"；host 非空时加 "//host"（host 含冒号时加方括号）及正值端口；再接原始 path 和非空 query、fragment（分别加 "?"、"#"）。
 build(u: Url) -> Str =
@@ -254,7 +254,7 @@ param_value(p: Str) -> Str =
   if eq >= 0 then string.substring(p, eq + 1, length(p)) else ""
 
 # 在原始查询串中按参数名查找第一个值。
-# ===
+# ====================
 # u: Url -- 提供 query 字段的 URL。
 # key: Str -- 要精确匹配的原始参数名，不解码。
 # return: Result(Str) -- 找到时为 Ok(首个匹配项的原始值)；查询为空或无匹配键时为 Err，值不做百分号解码。
@@ -269,7 +269,7 @@ query_param(u: Url, key: Str) -> Result(Str) =
       Err(e) => Err("url.query_param: " + e)
 
 # 将原始查询串拆为有序的参数名和值二元组。
-# ===
+# ====================
 # u: Url -- 提供 query 字段的 URL。
 # return: List((Str, Str)) -- query 为空时为空列表；否则按 "&" 分隔，每段在首个 "=" 处拆成 (键, 值)，无 "=" 则值为空串；不做百分号解码，保留顺序和重复项。
 query_pairs(u: Url) -> List((Str, Str)) =
@@ -282,20 +282,20 @@ query_pairs(u: Url) -> List((Str, Str)) =
 # ---------------- Url 方法 ----------------
 
 # 返回原 Url 及其重建后的 URL 文本。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # return: (Url, Str) -- 第一项为原 Url，第二项为 build(this)。
 to_str(this: Url) -> (Url, Str) = (this, build(this))
 
 # 返回替换 query 字段后的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # q: Str -- 新的原始查询串，不加前导 "?"，不校验或解码。
 # return: (Url, Nil) -- 第一项为更新 query 的新 Url，第二项为 Nil。
 with_query(this: Url, q: Str) -> (Url, Nil) = ((this with query: q), Nil)
 
 # 返回替换 fragment 字段后的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # f: Str -- 新的原始片段，不加前导 "#"，不校验或解码。
 # return: (Url, Nil) -- 第一项为更新 fragment 的新 Url，第二项为 Nil。
@@ -303,21 +303,21 @@ with_fragment(this: Url, f: Str) -> (Url, Nil) =
   ((this with fragment: f), Nil)
 
 # 返回替换 path 字段后的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # p: Str -- 新的原始路径，不校验、归一化或编码。
 # return: (Url, Nil) -- 第一项为更新 path 的新 Url，第二项为 Nil。
 with_path(this: Url, p: Str) -> (Url, Nil) = ((this with path: p), Nil)
 
 # 返回替换 port 字段后的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # port: Int -- 要写入的端口值；不校验 1..65535，仅正值会在 build 中输出。
 # return: (Url, Nil) -- 第一项为更新 port 的新 Url，第二项为 Nil。
 with_port(this: Url, port: Int) -> (Url, Nil) = ((this with port: port), Nil)
 
 # 返回将 scheme 按 ASCII 转小写后替换的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # scheme: Str -- 新的协议名文本，不校验字符合法性。
 # return: (Url, Nil) -- 第一项为更新 scheme 的新 Url，第二项为 Nil。
@@ -325,7 +325,7 @@ with_scheme(this: Url, scheme: Str) -> (Url, Nil) =
   ((this with scheme: string.lower(scheme)), Nil)
 
 # 返回将 host 按 ASCII 转小写后替换的新 Url。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # host: Str -- 新的主机文本，不校验、解括号或编码。
 # return: (Url, Nil) -- 第一项为更新 host 的新 Url，第二项为 Nil。
@@ -333,7 +333,7 @@ with_host(this: Url, host: Str) -> (Url, Nil) =
   ((this with host: string.lower(host)), Nil)
 
 # 查询当前 Url 的原始查询串并返回原对象。
-# ===
+# ====================
 # this: Url -- 接收者，保持不变。
 # key: Str -- 要精确匹配的原始参数名，不解码。
 # return: (Url, Result(Str)) -- 第一项为原 Url，第二项与 query_param(this, key) 相同。

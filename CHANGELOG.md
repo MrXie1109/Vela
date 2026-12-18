@@ -1,9 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-18
+
+### Tooling
+
+- `vela fmt` v2 formats per `docs/style-guide.zh.md`: aligned 2-space indentation,
+  operator/record spacing, 80-column display-width string splitting, formal doc
+  separators, and configuration through `.vela-format.json` (or `--config`).
+- `vela doc` now starts a local HTML documentation server on a free port and opens
+  the browser by default (`--no-open` suppresses it); pages render formal comments,
+  group standard library under `std` and installed packages by manifest name, show
+  signature-only entries when no formal docs exist, include search and collapsible
+  sidebar groups, and keep `--json`/`--text` for tooling.
+- Package resolution now minimizes distinct versions (one version per import path)
+  and prefers the highest version satisfying all constraints. `vela add` writes the
+  dependency and automatically solves, locks and installs (rolling back on failure).
+- `vela env` now prints current project information: name, version, entry,
+  description, root, dependencies and locked packages; `--show`, `-w` and `-u`
+  remain for environment settings. Existing environment directories are still
+  honored by the runtime.
+- Git package fetching retries TLS certificate failures with a working OpenSSL
+  configuration, and package identity checks treat GitHub names case-insensitively.
 
 ### Language
 
+- Free-indentation layout: indentation levels are aligned columns (Tab stops every
+  4 columns) instead of tabs strictly equal to block depth; the style guide now
+  standardizes 2 spaces, 80 display columns, record literals without inner spaces,
+  20-equals formal doc separators, and `+`-folded long ordinary string literals
+  with `\xHH` escapes.
 - Special methods (dunder methods), Python-style: top-level functions named
   `__add__`, `__sub__`, `__mul__`, `__truediv__`, `__mod__`, `__pow__`,
   `__and__`, `__or__`, `__xor__`, `__lshift__`, `__rshift__` (and reflected

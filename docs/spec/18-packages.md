@@ -134,10 +134,11 @@ package's own dependencies are what it declares; there is no separate
 18.5.4 `rev` pins a commit and bypasses solving for that package. `path` is a local
 directory, used as is, never fetched, and recorded in the lock without a commit.
 
-18.5.5 Solving is **minimal version selection**: for each package, choose the lowest
-version satisfying every constraint, then freeze it. There is no backtracking and
-no optimisation objective — the result is a function of the lock file and the
-declarations, not of solve order.
+18.5.5 Resolution prioritizes one version per import path (the intersection of all
+constraints); among versions satisfying every constraint it picks the **highest**
+version. If no common version exists it reports a conflict instead of installing
+multiple versions. The result is independent of resolution order. `vela add` writes
+the dependency and then automatically solves, rewrites the lock and installs.
 
 18.5.6 A conflict is reported with the full chain: which package required what, all
 the way back to the root. "no version satisfies" alone is not an acceptable
@@ -218,23 +219,20 @@ not overlap.
 
 ## 18.8 Environment
 
-18.8.1 `vela env [DIR]` creates a **virtual environment**. The default directory
-is `.vela-env/` at the project root (the current directory when there is no
-project). The directory carries a `vela-env.json` marker file, plus `activate.sh` /
-`activate.bat` / `activate.ps1` that set `VELA_HOME` to it (remembering the
-previous value) and `deactivate.sh` / `deactivate.bat` / `deactivate.ps1` that
-restore it.
+18.8.1 `vela env` prints the current project information: `name`, `version`,
+`entry`, `description` (when present), `root`, `dependencies` (each constraint /
+rev / path) and the packages pinned in `vela.lock`; without a lock it prints
+`locked (0): no vela.lock`. Outside a package it exits 1.
 
-18.8.2 Inside a directory that lies under an environment, the environment is
-used automatically: `VELA_HOME` resolves to the environment directory, so its
-`env.json`, `cache/` and `build/` live there. The environment holds only cache,
-build artifacts and settings; `vela install` still installs packages into the
-project's `vela_modules/` (18.12). Deleting the environment directory removes
-all of its state and leaves the project untouched.
+18.8.2 `vela env --show` prints the effective settings. `vela env -w KEY=VALUE`
+writes and `vela env -u KEY` removes a setting: in the active environment's
+`env.json` when one is active, otherwise in `~/.vela/env.json`.
 
-18.8.3 Resolution order: the `VELA_HOME` environment variable, then the nearest
-environment found walking up from the current directory (a directory containing
-`vela-env.json`, or a `.vela-env/` child that contains it), then `~/.vela`.
+18.8.3 Existing environment directories (containing `vela-env.json` or a
+`.vela-env/`) are still preferred for cache, build artifacts and settings.
+Resolution order is the `VELA_HOME` variable, then the nearest environment found
+walking up from the current directory, then `~/.vela`. `vela env` no longer creates
+a new virtual environment.
 
 18.8.4 Recognised keys:
 
@@ -247,13 +245,6 @@ environment found walking up from the current directory (a directory containing
 | `VELA_CC` | `cc` / `gcc` | C compiler |
 | `VELA_OFFLINE` | `0` | when `1`, no network access is attempted |
 | `VELA_MIRROR` | unset | preferred git mirror endpoint, §9 |
-
-18.8.5 `vela env --show` prints the effective settings. `vela env -w KEY=VALUE`
-writes and `vela env -u KEY` removes a setting: in the active environment's
-`env.json` when one is active, otherwise in `~/.vela/env.json`.
-
-18.8.6 Environments are independent: no cache, build artifact or setting is
-shared between two environments or with `~/.vela`.
 
 ---
 
@@ -330,7 +321,7 @@ vela lex <file.vela>                 dump the token stream
 vela check [FILE...] [--json]        compile without running; report diagnostics
 vela test [PATH...] [-k SUBSTR] [--list] [--json]
                                      run tests (test_* functions in *_test.vela)
-vela env [-w KEY=VALUE | -u KEY]     show or change the environment
+vela env                            print current project information (name, dependencies, locked packages, ...)
 vela init [name]                     write vela.json for a new package
 vela add <import-path>[@constraint]  add a dependency, solve, fetch
 vela remove <import-path>            drop a dependency
@@ -518,8 +509,11 @@ directories (`VELA_HOME` and friends) and never writes project files.
 A missing or unknown subcommand or option exits `2`. None of these commands modify
 `vela.json`, `vela.lock` or source files.
 
-18.11.12 `vela doc [PATH...] [--json]` exports the public interface from source: lex
-and parse only — nothing is executed and imports are not loaded. With no paths the
+18.11.12 `vela doc [PATH...] [--no-open] [--json]` by default starts an HTML
+documentation server on a free local port, generates pages from the formal
+comments and opens the browser (`--no-open` prints the URL only); `--json` still
+exports the public symbol index from source. It lexes and parses only — nothing is
+executed and imports are not loaded. With no paths the
 scope is the current package root (or the current directory outside a package);
 directories are searched recursively for `*.vela`, skipping `vela_modules`,
 `.vela-env`, `build`, `.git` and `node_modules`. Each module's exports are listed in

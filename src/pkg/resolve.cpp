@@ -184,8 +184,11 @@ ResolveResult resolve_project(const std::string& project_root, const Manifest& r
     if (cands.empty())
       pkg_fail("package \"" + it.name + "\" has no tagged versions (looked in " + n.url + ")");
 
+    // Flat resolution keeps one version per import path, minimizing the
+    // number of installed versions. Among versions satisfying every
+    // constraint, prefer the highest (newest) one.
     const Candidate* pick = nullptr;
-    for (size_t k = 0; k < cands.size(); ++k) {     // 升序, 第一个满足的就是最低
+    for (size_t k = cands.size(); k-- > 0;) {
       bool ok = true;
       for (size_t j = 0; j < n.constraint_text.size(); ++j)
         if (!Constraint::parse(n.constraint_text[j]).match(cands[k].version)) ok = false;

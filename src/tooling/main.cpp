@@ -51,7 +51,7 @@ extern int bc_run_file(const std::string& path) VELA_WEAK;
 
 namespace {
 
-const char* const kVersion = "vela 0.2.0";
+const char* const kVersion = "vela 0.3.0";
 
 const char* const kUsage =
     "usage:\n"
@@ -61,7 +61,7 @@ const char* const kUsage =
     "  vela check [FILE...] [--json]        compile without running; report diagnostics\n"
     "  vela test [PATH...] [-k SUBSTR] [--list] [--json]\n"
     "                                       run test_* functions in *_test.vela\n"
-    "  vela env [DIR]                       create a virtual environment\n"
+    "  vela env                            print current project information\n"
     "  vela env --show                      show the effective settings\n"
     "  vela init [import-path]              write vela.json for a new package\n"
     "  vela add <path>[@constraint] [--path DIR]  add a dependency\n"
@@ -76,11 +76,11 @@ const char* const kUsage =
     "  vela outdated [--json]               list git packages newer than vela.lock pins\n"
     "  vela doctor [--json] [--strict]      check the toolchain, directories and vela.lock\n"
     "  vela cache list|prune|verify [...]   inspect, prune or verify the caches\n"
-    "  vela doc [PATH...] [--json]          export signatures and comments (text or symbol index)\n"
+    "  vela doc [PATH...] [--no-open] [--json]  serve HTML library docs on a free port and open browser\n"
     "  vela bench [PATH...] [-k SUBSTR] [--reps N] [--warmup N] [--json]\n"
     "                                       time bench_* functions in *_bench.vela\n"
-    "  vela fmt [PATH...] [--check] [--json]\n"
-    "                                       whitespace-hygiene formatting (--check: report only)\n"
+    "  vela fmt [PATH...] [--check] [--json] [--config FILE]\n"
+    "                                       format Vela source; options also in .vela-format.json\n"
     "  vela --version                       print version\n"
     "\n"
     "  --explain    may appear anywhere; writes scheduling stats to stderr\n"

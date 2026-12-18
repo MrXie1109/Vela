@@ -32,7 +32,7 @@ vela> print("hello")
 hello
 ```
 
-缩进是语法的一部分，两个空格一级。没有分号也没有 `return`：函数体是一个
+缩进是语法的一部分：同一块内要求对齐，空格和 Tab 都可以，推荐每层两个空格。没有分号也没有 `return`：函数体是一个
 **表达式**，它的值就是结果。
 
 [//]: # (language/02.vela)
@@ -973,10 +973,11 @@ vela why 包路径              # 解释某个包被哪些约束、经由哪条�
 vela outdated               # 锁里的 git 包有没有更新的版本（只报告）
 vela doctor                 # 检查 git、C 编译器、缓存目录、vela.lock
 vela cache list             # 缓存（git 包、native 产物、编译缓存）有多大
-vela doc --json             # 导出公开接口的符号索引（签名 + 注释摘要）
+vela doc                    # 在空闲端口启动本地 HTML 文档服务并打开浏览器（--no-open 不打开）
+vela doc --json             # 导出公开接口的符号索引（给脚本使用）
 vela bench [--reps N]       # 给 bench/ 下 *_bench.vela 里的 bench_* 函数计时
-vela fmt --check            # 空白卫生型格式化（--check 只报告，不改文件）
-vela env DIR                # 创建虚拟环境（.vela-env：设置、缓存、构建产物）
+vela fmt --check            # 按代码风格指南格式化（--check 只报告，不改文件；配置见 .vela-format.json）
+vela env                    # 打印当前项目信息（名称、版本、入口、依赖、锁定包）
 vela --version
 ```
 
@@ -1099,6 +1100,6 @@ __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 | `` this module has no member `flter` (did you mean `filter`?) `` | 没有这个导出 |
 | `list index must be Int, got Float` | 下标必须是整数 |
 | `division by zero` | 整数除以零 |
-| `indentation must be a multiple of 2 spaces` | 缩进两个空格一级 |
+| `indentation does not match any outer level` | 缩进没有和任何外层对齐 |
 | `full-width '>' (U+FF1E)` | 把全角字符当代码了 |
 | `` `break` is control flow, not a value `` | `break`/`continue` 用在了需要值的地方 |

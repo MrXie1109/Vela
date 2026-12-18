@@ -1,0 +1,17 @@
+# 自由缩进但同一块必须对齐；空格和 Tab 都可以；普通字符串支持 \xHH 与字面量拼接。
+tab_test() =
+	print("tab indent")
+
+main() =
+   x = 1
+   y = 2
+   if x == 1 then
+       assert(y == 2, "free indent")
+   tab_test()
+   s = "A\x42C" + "D"
+   assert(s == "ABCD", "escape and literal fold")
+   print("free indent strings ok")
+
+# --- 期望输出 ---
+# tab indent
+# free indent strings ok

@@ -138,6 +138,7 @@ SyntaxError: string literal cannot span lines
 | `\"` | 双引号 |
 | `\'` | 单引号 |
 | `\$` | 美元符（关掉插值，5.6.3.8） |
+| `\xHH` | 恰好两位十六进制数字，表示一个字节 |
 | `\u{XXXX}` | 码点，1–6 位十六进制 |
 
 5.6.3.3 `\u{…}` 的码点**不得**超过 `U+10FFFF`，转义内容**必须**全是十六进制
@@ -182,6 +183,14 @@ x = 7
 f"literal {{x}}"   # 内容是 literal {x}
 ```
 
+5.6.3.9 两个字符串字面量用 `+` 连接时，解析阶段直接合并为**一个**字符串字面量；
+运行时不执行字符串拼接操作。普通字符串支持 `\xHH`（`\x` 不足两位十六进制
+报 `\\x needs exactly two hex digits`）。
+
+```vela
+message = "第一段" + "第二段"   # 解析成一个字符串字面量
+```
+
 ### 5.6.4 布尔与空值
 
 5.6.4.1 `true` 和 `false` 是 `Bool` 字面量。
@@ -195,7 +204,8 @@ f"literal {{x}}"   # 内容是 literal {x}
 
 5.6.5.2 可用的转义：`\n` `\t` `\r` `\0` `\\` `\"` `\'`，以及十六进制
 转义 `\xHH`（恰好两位十六进制数字，`HH` 为一个字节）。`\x` 缺 digits 是诊断
-`\\x needs exactly two hex digits`；其它转义是诊断 `unknown escape \q`。
+`\\x needs exactly two hex digits`；字节串**不支持** `\u{...}`，其它转义是诊断
+`unknown escape \q`。
 
 ```vela
 b"AB\x00\xff"   # 字节 A B 00 FF
@@ -211,20 +221,16 @@ b"AB\x00\xff"   # 字节 A B 00 FF
 | `INDENT` | 下一行缩进**大于**当前层级 |
 | `DEDENT` | 下一行缩进**小于**当前层级 |
 
-5.7.2 缩进**必须**用空格。行首出现制表符 `\t` 是诊断：
+5.7.2 缩进采用**自由宽度但必须对齐**：行首可以用空格和 Tab，Tab 按每 4 列一个
+制表位计算列宽；同一块的语句必须从同一列开始。推荐风格是每层 2 个空格，但它
+只是风格约定，不是语法要求。
+
+5.7.3 一行的缩进列必须与当前块或某个外层块对齐。缩进变深时开一个新层并产生
+一个 `INDENT`；变浅时逐层关闭并产生 `DEDENT`；若变浅后没有匹配的外层列，报：
 
 ```
-SyntaxError: tab in indentation; use spaces
+SyntaxError: indentation does not match any outer level, this line has 2 columns
 ```
-
-5.7.3 一个缩进层级的宽度**必须**是 2 个空格。缩进宽度不是 2 的倍数是诊断：
-
-```
-SyntaxError: indentation must be a multiple of 2 spaces (this line has 3)
-```
-
-5.7.4 一行的缩进层级**必须**与某个外层层级对齐。缩进加深时每 2 个空格开一层，
-每开一层产生一个 `INDENT`；缩进变浅时逐层关闭，每关一层产生一个 `DEDENT`。
 
 5.7.5 空行和纯注释行**不**产生 `INDENT` / `DEDENT`，但**可以**产生 `NEWLINE`。
 

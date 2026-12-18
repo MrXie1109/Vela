@@ -389,6 +389,14 @@ struct Parser {
       int ln = x.line;
       adv();
       ExprPtr r = (this->*next)();
+      // 字符串字面量拼接是编译期常量折叠：解释器只看到合并后的一个 Str,
+      // 不在运行时执行字符串拼接。只有两边都是纯字符串字面量时才合并。
+      if (op == "+" && e && r && e->kind == NK::Str && r->kind == NK::Str) {
+        ExprPtr folded = mk(NK::Str, ln);
+        folded->s = e->s + r->s;
+        e = folded;
+        continue;
+      }
       ExprPtr b = mk(NK::Bin, ln);
       b->s = op;
       b->lhs = e;

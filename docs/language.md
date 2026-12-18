@@ -32,7 +32,7 @@ vela> print("hello")
 hello
 ```
 
-Indentation is syntax — two spaces per level. There are no semicolons and no
+Indentation is syntax: lines in a block must align; spaces and tabs are accepted, with two spaces per level recommended. There are no semicolons and no
 `return`: a function body is an **expression**, and its value is the result.
 
 [//]: # (language/02.vela)
@@ -1035,10 +1035,11 @@ vela why IMPORT_PATH        # explain which constraints pulled a package in
 vela outdated               # git packages newer than the lock pins (report only)
 vela doctor                 # check git, C compiler, cache dirs and vela.lock
 vela cache list             # how big the git, native and compile caches are
+vela doc                    # serve HTML library docs on a free local port and open the browser (--no-open suppresses it)
 vela doc --json             # symbol index: signatures and comment summaries
 vela bench [--reps N]       # time bench_* functions in *_bench.vela under bench/
-vela fmt --check            # whitespace-hygiene formatting (--check reports only)
-vela env DIR                # create a virtual environment (.vela-env: settings, cache, build)
+vela fmt --check            # format per the style guide (--check reports only; configure via .vela-format.json)
+vela env                    # print current project information (name, version, entry, dependencies, lock)
 vela --version
 ```
 
@@ -1163,6 +1164,6 @@ __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 | `` this module has no member `flter` (did you mean `filter`?) `` | no such export |
 | `list index must be Int, got Float` | index must be an integer |
 | `division by zero` | integer division by zero |
-| `indentation must be a multiple of 2 spaces` | two spaces per level |
+| `indentation does not match any outer level` | indentation does not align with any enclosing block |
 | `full-width '>' (U+FF1E)` | a full-width character used as code |
 | `` `break` is control flow, not a value `` | `break`/`continue` where a value is required |

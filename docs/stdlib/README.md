@@ -1,6 +1,6 @@
 # Vela standard library
 
-The module pages are generated from the formal `# ===` comments in `lib/std/*.vela` by `tools/gen_stdlib_docs.py`. Edit the source comments, then rerun the generator.
+The module pages are generated from the formal `# ====================` comments in `lib/std/*.vela` by `tools/gen_stdlib_docs.py`. Edit the source comments, then rerun the generator.
 
 Conventions:
 

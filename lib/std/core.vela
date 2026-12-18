@@ -15,7 +15,7 @@
 # Map 不依赖 List; List 的 frequencies 复用 Map 的 has。
 
 # 表示成功或失败的结果值。
-# ===
+# ====================
 # 'T -- 成功时携带的值的类型。
 # Ok('T) -- 成功，携带一个 'T 值。
 # Err(Str) -- 失败，携带错误消息。
@@ -40,7 +40,7 @@ export invert, from_entries, update, each
 # 只有 unwrap / unwrap_err 在错误一侧会触发运行时诊断 (panic)。
 
 # 判断 Result 是否为 Ok。
-# ===
+# ====================
 # 'T -- Result 中 Ok 携带的值的类型。
 # r: Result('T) -- 要判断的结果。
 # return: Bool -- r 为 Ok 时为 true，否则为 false。
@@ -50,7 +50,7 @@ is_ok(r: Result('T)) -> Bool =
     Err(_) => false
 
 # 判断 Result 是否为 Err。
-# ===
+# ====================
 # 'T -- Result 中 Ok 携带的值的类型。
 # r: Result('T) -- 要判断的结果。
 # return: Bool -- r 为 Err 时为 true，否则为 false。
@@ -60,7 +60,7 @@ is_err(r: Result('T)) -> Bool =
     Err(_) => true
 
 # 取出 Ok 中的值，Err 时触发运行时诊断。
-# ===
+# ====================
 # 'T -- Ok 携带的值的类型。
 # r: Result('T) -- 要拆开的结果。
 # return: 'T -- Ok 携带的值；r 为 Err 时以错误消息中止。
@@ -70,7 +70,7 @@ unwrap(r: Result('T)) -> 'T =
     Err(e) => panic(e)
 
 # 取出 Err 中的错误消息，Ok 时触发运行时诊断。
-# ===
+# ====================
 # 'T -- Result 中 Ok 携带的值的类型。
 # r: Result('T) -- 要拆开的结果。
 # return: Str -- Err 携带的错误消息；r 为 Ok 时中止。
@@ -80,7 +80,7 @@ unwrap_err(r: Result('T)) -> Str =
     Err(e) => e
 
 # 取出 Ok 中的值，Err 时返回默认值。
-# ===
+# ====================
 # 'T -- Ok 的值与默认值的类型。
 # r: Result('T) -- 要拆开的结果。
 # default: 'T -- r 为 Err 时返回的值。
@@ -91,7 +91,7 @@ unwrap_or(r: Result('T), default: 'T) -> 'T =
     Err(_) => default
 
 # 取出 Ok 中的值，Err 时用错误消息计算备用值。
-# ===
+# ====================
 # 'T -- Ok 的值与备用值的类型。
 # r: Result('T) -- 要拆开的结果。
 # f: Fn(Str) -> 'T -- 仅在 r 为 Err 时以错误消息调用。
@@ -102,7 +102,7 @@ unwrap_or_else(r: Result('T), f: Fn(Str) -> 'T) -> 'T =
     Err(e) => f(e)
 
 # 映射 Result 中 Ok 的值，Err 原样保留。
-# ===
+# ====================
 # 'T -- 成功值的输入类型。
 # 'U -- 成功值的输出类型。
 # r: Result('T) -- 输入结果。
@@ -114,7 +114,7 @@ map(r: Result('T), f: Fn('T) -> 'U) -> Result('U) =
     Err(e) => Err(e)
 
 # 用 f 变换 Err 中的错误消息，Ok 原样保留。
-# ===
+# ====================
 # 'T -- Ok 携带的值的类型。
 # r: Result('T) -- 输入结果。
 # f: Fn(Str) -> Str -- 仅在 r 为 Err 时变换错误消息。
@@ -125,7 +125,7 @@ map_err(r: Result('T), f: Fn(Str) -> Str) -> Result('T) =
     Err(e) => Err(f(e))
 
 # 对 Ok 的值继续执行可能失败的计算，Err 原样保留。
-# ===
+# ====================
 # 'T -- 输入成功值的类型。
 # 'U -- 后续计算的成功值类型。
 # r: Result('T) -- 输入结果。
@@ -137,7 +137,7 @@ and_then(r: Result('T), f: Fn('T) -> Result('U)) -> Result('U) =
     Err(e) => Err(e)
 
 # 对 Err 尝试恢复，Ok 原样保留。
-# ===
+# ====================
 # 'T -- Ok 携带的值的类型。
 # r: Result('T) -- 输入结果。
 # f: Fn(Str) -> Result('T) -- 仅在 r 为 Err 时以错误消息调用。
@@ -148,7 +148,7 @@ or_else(r: Result('T), f: Fn(Str) -> Result('T)) -> Result('T) =
     Err(e) => f(e)
 
 # 将两层嵌套的 Result 压平为一层。
-# ===
+# ====================
 # 'T -- 最内层 Ok 携带的值的类型。
 # r: Result(Result('T)) -- 要压平的嵌套结果。
 # return: Result('T) -- 内层结果；外层 Err 原样返回。
@@ -167,7 +167,7 @@ collect_walk(rs: List(Result('T)), i: Int, acc: List('T)) -> Result(List('T)) =
       Err(e) => Err(e)
 
 # 将 Result 列表收集为列表的 Result。
-# ===
+# ====================
 # 'T -- 每个 Ok 携带的值的类型。
 # rs: List(Result('T)) -- 要收集的结果列表。
 # return: Result(List('T)) -- 全部为 Ok 时按原顺序得到 Ok(List)；否则为第一个 Err。
@@ -185,7 +185,7 @@ collect(rs: List(Result('T))) -> Result(List('T)) = collect_walk(rs, 0, [])
 # 这里的 has 自己走一趟 Map, 不复用 list 的 filter —— 少一层依赖, 也少一次中间表。
 
 # 按键查找 Map 的值，键缺失时返回默认值。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要查询的 Map。
@@ -195,7 +195,7 @@ collect(rs: List(Result('T))) -> Result(List('T)) = collect_walk(rs, 0, [])
 get: Fn(Map('K, 'V), 'K, 'V) -> 'V = __builtins.map.get
 
 # 返回将指定键设为指定值的新 Map。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 输入 Map，保持不变。
@@ -205,7 +205,7 @@ get: Fn(Map('K, 'V), 'K, 'V) -> 'V = __builtins.map.get
 set: Fn(Map('K, 'V), 'K, 'V) -> Map('K, 'V) = __builtins.map.set
 
 # 按键的迭代顺序返回 Map 的所有键。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要取键的 Map。
@@ -213,7 +213,7 @@ set: Fn(Map('K, 'V), 'K, 'V) -> Map('K, 'V) = __builtins.map.set
 keys(m: Map('K, 'V)) -> List('K) = for (k, v) in m => k
 
 # 按键的迭代顺序返回 Map 的所有值。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要取值的 Map。
@@ -227,7 +227,7 @@ has_walk(es, k, i) =
   else has_walk(es, k, i + 1)
 
 # 判断 Map 是否包含指定键。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要检查的 Map。
@@ -236,7 +236,7 @@ has_walk(es, k, i) =
 has(m: Map('K, 'V), k: 'K) -> Bool = has_walk(for e in m => e, k, 0)
 
 # 返回删除指定键后的新 Map，不修改原 Map。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 输入 Map。
@@ -250,7 +250,7 @@ remove(m: Map('K, 'V), k: 'K) -> Map('K, 'V) =
     else acc
 
 # 按键查找 Map 的值，键缺失时返回默认值。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要查询的 Map。
@@ -260,7 +260,7 @@ remove(m: Map('K, 'V), k: 'K) -> Map('K, 'V) =
 get_or(m: Map('K, 'V), k: 'K, d: 'V) -> 'V = if has(m, k) then m[k] else d
 
 # 返回 Map 中键值对的数量。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要计数的 Map。
@@ -268,7 +268,7 @@ get_or(m: Map('K, 'V), k: 'K, d: 'V) -> 'V = if has(m, k) then m[k] else d
 len(m: Map('K, 'V)) -> Int = length(m)
 
 # 判断 Map 是否为空。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要检查的 Map。
@@ -276,7 +276,7 @@ len(m: Map('K, 'V)) -> Int = length(m)
 is_empty(m: Map('K, 'V)) -> Bool = len(m) == 0
 
 # 从键值对列表构造 Map。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # es: List(('K, 'V)) -- 按顺序插入的键值对。
@@ -287,7 +287,7 @@ from_entries(es: List(('K, 'V))) -> Map('K, 'V) =
     acc
 
 # 保留 Map 中使判定为真的键值对。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要过滤的 Map。
@@ -297,7 +297,7 @@ filter(m: Map('K, 'V), f: Fn('K, 'V) -> Bool) -> Map('K, 'V) =
   from_entries(for (k, v) in m if f(k, v) => (k, v))
 
 # 对 Map 的所有值应用 f，保持键和迭代顺序不变。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 输入值的类型。
 # 'U -- 输出值的类型。
@@ -310,7 +310,7 @@ map_values(m: Map('K, 'V), f: Fn('V) -> 'U) -> Map('K, 'U) =
     acc
 
 # 对 Map 的所有键应用 f，保留对应的值。
-# ===
+# ====================
 # 'K -- 输入键的类型。
 # 'L -- 输出键的类型。
 # 'V -- 值的类型。
@@ -323,7 +323,7 @@ map_keys(m: Map('K, 'V), f: Fn('K) -> 'L) -> Map('L, 'V) =
     acc
 
 # 交换 Map 的键和值。
-# ===
+# ====================
 # 'K -- 原键的类型，成为新值的类型。
 # 'V -- 原值的类型，成为新键的类型。
 # m: Map('K, 'V) -- 输入 Map。
@@ -334,7 +334,7 @@ invert(m: Map('K, 'V)) -> Map('V, 'K) =
     acc
 
 # 合并两个 Map，重叠键以 b 的值为准。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # a: Map('K, 'V) -- 先取条目的 Map。
@@ -346,7 +346,7 @@ merge(a: Map('K, 'V), b: Map('K, 'V)) -> Map('K, 'V) =
     acc
 
 # 用 f 更新 Map 中已存在的键。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 输入 Map，保持不变。
@@ -360,7 +360,7 @@ update(m: Map('K, 'V), k: 'K, f: Fn('V) -> 'V) -> Result(Map('K, 'V)) =
   else Err("update: key not found")
 
 # 对 Map 的每个键值对调用 f，仅用于副作用。
-# ===
+# ====================
 # 'K -- 键的类型。
 # 'V -- 值的类型。
 # m: Map('K, 'V) -- 要遍历的 Map。
@@ -393,7 +393,7 @@ each(m: Map('K, 'V), f: Fn('K, 'V) -> Nil) -> Nil =
 push(xs, x) = append(xs, [x])
 
 # 对列表的每个元素应用 f，保持顺序和长度。
-# ===
+# ====================
 # 'T -- 输入元素的类型。
 # 'U -- 输出元素的类型。
 # xs: List('T) -- 输入列表。
@@ -402,7 +402,7 @@ push(xs, x) = append(xs, [x])
 map(xs: List('T), f: Fn('T) -> 'U) -> List('U) = for x in xs => f(x)
 
 # 保留列表中使判定为真的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # f: Fn('T) -> Bool -- 接收元素，返回是否保留。
@@ -410,7 +410,7 @@ map(xs: List('T), f: Fn('T) -> 'U) -> List('U) = for x in xs => f(x)
 filter(xs: List('T), f: Fn('T) -> Bool) -> List('T) = for x in xs if f(x) => x
 
 # 从左到右用 f 将列表折叠为单个值。
-# ===
+# ====================
 # 'T -- 列表元素的类型。
 # 'U -- 累积值的类型。
 # xs: List('T) -- 输入列表。
@@ -420,7 +420,7 @@ filter(xs: List('T), f: Fn('T) -> Bool) -> List('T) = for x in xs if f(x) => x
 fold(xs: List('T), init: 'U, f: Fn('U, 'T) -> 'U) -> 'U = for x in xs, acc = init => f(acc, x)
 
 # 返回元素顺序反转的新列表。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List('T) -- 逆序排列的元素列表。
@@ -429,7 +429,7 @@ reverse(xs: List('T)) -> List('T) =
   for i in [0..n - 1] => xs[n - 1 - i]
 
 # 取列表的前 n 个元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # n: Int -- 要保留的元素个数。
@@ -440,7 +440,7 @@ take(xs: List('T), n: Int) -> List('T) =
   else for i in [0..n - 1] => xs[i]
 
 # 跳过列表的前 n 个元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # n: Int -- 要跳过的元素个数。
@@ -451,7 +451,7 @@ drop(xs: List('T), n: Int) -> List('T) =
   else for i in [n..length(xs) - 1] => xs[i]
 
 # 取列表的半开下标区间 [start, stop)。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # start: Int -- 起始下标（包含）；小于 0 时视为 0。
@@ -474,7 +474,7 @@ prefix_len(xs, f) =
   st[0]
 
 # 取列表开头连续满足 f 的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # f: Fn('T) -> Bool -- 前缀判定，首次为假处停止取元素。
@@ -482,7 +482,7 @@ prefix_len(xs, f) =
 take_while(xs: List('T), f: Fn('T) -> Bool) -> List('T) = slice(xs, 0, prefix_len(xs, f))
 
 # 丢弃列表开头连续满足 f 的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # f: Fn('T) -> Bool -- 前缀判定，首次为假处停止丢弃。
@@ -490,21 +490,21 @@ take_while(xs: List('T), f: Fn('T) -> Bool) -> List('T) = slice(xs, 0, prefix_le
 drop_while(xs: List('T), f: Fn('T) -> Bool) -> List('T) = drop(xs, prefix_len(xs, f))
 
 # 按顺序连接列表的列表，展平一层。
-# ===
+# ====================
 # 'T -- 最内层元素的类型。
 # xss: List(List('T)) -- 要连接的列表。
 # return: List('T) -- 各内层列表按原顺序连接后的元素列表。
 concat(xss: List(List('T))) -> List('T) = for x in xss, acc = [] => append(acc, x)
 
 # 按顺序连接列表的列表，展平一层。
-# ===
+# ====================
 # 'T -- 最内层元素的类型。
 # xss: List(List('T)) -- 要展平的列表。
 # return: List('T) -- 与 concat(xss) 相同的展平结果。
 flatten(xss: List(List('T))) -> List('T) = concat(xss)
 
 # 对每个元素应用 f，再按顺序连接返回的列表。
-# ===
+# ====================
 # 'T -- 输入元素的类型。
 # 'U -- 输出元素的类型。
 # xs: List('T) -- 输入列表。
@@ -514,7 +514,7 @@ flat_map(xs: List('T), f: Fn('T) -> List('U)) -> List('U) =
   for x in xs, acc = [] => append(acc, f(x))
 
 # 判断列表是否存在满足 f 的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # f: Fn('T) -> Bool -- 元素判定函数。
@@ -522,7 +522,7 @@ flat_map(xs: List('T), f: Fn('T) -> List('U)) -> List('U) =
 any(xs: List('T), f: Fn('T) -> Bool) -> Bool = length(filter(xs, f)) > 0
 
 # 判断列表的所有元素是否都满足 f。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # f: Fn('T) -> Bool -- 元素判定函数。
@@ -530,7 +530,7 @@ any(xs: List('T), f: Fn('T) -> Bool) -> Bool = length(filter(xs, f)) > 0
 all(xs: List('T), f: Fn('T) -> Bool) -> Bool = length(filter(xs, f)) == length(xs)
 
 # 返回第一个满足 f 的元素下标。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要搜索的列表。
 # f: Fn('T) -> Bool -- 元素判定函数。
@@ -538,7 +538,7 @@ all(xs: List('T), f: Fn('T) -> Bool) -> Bool = length(filter(xs, f)) == length(x
 find(xs: List('T), f: Fn('T) -> Bool) -> Int = position(xs, f)
 
 # 判断列表是否包含指定元素，使用结构相等。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要搜索的列表。
 # x: 'T -- 要查找的值。
@@ -551,7 +551,7 @@ index_scan(xs, x, i, n) =
   else index_scan(xs, x, i + 1, n)
 
 # 返回指定元素首次出现的下标。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要搜索的列表。
 # x: 'T -- 要查找的值，按结构相等比较。
@@ -565,7 +565,7 @@ position_walk(xs, f, i) =
   else position_walk(xs, f, i + 1)
 
 # 返回第一个满足 f 的元素下标。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要搜索的列表。
 # f: Fn('T) -> Bool -- 元素判定函数。
@@ -573,7 +573,7 @@ position_walk(xs, f, i) =
 position(xs: List('T), f: Fn('T) -> Bool) -> Int = position_walk(xs, f, 0)
 
 # 将两个列表按下标配成二元组对，长度取较短者。
-# ===
+# ====================
 # 'T -- 第一个列表元素的类型。
 # 'U -- 第二个列表元素的类型。
 # xs: List('T) -- 第一个列表。
@@ -584,7 +584,7 @@ zip(xs: List('T), ys: List('U)) -> List(('T, 'U)) =
   for i in [0..n - 1] => (xs[i], ys[i])
 
 # 为每个元素附上从 0 开始的下标。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List((Int, 'T)) -- 按原顺序排列的 (下标, 元素) 二元组列表。
@@ -593,7 +593,7 @@ enumerate(xs: List('T)) -> List((Int, 'T)) =
   for i in [0..n - 1] => (i, xs[i])
 
 # 按固定大小将列表分为连续块。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # n: Int -- 每块最多包含的元素个数。
@@ -603,7 +603,7 @@ chunks(xs: List('T), n: Int) -> Result(List(List('T))) =
   else Ok(for j in [0..(length(xs) + n - 1) / n - 1] => slice(xs, j * n, j * n + n))
 
 # 返回列表所有长度为 n 的连续滑动窗口。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # n: Int -- 窗口长度。
@@ -613,7 +613,7 @@ windows(xs: List('T), n: Int) -> Result(List(List('T))) =
   else Ok(for i in [0..length(xs) - n] => slice(xs, i, i + n))
 
 # 按判定结果将列表分成两组。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要分组的列表。
 # f: Fn('T) -> Bool -- 为真放入第一组，为假放入第二组。
@@ -626,21 +626,21 @@ partition(xs: List('T), f: Fn('T) -> Bool) -> (List('T), List('T)) =
 adj_new(xs, i) = if i == 0 then true else xs[i] != xs[i - 1]
 
 # 去除列表中相邻的重复元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List('T) -- 保留每组相邻相等元素的首个；被其他元素隔开的重复仍保留。
 dedup(xs: List('T)) -> List('T) = for i in [0..length(xs) - 1] if adj_new(xs, i) => xs[i]
 
 # 去除列表中的所有重复元素，保留首次出现。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List('T) -- 按首次出现顺序排列的去重结果。
 unique(xs: List('T)) -> List('T) = for i in [0..length(xs) - 1] if index_of(xs, xs[i]) == i => xs[i]
 
 # 在相邻元素之间插入分隔值 sep。
-# ===
+# ====================
 # 'T -- 元素和分隔值的类型。
 # xs: List('T) -- 输入列表。
 # sep: 'T -- 插入每对相邻元素之间的值。
@@ -650,7 +650,7 @@ intersperse(xs: List('T), sep: 'T) -> List('T) =
   for i in [0..2 * n - 2] => if i % 2 == 0 then xs[i / 2] else sep
 
 # 从左到右累积每一步的结果，包含初始值。
-# ===
+# ====================
 # 'T -- 列表元素的类型。
 # 'U -- 累积值的类型。
 # xs: List('T) -- 输入列表。
@@ -661,7 +661,7 @@ scan(xs: List('T), init: 'U, f: Fn('U, 'T) -> 'U) -> List('U) =
   for x in xs, acc = [init] => push(acc, f(acc[length(acc) - 1], x))
 
 # 返回重复包含 n 个相同元素的列表。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # x: 'T -- 要重复的元素。
 # n: Int -- 重复次数。
@@ -672,7 +672,7 @@ repeat(x: 'T, n: Int) -> List('T) = for i in [0..n - 1] => x
 prepend(x, xs) = concat([[x], xs])
 
 # 在下标 i 处插入元素 x。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # i: Int -- 插入位置；i <= 0 插到开头，i >= 长度接在末尾。
@@ -685,7 +685,7 @@ insert(xs: List('T), i: Int, x: 'T) -> List('T) =
   else concat([slice(xs, 0, i), prepend(x, slice(xs, i, n))])
 
 # 删除指定下标处的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # i: Int -- 要删除的下标，从 0 开始。
@@ -696,7 +696,7 @@ remove_at(xs: List('T), i: Int) -> List('T) =
   else concat([slice(xs, 0, i), slice(xs, i + 1, n)])
 
 # 交换指定两个下标处的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # i: Int -- 参与交换的第一个下标。
@@ -710,7 +710,7 @@ swap(xs: List('T), i: Int, j: Int) -> List('T) =
       if k == i then xs[j] else if k == j then xs[i] else xs[k]
 
 # 返回列表的第一个元素，空列表返回默认值。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # d: 'T -- 空列表时返回的默认值。
@@ -718,7 +718,7 @@ swap(xs: List('T), i: Int, j: Int) -> List('T) =
 first(xs: List('T), d: 'T) -> 'T = if length(xs) == 0 then d else xs[0]
 
 # 返回列表的最后一个元素，空列表返回默认值。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # d: 'T -- 空列表时返回的默认值。
@@ -726,21 +726,21 @@ first(xs: List('T), d: 'T) -> 'T = if length(xs) == 0 then d else xs[0]
 last(xs: List('T), d: 'T) -> 'T = if length(xs) == 0 then d else xs[length(xs) - 1]
 
 # 返回去掉最后一个元素后的列表。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List('T) -- 除最后一个元素外的所有元素；空列表仍返回空列表。
 init(xs: List('T)) -> List('T) = slice(xs, 0, length(xs) - 1)
 
 # 返回去掉第一个元素后的列表。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # return: List('T) -- 除第一个元素外的所有元素；空列表仍返回空列表。
 tail(xs: List('T)) -> List('T) = drop(xs, 1)
 
 # 返回指定下标处的元素，越界时返回默认值。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 输入列表。
 # i: Int -- 要读取的下标，从 0 开始。
@@ -749,19 +749,19 @@ tail(xs: List('T)) -> List('T) = drop(xs, 1)
 nth(xs: List('T), i: Int, d: 'T) -> 'T = if i < 0 then d else if i >= length(xs) then d else xs[i]
 
 # 返回整数列表中所有元素的和。
-# ===
+# ====================
 # xs: List(Int) -- 要求和的整数列表。
 # return: Int -- 所有元素之和；空列表为 0。
 sum(xs: List(Int)) -> Int = for x in xs, acc = 0 => acc + x
 
 # 返回整数列表中所有元素的积。
-# ===
+# ====================
 # xs: List(Int) -- 要求积的整数列表。
 # return: Int -- 所有元素之积；空列表为 1。
 product(xs: List(Int)) -> Int = for x in xs, acc = 1 => acc * x
 
 # 返回使 f 的值最小的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 候选元素列表。
 # f: Fn('T) -> Int -- 计算比较键的函数。
@@ -771,7 +771,7 @@ min_by(xs: List('T), f: Fn('T) -> Int) -> Result('T) =
   else Ok(for x in xs, acc = xs[0] => if f(x) < f(acc) then x else acc)
 
 # 返回使 f 的值最大的元素。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 候选元素列表。
 # f: Fn('T) -> Int -- 计算比较键的函数。
@@ -781,7 +781,7 @@ max_by(xs: List('T), f: Fn('T) -> Int) -> Result('T) =
   else Ok(for x in xs, acc = xs[0] => if f(x) > f(acc) then x else acc)
 
 # 统计列表中各值出现的次数。
-# ===
+# ====================
 # 'T -- 元素的类型，也是结果键的类型。
 # xs: List('T) -- 要统计的列表。
 # return: Map('T, Int) -- 每个不同值映射到其出现次数，键按首次出现顺序排列。
@@ -791,7 +791,7 @@ frequencies(xs: List('T)) -> Map('T, Int) =
     acc
 
 # 判断列表是否以指定前缀开头。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要检查的列表。
 # p: List('T) -- 候选前缀，按结构相等比较。
@@ -801,7 +801,7 @@ starts_with(xs: List('T), p: List('T)) -> Bool =
   if n > length(xs) then false else slice(xs, 0, n) == p
 
 # 判断列表是否以指定后缀结尾。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要检查的列表。
 # p: List('T) -- 候选后缀，按结构相等比较。
@@ -811,7 +811,7 @@ ends_with(xs: List('T), p: List('T)) -> Bool =
   if n > length(xs) then false else slice(xs, length(xs) - n, length(xs)) == p
 
 # 按 f 计算的键升序稳定排序，返回新列表。
-# ===
+# ====================
 # 'T -- 元素的类型。
 # xs: List('T) -- 要排序的列表。
 # f: Fn('T) -> Int -- 从元素提取排序键的函数。
@@ -819,7 +819,7 @@ ends_with(xs: List('T), p: List('T)) -> Bool =
 sort_by: Fn(List('T), Fn('T) -> Int) -> List('T) = __builtins.list.sort_by
 
 # 按自然序升序稳定排序，返回新列表。
-# ===
+# ====================
 # 'T -- 元素的类型；所有元素须同为数值或同为 Str。
 # xs: List('T) -- 要排序的列表。
 # return: List('T) -- 升序排列的新列表，相等元素保持原相对顺序；混合不可比较的元素触发运行时诊断。

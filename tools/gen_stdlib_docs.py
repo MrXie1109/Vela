@@ -4,7 +4,7 @@
 The formal comment block above every exported definition looks like:
 
     # 判断 Result 是否为 Ok。
-    # ===
+    # ====================
     # 'T -- Result 中 Ok 携带的值的类型。
     # r: Result('T) -- 要判断的结果。
     # return: Bool -- r 为 Ok 时为 true，否则为 false。

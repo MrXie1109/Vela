@@ -5,13 +5,13 @@
 # 格式见 src/ext/serialize.c 顶部注释; 小端, 自描述。
 
 # 将受支持的 Vela 值编码为小端、自描述的二进制字节。
-# ===
+# ====================
 # v: Any -- 要编码的值；支持 Nil、Bool、Int、Float、Str、Bytes、List、Tuple、Record、Map。
 # return: Bytes -- 编码后的字节序列；遇到不支持的类型或内存不足时触发运行时诊断。
 encode(v: Any) -> Bytes = extern "vela:libvela" "vela_serialize_encode"
 
 # 将 encode 格式的 Bytes 解码为一个值。
-# ===
+# ====================
 # b: Bytes -- 要解码的完整二进制数据，仅含一个编码值。
 # return: Ok(Any) | Err(Str) -- 合法且无剩余字节时为 Ok(解码出的值)；输入损坏、截断、嵌套过深、含未知标签或尾随字节时为 Err。
 decode(b: Bytes) -> Ok(Any) | Err(Str) = extern "vela:libvela" "vela_serialize_decode"

@@ -29,7 +29,7 @@ say(msg: Str, tail: Str) -> Str =
   if msg == "" then tail else msg + ": " + tail
 
 # 断言两个值用 `==` 比较相等。
-# ===
+# ====================
 # actual: Any -- 实际值。
 # expected: Any -- 期望值。
 # msg: Str -- 失败消息的可选前缀，默认为空串。
@@ -42,7 +42,7 @@ eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
     Nil
 
 # 断言两个值用 `!=` 比较不相等。
-# ===
+# ====================
 # actual: Any -- 实际值。
 # expected: Any -- 不应与之相等的值。
 # msg: Str -- 失败消息的可选前缀，默认为空串。
@@ -55,7 +55,7 @@ neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
     Nil
 
 # 断言数值近似相等，允许误差为 eps。
-# ===
+# ====================
 # actual: Any -- 实际数值（整数或浮点）。
 # expected: Any -- 期望数值（整数或浮点）。
 # eps: Float -- 允许的最大绝对误差。
@@ -69,7 +69,7 @@ approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
     Nil
 
 # 断言条件为真。
-# ===
+# ====================
 # cond: Bool -- 待检查的条件。
 # msg: Str -- 失败消息的可选前缀，默认为空串。
 # return: Nil -- cond 为 true 时通过，否则触发断言失败并报告 `expected true, got false`。
@@ -81,7 +81,7 @@ is_true(cond: Bool, msg: Str = "") -> Nil =
     Nil
 
 # 断言条件为假。
-# ===
+# ====================
 # cond: Bool -- 待检查的条件。
 # msg: Str -- 失败消息的可选前缀，默认为空串。
 # return: Nil -- cond 为 false 时通过，否则触发断言失败并报告 `expected false, got true`。
@@ -93,7 +93,7 @@ is_false(cond: Bool, msg: Str = "") -> Nil =
     Nil
 
 # 直接让当前测试断言失败。
-# ===
+# ====================
 # msg: Str -- 失败消息正文。
 # return: Nil -- 正常不返回；调用 assert(false, msg) 触发失败。
 fail(msg: Str) -> Nil =

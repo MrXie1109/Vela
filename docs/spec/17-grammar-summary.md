@@ -251,8 +251,7 @@ INDENT      = (* indentation gets deeper *) ;
 DEDENT      = (* indentation gets shallower *) ;
 ```
 
-17.10.1 Indentation is one level per **2 spaces**. A tab in the indentation is
-an error (5.7).
+17.10.1 Indentation width is free (spaces and tabs are accepted; a tab advances to the next 4-column stop), but lines in one block MUST align (5.7). Two spaces per level is recommended style.
 
 17.10.2 Full-width punctuation such as `：`, `（`, `）`, `，`, `＝`, `＜`, `＞` is
 rejected with a message naming the ASCII character to use.

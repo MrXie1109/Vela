@@ -134,7 +134,7 @@ def main():
                   json.dumps(ex["ghost"]))
 
         # 2. 人读模式
-        p = run(["doc", f], tmp)
+        p = run(["doc", "--text", f], tmp)
         check("人读: 签名一行, 摘要只取首行",
               p.returncode == 0 and "add(a: Int, b: Int = ...) -> Int" in p.stdout and
               "第一个" not in p.stdout and "      加上 b。" in p.stdout and
@@ -159,12 +159,16 @@ def main():
         p = run(["doc", "--json"], os.path.join(proj, "src"))
         doc = json.loads(p.stdout)
         files = sorted(m["file"].replace("\\", "/") for m in doc["modules"])
-        check("默认路径 = 包根 (从子目录跑, 路径相对当前目录显示)", p.returncode == 0 and
-              files == ["main.vela", "sub/util.vela"], str(files))
+        project_mods = [m for m in doc["modules"] if m.get("group") == "example.com/me/proj"]
+        std_mods = [m for m in doc["modules"] if m.get("group") == "std"]
+        check("默认路径 = 标准库 std + 包根项目", p.returncode == 0 and
+              sorted(m["module"] for m in project_mods) == ["src/main", "src/sub/util"] and
+              len(std_mods) >= 28 and any(m.get("module") == "core" for m in std_mods),
+              str([(m.get("group"), m.get("module")) for m in doc["modules"]][:8]))
         check("跳过 vela_modules / build / .vela-env (没被坏文件拖成 errors)",
               doc["errors"] == [] and all("vela_modules" not in x and "build" not in x
                                           for x in files), json.dumps(doc["errors"]))
-        main_mod = [m for m in doc["modules"] if m["file"].endswith("main.vela")][0]
+        main_mod = [m for m in doc["modules"] if m["file"].endswith("main.vela") and m.get("group") == "example.com/me/proj"][0]
         check("入口模块的导出带摘要", main_mod["exports"][0]["name"] == "main" and
               main_mod["exports"][0]["summary"] == "入口。", json.dumps(main_mod))
 
@@ -201,7 +205,7 @@ def main():
               doc is not None and p.returncode == 1 and len(doc["errors"]) == 1 and
               doc["errors"][0]["file"] == "bad.vela" and doc["errors"][0]["kind"] == "syntax" and
               len(doc["modules"]) == 1 and p.stderr == "", p.stdout[:300] + " | " + p.stderr)
-        p = run(["doc", bad], tmp)
+        p = run(["doc", "--text", bad], tmp)
         check("语法错: 人读时诊断走 stderr (SyntaxError), 退出 1",
               p.returncode == 1 and "SyntaxError" in p.stderr, p.stderr)
 

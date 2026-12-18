@@ -22,24 +22,24 @@ import std.string
 import std.time
 
 # DEBUG 日志等级常量。
-# ===
+# ====================
 # return: Int -- 等级数值 0，低于其他所有等级。
 DEBUG = 0
 # INFO 日志等级常量。
-# ===
+# ====================
 # return: Int -- 等级数值 1。
 INFO = 1
 # WARN 日志等级常量。
-# ===
+# ====================
 # return: Int -- 等级数值 2。
 WARN = 2
 # ERROR 日志等级常量。
-# ===
+# ====================
 # return: Int -- 等级数值 3。
 ERROR = 3
 
 # 不可变的日志器配置。
-# ===
+# ====================
 # min_level: Int -- 最低输出等级，低于它的消息被丢弃。
 # target: Str -- 输出目标：`stdout`、`stderr` 或 `auto`；其他值按 `auto` 分流。
 # timed: Bool -- 是否在行首附加时间戳并把 `{time}` 展开为时间文本。
@@ -54,7 +54,7 @@ type Logger = (
 )
 
 # 创建使用默认模板、不显示时间戳、使用真实时钟的日志器。
-# ===
+# ====================
 # min_level: Int -- 最低输出等级，默认为 INFO。
 # target: Str -- 输出目标，默认为 `auto`。
 # return: Logger -- 新日志器配置，模板为 `[{level}] {message}`，clock 为 -1。
@@ -63,7 +63,7 @@ logger(min_level: Int = INFO, target: Str = "auto") -> Logger =
     template: "[{level}] {message}" )
 
 # 把日志等级数值转换为名称。
-# ===
+# ====================
 # n: Int -- 等级数值。
 # return: Str -- n ≤ 0 为 DEBUG，1、2、3 依次为 INFO、WARN、ERROR，其他数值为 `LEVEL(n)`。
 level_name(n: Int) -> Str =
@@ -74,7 +74,7 @@ level_name(n: Int) -> Str =
   else "LEVEL(" + Str(n) + ")"
 
 # 解析日志等级名称，忽略首尾空白与 ASCII 大小写。
-# ===
+# ====================
 # s: Str -- 等级名称，如 `debug`、`INFO`、`Warn`、`error`。
 # return: Result(Int) -- 识别成功为对应等级常量；未知名称（包括额外文字）为 Err(Str)。
 parse_level(s: Str) -> Result(Int) =
@@ -86,14 +86,14 @@ parse_level(s: Str) -> Result(Int) =
   else Err("unknown log level: " + s)
 
 # 判断消息等级是否达到最低输出阈值。
-# ===
+# ====================
 # level: Int -- 消息等级。
 # min_level: Int -- 最低输出等级。
 # return: Bool -- level ≥ min_level 时为 true，否则为 false。
 should_log(level: Int, min_level: Int) -> Bool = level >= min_level
 
 # 决定指定等级的消息应写入哪个标准流。
-# ===
+# ====================
 # l: Logger -- 日志器配置。
 # level: Int -- 消息等级。
 # return: Str -- 目标为 `stdout` 或 `stderr` 时照用；否则 WARN 及以上返回 `stderr`，其余返回 `stdout`。
@@ -104,7 +104,7 @@ target_for(l: Logger, level: Int) -> Str =
   else "stdout"
 
 # 按日志器模板渲染一行日志，不写出也不附加换行。
-# ===
+# ====================
 # l: Logger -- 日志器配置，提供模板、时间戳格式与固定时钟。
 # level: Int -- 消息等级，用于展开 `{level}`。
 # msg: Str -- 消息正文，用于展开 `{message}`。
@@ -119,7 +119,7 @@ format_line(l: Logger, level: Int, msg: Str, at_ms: Int) -> Str =
   if l.timed then ttxt + " " + s3 else s3
 
 # 渲染一行日志文本，不写出。
-# ===
+# ====================
 # l: Logger -- 日志器配置。
 # level: Int -- 消息等级。
 # msg: Str -- 消息正文。
@@ -131,7 +131,7 @@ render_line(l: Logger, level: Int, msg: Str, at_ms: Int) -> Str =
 # ---------- Logger 方法 ----------
 
 # 返回修改最低输出等级后的新日志器。
-# ===
+# ====================
 # this: Logger -- 原日志器配置，不会被修改。
 # n: Int -- 新的最低输出等级。
 # return: (Logger, Logger) -- 二元组两项都是修改后的新 Logger。
@@ -140,7 +140,7 @@ with_level(this: Logger, n: Int) -> (Logger, Logger) =
   (nl, nl)
 
 # 返回修改输出目标后的新日志器。
-# ===
+# ====================
 # this: Logger -- 原日志器配置，不会被修改。
 # target: Str -- 新的输出目标：`stdout`、`stderr` 或 `auto`。
 # return: (Logger, Logger) -- 二元组两项都是修改后的新 Logger。
@@ -149,7 +149,7 @@ with_target(this: Logger, target: Str) -> (Logger, Logger) =
   (nl, nl)
 
 # 返回开启或关闭时间戳后的新日志器。
-# ===
+# ====================
 # this: Logger -- 原日志器配置，不会被修改。
 # on: Bool -- true 表示在行首附加时间戳并把 `{time}` 展开为时间文本。
 # return: (Logger, Logger) -- 二元组两项都是修改后的新 Logger。
@@ -158,7 +158,7 @@ with_time(this: Logger, on: Bool) -> (Logger, Logger) =
   (nl, nl)
 
 # 返回设置固定时钟后的新日志器。
-# ===
+# ====================
 # this: Logger -- 原日志器配置，不会被修改。
 # ms: Int -- 固定毫秒时间戳；负数表示使用实时时钟（写出时）或调用方时间（渲染时）。
 # return: (Logger, Logger) -- 二元组两项都是修改后的新 Logger。
@@ -167,7 +167,7 @@ with_clock(this: Logger, ms: Int) -> (Logger, Logger) =
   (nl, nl)
 
 # 返回更换消息模板后的新日志器。
-# ===
+# ====================
 # this: Logger -- 原日志器配置，不会被修改。
 # t: Str -- 新模板，可含 `{level}`、`{message}`、`{time}`。
 # return: (Logger, Logger) -- 二元组两项都是修改后的新 Logger。
@@ -176,7 +176,7 @@ with_template(this: Logger, t: Str) -> (Logger, Logger) =
   (nl, nl)
 
 # 查询指定等级是否达到当前日志器的输出阈值。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # level: Int -- 要检查的消息等级。
 # return: (Logger, Bool) -- 原日志器，以及 level ≥ min_level 的判断结果。
@@ -184,7 +184,7 @@ enabled(this: Logger, level: Int) -> (Logger, Bool) =
   (this, level >= this.min_level)
 
 # 按当前配置渲染一行日志文本，不写出。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # level: Int -- 消息等级。
 # msg: Str -- 消息正文。
@@ -194,7 +194,7 @@ render(this: Logger, level: Int, msg: Str, at_ms: Int) -> (Logger, Str) =
   (this, format_line(this, level, msg, at_ms))
 
 # 等级达到阈值时格式化并写出日志。
-# ===
+# ====================
 # this: Logger -- 日志器配置，不会被修改。
 # level: Int -- 消息等级。
 # msg: Str -- 消息正文。
@@ -211,28 +211,28 @@ log(this: Logger, level: Int, msg: Str) -> (Logger, Bool) =
     (this, true)
 
 # 以 DEBUG 等级写出日志。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # msg: Str -- 消息正文。
 # return: (Logger, Bool) -- 原日志器，以及是否实际写出。
 debug(this: Logger, msg: Str) -> (Logger, Bool) = log(this, DEBUG, msg)
 
 # 以 INFO 等级写出日志。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # msg: Str -- 消息正文。
 # return: (Logger, Bool) -- 原日志器，以及是否实际写出。
 info(this: Logger, msg: Str) -> (Logger, Bool) = log(this, INFO, msg)
 
 # 以 WARN 等级写出日志。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # msg: Str -- 消息正文。
 # return: (Logger, Bool) -- 原日志器，以及是否实际写出。
 warn(this: Logger, msg: Str) -> (Logger, Bool) = log(this, WARN, msg)
 
 # 以 ERROR 等级写出日志。
-# ===
+# ====================
 # this: Logger -- 日志器配置。
 # msg: Str -- 消息正文。
 # return: (Logger, Bool) -- 原日志器，以及是否实际写出。
@@ -241,7 +241,7 @@ error(this: Logger, msg: Str) -> (Logger, Bool) = log(this, ERROR, msg)
 # ---------- 模块函数入口 ----------
 
 # 以模块函数形式返回修改最低输出等级后的新日志器。
-# ===
+# ====================
 # l: Logger -- 原日志器配置。
 # n: Int -- 新的最低输出等级。
 # return: Logger -- 修改后的新日志器。
@@ -250,7 +250,7 @@ set_level(l: Logger, n: Int) -> Logger =
   nl
 
 # 以模块函数形式返回修改输出目标后的新日志器。
-# ===
+# ====================
 # l: Logger -- 原日志器配置。
 # target: Str -- 新的输出目标：`stdout`、`stderr` 或 `auto`。
 # return: Logger -- 修改后的新日志器。
@@ -259,7 +259,7 @@ set_target(l: Logger, target: Str) -> Logger =
   nl
 
 # 以模块函数形式返回开启或关闭时间戳后的新日志器。
-# ===
+# ====================
 # l: Logger -- 原日志器配置。
 # on: Bool -- 是否在行首附加时间戳并展开 `{time}`。
 # return: Logger -- 修改后的新日志器。
@@ -268,7 +268,7 @@ set_time(l: Logger, on: Bool) -> Logger =
   nl
 
 # 以模块函数形式返回设置固定时钟后的新日志器。
-# ===
+# ====================
 # l: Logger -- 原日志器配置。
 # ms: Int -- 固定毫秒时间戳；负数表示不固定时钟。
 # return: Logger -- 修改后的新日志器。
@@ -277,7 +277,7 @@ set_clock(l: Logger, ms: Int) -> Logger =
   nl
 
 # 以模块函数形式返回更换消息模板后的新日志器。
-# ===
+# ====================
 # l: Logger -- 原日志器配置。
 # t: Str -- 新模板，可含 `{level}`、`{message}`、`{time}`。
 # return: Logger -- 修改后的新日志器。
@@ -286,7 +286,7 @@ set_template(l: Logger, t: Str) -> Logger =
   nl
 
 # 尝试按指定等级写出日志，并返回配置不变的日志器。
-# ===
+# ====================
 # l: Logger -- 日志器配置。
 # level: Int -- 消息等级。
 # msg: Str -- 消息正文。

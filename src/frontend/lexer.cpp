@@ -143,14 +143,15 @@ struct Lexer {
     at_line_start = true;
   }
 
-  // 行首: 数缩进, 跳过空行和纯注释行。返回 false 表示已经到文件尾。
+  // 行首: 量缩进列宽 (Tab 按每 4 列一个制表位展开), 跳过空行和纯注释行。
+  // 返回 false 表示已经到文件尾。缩进宽度自由，只要同一块的行对齐即可。
   bool begin_line() {
     int spaces = 0;
-    while (!eof() && src[i] == ' ') {
-      spaces += 1;
+    while (!eof() && (src[i] == ' ' || src[i] == '\t')) {
+      if (src[i] == '\t') spaces = (spaces / 4 + 1) * 4;
+      else spaces += 1;
       i += 1;
     }
-    if (!eof() && src[i] == '\t') err("tab in indentation; use spaces");
     if (eof()) return false;
     char c = src[i];
     if (c == '\r' || c == '\n') {  // 空行: 不影响缩进层级
@@ -171,23 +172,19 @@ struct Lexer {
     return true;
   }
 
-  void apply_indent(int spaces) {
-    if (spaces % 2 != 0) {
-      err("indentation must be a multiple of 2 spaces (this line has " + std::to_string(spaces) + ")");
-    }
-    int lvl = spaces / 2;
+  void apply_indent(int col) {
     int cur = levels.back();
-    if (lvl > cur) {
-      for (int k = cur + 1; k <= lvl; ++k) {
-        levels.push_back(k);
-        emit(Token::K::Indent, "");
-      }
-    } else if (lvl < cur) {
-      while (!levels.empty() && levels.back() > lvl) {
+    if (col > cur) {
+      levels.push_back(col);
+      emit(Token::K::Indent, "");
+    } else if (col < cur) {
+      while (!levels.empty() && levels.back() > col) {
         levels.pop_back();
         emit(Token::K::Dedent, "");
       }
-      if (levels.empty() || levels.back() != lvl) err("indentation does not match any outer level, this line has " + std::to_string(lvl) + " level");
+      if (levels.empty() || levels.back() != col)
+        err("indentation does not match any outer level, this line has " +
+            std::to_string(col) + " columns");
     }
   }
 
@@ -459,6 +456,15 @@ struct Lexer {
         case 't': val += '\t'; break;
         case 'r': val += '\r'; break;
         case '0': val += '\0'; break;
+        case 'x': {
+          if (i + 1 >= src.size() || hex_val(src[i]) < 0 || hex_val(src[i + 1]) < 0)
+            err("\\x needs exactly two hex digits");
+          int hi = hex_val(src[i]);
+          int lo = hex_val(src[i + 1]);
+          val += static_cast<char>((hi << 4) | lo);
+          i += 2;
+          break;
+        }
         case '\\': val += '\\'; break;
         case '"': val += '"'; break;
         case '\'': val += '\''; break;

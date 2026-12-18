@@ -122,27 +122,15 @@ def main():
         p = run(["init", "notanimportpath"], proj)
         check("init 拒绝不合规的导入路径", p.returncode != 0, p.stderr)
 
-        # ---------- 虚拟环境 ----------
-        envdir = os.path.join(proj, ".vela-env")
+        # ---------- 项目信息 ----------
         p = run(["env"], proj)
-        check("vela env 建出虚拟环境",
-              p.returncode == 0 and os.path.exists(os.path.join(envdir, "vela-env.json")),
+        check("vela env 打印当前项目名称、版本与依赖",
+              p.returncode == 0 and "name: example.com/me/app" in p.stdout and
+              "version: 0.1.0" in p.stdout and "dependencies (0):" in p.stdout,
               p.stdout + p.stderr)
-
-        check("环境里有 activate / deactivate 三平台脚本",
-              all(os.path.exists(os.path.join(envdir, n))
-                  for n in ("activate.sh", "activate.bat", "activate.ps1",
-                            "deactivate.sh", "deactivate.bat", "deactivate.ps1")),
-              os.listdir(envdir))
-
-        p = run(["env", "--show"], proj)
-        check("环境里 VELA_HOME / 缓存 / 构建目录都指向环境",
-              p.returncode == 0 and ".vela-env" in p.stdout and
-              ("cache" in p.stdout and "build" in p.stdout), p.stdout + p.stderr)
-
         p = run(["env"], proj)
-        check("vela env 不覆盖已有环境",
-              p.returncode != 0 and "already exists" in p.stderr, p.stderr)
+        check("vela env 重复运行仍打印项目信息", p.returncode == 0 and "name: example.com/me/app" in p.stdout,
+              p.stdout + p.stderr)
 
         # ---------- 本地包 ----------
         util = os.path.join(tmp, "util")
@@ -150,9 +138,10 @@ def main():
                      "export shout\n\nshout(s: Str) -> Str = s + \"!\"\n")
 
         p = run(["add", "github.com/acme/util", "--path", "../util"], proj)
-        check("add --path 写进清单", p.returncode == 0 and
+        check("add --path 写进清单并自动求解安装", p.returncode == 0 and
               "github.com/acme/util" in io.open(os.path.join(proj, "vela.json"),
-                                                encoding="utf-8").read(), p.stderr)
+                                                encoding="utf-8").read() and
+              os.path.exists(os.path.join(proj, "vela.lock")), p.stdout + p.stderr)
 
         p = run(["add", "github.com/acme/util", "--path", "../util"], proj)
         check("add 重复不报错 (替换)", p.returncode == 0, p.stderr)
@@ -236,6 +225,7 @@ def main():
             mirror = os.path.join(tmp, "mirror")
             make_git_package(tmp, "example.com/lib/y", [
                 ("v1.0.0", "1.0.0", "export a\n\na() -> Int = 1\n"),
+                ("v1.0.5", "1.0.5", "export a\n\na() -> Int = 5\n"),
                 ("v2.0.0", "3.0.0", "export a\n\na() -> Int = 3\n"),
             ])
             env = {"VELA_MIRROR": "file:///" + mirror.replace(os.sep, "/").lstrip("/")}
@@ -255,12 +245,12 @@ def main():
 
             lock = json.load(io.open(os.path.join(g, "vela.lock"), encoding="utf-8"))
             pk = lock["packages"][0]
-            check("按约束选中 1.0.0 (tag 与版本号一致的那个)",
-                  pk["version"] == "1.0.0", json.dumps(pk))
+            check("按约束选中最高兼容版本 1.0.5 (而不是最低 1.0.0)",
+                  pk["version"] == "1.0.5", json.dumps(pk))
             check("锁里钉了 40 位提交", len(pk.get("commit", "")) == 40, json.dumps(pk))
 
             p = run(["--no-cache", "main.vela"], g, env)
-            check("git 包导入后能跑", p.returncode == 0 and p.stdout.strip() == "1",
+            check("git 包导入后能跑", p.returncode == 0 and p.stdout.strip() == "5",
                   p.stdout + p.stderr)
 
             # 版本以 JSON 为准: 换约束到 ^3.0.0, 该选 tag 叫 v2.0.0、JSON 说 3.0.0 的那个

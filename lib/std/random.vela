@@ -7,31 +7,31 @@ export int, float, bool, choice, shuffle
 
 
 # 生成指定半开区间内的随机整数。
-# ===
+# ====================
 # lo: Int -- 区间下界（包含）。
 # hi: Int -- 区间上界（不包含）。
 # return: Int -- hi > lo 时按均匀分布返回 [lo, hi) 内的整数；hi <= lo 时返回 lo。
 int(lo: Int, hi: Int) -> Int = extern "vela:libvela" "vela_random_int"
 
 # 生成 [0, 1) 区间内的随机浮点数。
-# ===
+# ====================
 # return: Float -- 用 53 位随机尾数生成、均匀分布于 [0, 1) 的 Float。
 float() -> Float = extern "vela:libvela" "vela_random_float"
 
 # 生成随机布尔值。
-# ===
+# ====================
 # return: Bool -- 由线程局部随机发生器的低位生成的 true 或 false。
 bool() -> Bool = extern "vela:libvela" "vela_random_bool"
 
 # 从非空列表中均匀随机选出一个元素。
-# ===
+# ====================
 # 'T -- 列表元素的类型。
 # xs: List('T) -- 非空候选列表。
 # return: 'T -- 随机选中的一个元素副本；空列表触发运行时诊断。
 choice(xs: List('T)) -> 'T = extern "vela:libvela" "vela_random_choice"
 
 # 返回包含列表全部元素的新随机排列。
-# ===
+# ====================
 # 'T -- 列表元素的类型。
 # xs: List('T) -- 候选元素列表，保持不变。
 # return: List('T) -- Fisher-Yates 洗牌后的新列表，包含与原列表相同的元素；空列表和单元素列表原样复制。

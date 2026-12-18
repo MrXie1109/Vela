@@ -12,25 +12,25 @@ import std.core (Result)
 export sha256, md5, crc32, sha256_file
 
 # 计算字符串底层字节的 SHA-256 摘要。
-# ===
+# ====================
 # s: Str -- 要计算摘要的文本，底层字节原样参与计算，不做编码转换。
 # return: Str -- 64 个小写十六进制字符组成的 SHA-256 摘要。
 sha256(s: Str) -> Str = extern "vela:libvela"
 
 # 计算字符串底层字节的 MD5 摘要。
-# ===
+# ====================
 # s: Str -- 要计算摘要的文本，底层字节原样参与计算，不做编码转换。
 # return: Str -- 32 个小写十六进制字符组成的 MD5 摘要。
 md5(s: Str) -> Str = extern "vela:libvela"
 
 # 计算字符串底层字节的 CRC-32 校验值。
-# ===
+# ====================
 # s: Str -- 要计算校验值的文本，底层字节原样参与计算，不做编码转换。
 # return: Int -- CRC-32 的无符号 32 位结果，以非负 Int 返回，而非十六进制串。
 crc32(s: Str) -> Int = extern "vela:libvela"
 
 # 读取文件的全部原始字节并计算 SHA-256 摘要。
-# ===
+# ====================
 # path: Str -- 要读取的文件路径；空路径视为错误。
 # return: Ok(Str) | Err(Str) -- 读取成功时为 Ok(64 个小写十六进制字符组成的摘要)；空路径、打开失败、读失败或内存不足时为 Err。
 sha256_file(path: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela"

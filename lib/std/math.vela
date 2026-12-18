@@ -28,12 +28,12 @@ export gcd, lcm, factorial, is_nan, is_inf, lerp, deg_to_rad, rad_to_deg
 # 写成字面量而不是算出来: 这两个值本身是定义, 由它们推出别的反而不对。
 
 # 圆周率 π 的 Float 近似值。
-# ===
+# ====================
 # return: Float -- 3.141592653589793
 pi() -> Float = 3.141592653589793
 
 # 自然常数 e 的 Float 近似值。
-# ===
+# ====================
 # return: Float -- 2.718281828459045
 e() -> Float = 2.718281828459045
 
@@ -42,14 +42,14 @@ e() -> Float = 2.718281828459045
 # 两种数值的运算符语义一致, 所以不需要按类型分两份。
 
 # 取数值的绝对值。
-# ===
+# ====================
 # 'T -- Int 或 Float（支持与 0 比较及减法）
 # x: 'T -- 输入数值
 # return: 'T -- x < 0 时为 0 - x，否则为 x
 abs(x: 'T) -> 'T = if x < 0 then 0 - x else x
 
 # 返回两个值中较小的一个，相等时返回 b。
-# ===
+# ====================
 # 'T -- Int 或 Float（支持 < 比较）
 # a: 'T -- 第一个值
 # b: 'T -- 第二个值
@@ -57,7 +57,7 @@ abs(x: 'T) -> 'T = if x < 0 then 0 - x else x
 min(a: 'T, b: 'T) -> 'T = if a < b then a else b
 
 # 返回两个值中较大的一个，相等时返回 b。
-# ===
+# ====================
 # 'T -- Int 或 Float（支持 > 比较）
 # a: 'T -- 第一个值
 # b: 'T -- 第二个值
@@ -65,7 +65,7 @@ min(a: 'T, b: 'T) -> 'T = if a < b then a else b
 max(a: 'T, b: 'T) -> 'T = if a > b then a else b
 
 # 把数值夹到 [lo, hi] 区间内。
-# ===
+# ====================
 # 'T -- Int 或 Float（支持 < 和 > 比较）
 # x: 'T -- 待夹取的值
 # lo: 'T -- 下界
@@ -77,7 +77,7 @@ clamp(x: 'T, lo: 'T, hi: 'T) -> 'T =
   else x
 
 # 判断数值的符号。
-# ===
+# ====================
 # 'T -- Int 或 Float（支持与 0 比较）
 # x: 'T -- 输入数值
 # return: Int -- 负数 -1，正数 1，其余（零或 NaN）为 0
@@ -94,43 +94,43 @@ sign(x: 'T) -> Int =
 # 整数没有小数可去。两个都收, 由重载按实参类型挑。
 
 # 向下取整为 Float。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- 不大于 x 的最大整数值（仍为 Float）
 floor(x: Float) -> Float = float_of_int(floor_of(x))
 # 向上取整为 Float。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- 不小于 x 的最小整数值（仍为 Float）
 ceil(x: Float) -> Float = float_of_int(ceil_of(x))
 # 四舍五入为 Float，恰好 .5 时向远离零的方向取整。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- 最接近 x 的整数值（仍为 Float），如 round(0.5)=1.0、round(-0.5)=-1.0
 round(x: Float) -> Float = float_of_int(round_of(x))
 # 向零取整为 Float。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- 去掉小数部分后的整数值（仍为 Float）
 trunc(x: Float) -> Float = float_of_int(int_of_float(x))
 
 # 整数的向下取整，原样返回。
-# ===
+# ====================
 # x: Int -- 输入整数
 # return: Int -- x 本身
 floor(x: Int) -> Int = x
 # 整数的向上取整，原样返回。
-# ===
+# ====================
 # x: Int -- 输入整数
 # return: Int -- x 本身
 ceil(x: Int) -> Int = x
 # 整数的四舍五入，原样返回。
-# ===
+# ====================
 # x: Int -- 输入整数
 # return: Int -- x 本身
 round(x: Int) -> Int = x
 # 整数的向零取整，原样返回。
-# ===
+# ====================
 # x: Int -- 输入整数
 # return: Int -- x 本身
 trunc(x: Int) -> Int = x
@@ -159,7 +159,7 @@ isqrt_go(n, x) =
   if y >= x then x else isqrt_go(n, y)
 
 # 计算整数的向下取整平方根。
-# ===
+# ====================
 # n: Int -- 非负整数
 # return: Result(Int) -- Ok(满足 k*k <= n 的最大整数 k)；n < 0 时为 Err("isqrt: negative input")
 isqrt(n: Int) -> Result(Int) =
@@ -189,7 +189,7 @@ sqrt_big(x) =
   p[1] * sqrt_iter(p[0], 1.0, 20)
 
 # 计算非负实数的平方根。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- x 的平方根；x < 0 时为 NaN，x == 0 时为 0.0
 sqrt(x: Float) -> Float =
@@ -207,56 +207,56 @@ sqrt(x: Float) -> Float =
 # `vela:` 是"可执行文件旁边那个库", 不依赖进程工作目录 —— 从哪儿启动都能找到。
 
 # 计算实数的立方根（委托 C 库 cbrt）。
-# ===
+# ====================
 # x: Float -- 输入实数，可为负
 # return: Float -- x 的立方根，保留负号与负零
 cbrt(x: Float) -> Float = extern "vela:libvela" "vela_cbrt"
 
 # 计算弧度角的正弦值（委托 C 库 sin）。
-# ===
+# ====================
 # x: Float -- 以弧度表示的角
 # return: Float -- sin(x)
 sin(x: Float) -> Float = extern "vela:libvela" "vela_sin"
 
 # 计算弧度角的余弦值（委托 C 库 cos）。
-# ===
+# ====================
 # x: Float -- 以弧度表示的角
 # return: Float -- cos(x)
 cos(x: Float) -> Float = extern "vela:libvela" "vela_cos"
 
 # 计算弧度角的正切值（委托 C 库 tan）。
-# ===
+# ====================
 # x: Float -- 以弧度表示的角
 # return: Float -- tan(x)
 tan(x: Float) -> Float = extern "vela:libvela" "vela_tan"
 
 # 计算反正弦值，返回弧度（委托 C 库 asin）。
-# ===
+# ====================
 # x: Float -- 正弦值，定义域 [-1, 1]
 # return: Float -- 弧度角 asin(x)；x 超出 [-1, 1] 时为 NaN
 asin(x: Float) -> Float = extern "vela:libvela" "vela_asin"
 
 # 计算反余弦值，返回弧度（委托 C 库 acos）。
-# ===
+# ====================
 # x: Float -- 余弦值，定义域 [-1, 1]
 # return: Float -- 弧度角 acos(x)，落在 [0, π]；x 超出 [-1, 1] 时为 NaN
 acos(x: Float) -> Float = extern "vela:libvela" "vela_acos"
 
 # 计算反正切值，返回弧度（委托 C 库 atan）。
-# ===
+# ====================
 # x: Float -- 正切值
 # return: Float -- 弧度角 atan(x)，落在 (-π/2, π/2)
 atan(x: Float) -> Float = extern "vela:libvela" "vela_atan"
 
 # 按点 (x, y) 所在象限计算四象限反正切，返回弧度（委托 C 库 atan2）。
-# ===
+# ====================
 # y: Float -- 纵坐标
 # x: Float -- 横坐标
 # return: Float -- 弧度角 atan2(y, x)，落在 (-π, π]
 atan2(y: Float, x: Float) -> Float = extern "vela:libvela" "vela_atan2"
 
 # 计算直角三角形的斜边长度 sqrt(a² + b²)（委托 C 库 hypot，避免中间溢出）。
-# ===
+# ====================
 # a: Float -- 一条直角边
 # b: Float -- 另一条直角边
 # return: Float -- sqrt(a² + b²)
@@ -284,7 +284,7 @@ ln(x) =
   2.0 * ln_series(t, 0, t, 0.0) + float_of_int(p[1]) * 0.6931471805599453
 
 # 计算自然对数，定义域外的边界补齐 IEEE 特殊值。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- x > 0 时为 ln x；x == 0 时为 -Inf；x < 0 时为 NaN
 log(x: Float) -> Float =
@@ -293,13 +293,13 @@ log(x: Float) -> Float =
   else 0.0 / 0.0
 
 # 计算以 2 为底的对数。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- log2(x)；边界行为同 log（0 为 -Inf，负数为 NaN）
 log2(x: Float) -> Float = log(x) / 0.6931471805599453
 
 # 计算以 10 为底的对数。
-# ===
+# ====================
 # x: Float -- 输入实数
 # return: Float -- log10(x)；边界行为同 log（0 为 -Inf，负数为 NaN）
 log10(x: Float) -> Float = log(x) / 2.302585092994046
@@ -320,7 +320,7 @@ pow2_pos(n) = for i in [0..n - 1], acc = 1.0 => acc * 2.0
 pow2(n) = if n >= 0 then pow2_pos(n) else 1.0 / pow2_pos(0 - n)
 
 # 计算 e 的 y 次幂（先按 ln2 缩放，再用 20 项泰勒级数）。
-# ===
+# ====================
 # y: Float -- 指数
 # return: Float -- e^y 的 Float 近似值
 exp(y: Float) -> Float =
@@ -328,7 +328,7 @@ exp(y: Float) -> Float =
   exp_series(p[0], 0, 1.0, 0.0) * pow2(p[1])
 
 # 计算整数的整数次幂（快速幂，精确计算）。
-# ===
+# ====================
 # a: Int -- 底数
 # b: Int -- 指数
 # return: Int -- a^b；b < 0 时为 0，b == 0 时为 1（含 0^0）
@@ -342,7 +342,7 @@ pow_int(base, e, acc) =
   else pow_int(base * base, e / 2, acc * base)
 
 # 计算浮点幂。
-# ===
+# ====================
 # a: Float -- 底数
 # b: Float -- 指数
 # return: Float -- a^b；b == 0.0 时恒为 1.0，否则 a == 0.0 时恒为 0.0；负底数只在 b 为整数值时有实数值（偶数为正、奇数为负），否则为 NaN
@@ -360,21 +360,21 @@ pow(a: Float, b: Float) -> Float =
 # 一路用 % 往下滚, 余数的符号无关紧要(取过 abs), 所以正负都能收。
 
 # 计算两个整数的最大公约数。
-# ===
+# ====================
 # a: Int -- 第一个整数，可为负
 # b: Int -- 第二个整数，可为负
 # return: Int -- 非负最大公约数；gcd(0, 0) 为 0
 gcd(a: Int, b: Int) -> Int = if b == 0 then abs(a) else gcd(b, a % b)
 
 # 计算两个整数的最小公倍数。
-# ===
+# ====================
 # a: Int -- 第一个整数，可为负
 # b: Int -- 第二个整数，可为负
 # return: Int -- 非负最小公倍数；任一参数为 0 时为 0
 lcm(a: Int, b: Int) -> Int = if a == 0 || b == 0 then 0 else abs(a / gcd(a, b) * b)
 
 # 计算非负整数的阶乘。
-# ===
+# ====================
 # n: Int -- 非负整数
 # return: Result(Int) -- Ok(n!)（0! 为 1，溢出自动转大整数）；n < 0 时为 Err("factorial: negative input")
 factorial(n: Int) -> Result(Int) =
@@ -386,13 +386,13 @@ factorial(n: Int) -> Result(Int) =
 # is_nan 先判是因为 NaN - NaN 还是 NaN, 不先拦掉会把 NaN 也判成 Inf。
 
 # 判断浮点数是否为 NaN。
-# ===
+# ====================
 # x: Float -- 输入浮点数
 # return: Bool -- x 为 NaN 时为 true，否则为 false
 is_nan(x: Float) -> Bool = x != x
 
 # 判断浮点数是否为无穷大。
-# ===
+# ====================
 # x: Float -- 输入浮点数
 # return: Bool -- x 为 +Inf 或 -Inf 时为 true；NaN 和有限值均为 false
 is_inf(x: Float) -> Bool = if x != x then false else (x - x) != (x - x)
@@ -400,7 +400,7 @@ is_inf(x: Float) -> Bool = if x != x then false else (x - x) != (x - x)
 # ---- 插值与角度 ----
 
 # 按比例 t 在 a 与 b 之间线性插值。
-# ===
+# ====================
 # 'T -- 支持加法、减法和乘法的数值类型（Int 或 Float）
 # a: 'T -- t = 0 时的端点值
 # b: 'T -- t = 1 时的端点值
@@ -412,13 +412,13 @@ lerp(a: 'T, b: 'T, t: 'T) -> 'T = a + (b - a) * t
 # 写成乘法而不是"乘 pi 再除 180": 多一次舍入, 而且 pi() 是函数调用。
 
 # 把角度从度换算为弧度。
-# ===
+# ====================
 # d: Float -- 以度为单位的角
 # return: Float -- 对应的弧度值（d * 0.017453292519943295）
 deg_to_rad(d: Float) -> Float = d * 0.017453292519943295
 
 # 把角度从弧度换算为度。
-# ===
+# ====================
 # r: Float -- 以弧度表示的角
 # return: Float -- 对应的度数值（r * 57.29577951308232）
 rad_to_deg(r: Float) -> Float = r * 57.29577951308232

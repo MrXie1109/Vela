@@ -24,26 +24,26 @@ export get, post, head, request, download, url_encode, url_decode, query_parse,
 export query_build
 
 # 发送 HTTP GET 请求并返回响应体文本。
-# ===
+# ====================
 # url: Str -- 请求的 URL。
 # return: Ok(Str) | Err(Str) -- 最终响应为 2xx 时返回响应体；空 URL、网络或超时失败、非 2xx 状态（`status N`）为 Err(Str)。
 get(url: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_net_get" slow
 
 # 发送 HTTP POST 请求并返回响应体文本。
-# ===
+# ====================
 # url: Str -- 请求的 URL。
 # body: Str -- 作为请求正文发送的文本。
 # return: Ok(Str) | Err(Str) -- 最终响应为 2xx 时返回响应体；空 URL、网络或超时失败、非 2xx 状态（`status N`）为 Err(Str)。
 post(url: Str, body: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_net_post" slow
 
 # 发送 HTTP HEAD 请求并返回原始响应头文本。
-# ===
+# ====================
 # url: Str -- 请求的 URL。
 # return: Ok(Str) | Err(Str) -- 最终响应为 2xx 时返回包含状态行与头字段的原始文本（不是 Map）；空 URL、网络或超时失败、非 2xx 状态（`status N`）为 Err(Str)。
 head(url: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_net_head" slow
 
 # 发送自定义方法的 HTTP 请求并返回状态码与响应体；method 为 `GET` 时会因设置正文选项而实际按 POST 发出。
-# ===
+# ====================
 # method: Str -- HTTP 方法名，如 `POST`、`PUT`、`DELETE`；`GET` 会被底层按 POST 发送，需普通 GET 时使用 get。
 # url: Str -- 请求的 URL。
 # headers: Map(Str, Str) -- 附加请求头，逐项格式化为 `K: V`。
@@ -52,7 +52,7 @@ head(url: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" "vela_net_head" slo
 request(method: Str, url: Str, headers: Map(Str, Str), body: Str) -> Ok(Any) | Err(Str) = extern "vela:libvela" "vela_net_request" slow
 
 # 通过 HTTP GET 下载响应体并写入目标文件。
-# ===
+# ====================
 # url: Str -- 要下载的 URL。
 # to: Str -- 目标文件路径；仅在响应为 2xx 后以覆盖方式打开或创建。
 # return: Ok(Nil) | Err(Str) -- 写入完成或响应体为空且文件成功打开时为 Ok(Nil)；空 URL、空路径、网络或超时失败、非 2xx 状态（`status N`）、打开或写入失败为 Err(Str)。
@@ -87,7 +87,7 @@ encode_char(c) =
   if is_unreserved(cp) then c else pct_of_bytes(utf8_bytes(cp))
 
 # 按 RFC 3986 对文本做 UTF-8 百分号编码。
-# ===
+# ====================
 # s: Str -- 要编码的文本。
 # return: Str -- 仅保留 ASCII 字母、数字与 `-`、`.`、`_`、`~`，其余字符的每个 UTF-8 字节编为大写 `%XX`（空格为 `%20`）。
 url_encode(s: Str) -> Str = for c in chars(s), acc = "" => acc + encode_char(c)
@@ -155,7 +155,7 @@ utf8_walk(bs, i, n, acc) =
     else utf8_walk(bs, i + 1, n, acc + char_from(65533))
 
 # 解码百分号转义并按 UTF-8 还原文本。
-# ===
+# ====================
 # s: Str -- 要解码的文本；`+` 按普通字符保留，不当作空格。
 # return: Str -- `%XX` 还原为字节后的 UTF-8 文本；非法或截断的 `%` 转义保留字面量，非法 UTF-8 序列用 U+FFFD 替换。
 url_decode(s: Str) -> Str =
@@ -191,7 +191,7 @@ add_pair(m, p) =
     m
 
 # 解析查询串为键值映射。
-# ===
+# ====================
 # s: Str -- 查询串，可带开头 `?`；按 `&` 分段并跳过空段。
 # return: Map(Str, Str) -- 键和值均经 URL 解码；无 `=` 的段值为空串，重复键取后出现者的值。
 query_parse(s: Str) -> Map(Str, Str) =
@@ -202,7 +202,7 @@ query_parse(s: Str) -> Map(Str, Str) =
     if p == "" then acc else add_pair(acc, p)
 
 # 把键值映射编码为查询串，不添加开头 `?`。
-# ===
+# ====================
 # m: Map(Str, Str) -- 要编码的键值对。
 # return: Str -- 各项编码为 `key=value` 并以 `&` 连接；空映射为空串。
 query_build(m: Map(Str, Str)) -> Str =

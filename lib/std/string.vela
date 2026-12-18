@@ -20,13 +20,13 @@ export parse_int, parse_float, parse_bool
 export to_snake, to_camel, to_kebab
 
 # 按宿主 strtod 规则将文本解析为 Float。
-# ===
+# ====================
 # s: Str -- 要解析的文本，按宿主 strtod 规则解析。
 # return: Ok(Float) | Err(Str) -- 解析成功时为 Ok；空串、无法解析、非空格尾随字符或溢出为无穷时返回 Err。
 parse_float: Fn(Str) -> Ok(Float) | Err(Str) = extern "vela:libvela"
 
 # 将字符串按码点拆为单字符字符串列表。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: List(Str) -- 按原顺序排列的码点列表，每项是一个码点长的 Str。
 chars(s: Str) -> List(Str) = for i in [0..length(s) - 1] => s[i]
@@ -37,7 +37,7 @@ chars(s: Str) -> List(Str) = for i in [0..length(s) - 1] => s[i]
 # 这种答案。先卡长度, 后面才敢问 char_code。
 
 # 判断字符串是否为单个 ASCII 十进制数字。
-# ===
+# ====================
 # c: Str -- 长度须为 1 才可能为真；其他长度返回 false。
 # return: Bool -- c 是 "0" 到 "9" 之一时为 true，否则为 false。
 is_digit(c: Str) -> Bool =
@@ -59,19 +59,19 @@ is_lower(c) =
     n >= 97 && n <= 122
 
 # 判断字符串是否为单个 ASCII 字母。
-# ===
+# ====================
 # c: Str -- 长度须为 1 才可能为真；其他长度返回 false。
 # return: Bool -- c 是 A-Z 或 a-z 之一时为 true，否则为 false。
 is_alpha(c: Str) -> Bool = is_upper(c) || is_lower(c)
 
 # 判断字符串是否为单个 ASCII 字母或数字。
-# ===
+# ====================
 # c: Str -- 长度须为 1 才可能为真；其他长度返回 false。
 # return: Bool -- c 是 ASCII 字母或数字时为 true，否则为 false。
 is_alnum(c: Str) -> Bool = is_alpha(c) || is_digit(c)
 
 # 判断字符串是否为单个受支持的 ASCII 空白字符。
-# ===
+# ====================
 # c: Str -- 要检查的字符串，仅空格、制表符、换行和回车算空白。
 # return: Bool -- c 恰为 " "、"\t"、"\n" 或 "\r" 时为 true，否则为 false。
 is_space(c: Str) -> Bool = length(c) == 1 && (c == " " || c == "\t" || c == "\n" || c == "\r")
@@ -100,7 +100,7 @@ join_walk(xs, sep, i, acc) =
   else join_walk(xs, sep, i + 1, acc + sep + Str(xs[i]))
 
 # 用分隔符连接列表元素。
-# ===
+# ====================
 # 'T -- 列表元素的类型。
 # xs: List('T) -- 要连接的列表，每个元素先用 Str 转为字符串。
 # sep: Str -- 相邻元素之间插入的分隔符。
@@ -121,19 +121,19 @@ last_non_space(s) =
     if is_space(s[i]) then acc else i
 
 # 去掉字符串开头的 ASCII 空白。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 去掉开头连续的空格、制表符、换行或回车后的字符串。
 trim_start(s: Str) -> Str = slice_chars(s, first_non_space(s, length(s)), length(s))
 
 # 去掉字符串末尾的 ASCII 空白。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 去掉末尾连续的空格、制表符、换行或回车后的字符串。
 trim_end(s: Str) -> Str = slice_chars(s, 0, last_non_space(s) + 1)
 
 # 去掉字符串两端的 ASCII 空白。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 去掉两端连续的空格、制表符、换行或回车后的字符串。
 trim(s: Str) -> Str = trim_end(trim_start(s))
@@ -143,7 +143,7 @@ upper_char(c) =
   if n >= 97 && n <= 122 then char_from(n - 32) else c
 
 # 将字符串中的 ASCII 小写字母转成大写。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 每个 a-z 转成 A-Z，其他字符原样保留。
 upper(s: Str) -> Str = join(for c in chars(s) => upper_char(c), "")
@@ -153,14 +153,14 @@ lower_char(c) =
   if n >= 65 && n <= 90 then char_from(n + 32) else c
 
 # 将字符串中的 ASCII 大写字母转成小写。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 每个 A-Z 转成 a-z，其他字符原样保留。
 lower(s: Str) -> Str =
   join(for c in chars(s) => lower_char(c), "")
 
 # 将首字符按 ASCII 转大写，其余字符按 ASCII 转小写。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 转换后的字符串；空串返回空串，非 ASCII 字母不受影响。
 capitalize(s: Str) -> Str =
@@ -175,7 +175,7 @@ replace_walk(cs, f, t, i) =
     append([cs[i]], replace_walk(cs, f, t, i + 1))
 
 # 从左到右将字符串中不重叠匹配 pat 的片段全部替换为 to。
-# ===
+# ====================
 # s: Str -- 原字符串。
 # pat: Str -- 要查找的模式；为空时原样返回 s。
 # to: Str -- 替换文本；为空时删除匹配片段。
@@ -185,7 +185,7 @@ replace(s: Str, pat: Str, to: Str) -> Str =
   else join(replace_walk(chars(s), chars(pat), chars(to), 0), "")
 
 # 返回子串 p 首次出现的码点下标。
-# ===
+# ====================
 # s: Str -- 要搜索的字符串。
 # p: Str -- 要查找的子串；为空时约定返回 0。
 # return: Int -- 首次出现的起始下标，从 0 开始；不存在时为 -1。
@@ -198,7 +198,7 @@ index_of(s: Str, p: Str) -> Int =
       else acc
 
 # 返回子串 p 最后一次出现的码点下标。
-# ===
+# ====================
 # s: Str -- 要搜索的字符串。
 # p: Str -- 要查找的子串；为空时约定返回 length(s)。
 # return: Int -- 最后一次出现的起始下标，从 0 开始；不存在时为 -1。
@@ -209,7 +209,7 @@ last_index_of(s: Str, p: Str) -> Int =
       if starts_at(s, p, i) then i else acc
 
 # 统计子串 p 在 s 中不重叠出现的次数。
-# ===
+# ====================
 # s: Str -- 要搜索的字符串。
 # p: Str -- 要计数的子串；为空时返回 0。
 # return: Int -- 不重叠匹配的次数，命中后从整个匹配之后继续扫描。
@@ -223,14 +223,14 @@ count(s: Str, p: Str) -> Int =
     st[0]
 
 # 判断字符串是否包含子串 p。
-# ===
+# ====================
 # s: Str -- 要搜索的字符串。
 # p: Str -- 要查找的子串；空串包含于任何字符串。
 # return: Bool -- 找到 p 时为 true，否则为 false。
 contains(s: Str, p: Str) -> Bool = index_of(s, p) >= 0
 
 # 判断字符串是否以 p 开头。
-# ===
+# ====================
 # s: Str -- 要检查的字符串。
 # p: Str -- 候选前缀；空串视为任何字符串的前缀。
 # return: Bool -- s 以 p 开头时为 true；p 比 s 长时为 false。
@@ -239,7 +239,7 @@ starts_with(s: Str, p: Str) -> Bool =
   else starts_at(s, p, 0)
 
 # 判断字符串是否以 p 结尾。
-# ===
+# ====================
 # s: Str -- 要检查的字符串。
 # p: Str -- 候选后缀；空串视为任何字符串的后缀。
 # return: Bool -- s 以 p 结尾时为 true；p 比 s 长时为 false。
@@ -248,7 +248,7 @@ ends_with(s: Str, p: Str) -> Bool =
   else starts_at(s, p, length(s) - length(p))
 
 # 去掉字符串的一个开头前缀 p。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # p: Str -- 要移除的前缀；为空时不改变内容。
 # return: Str -- s 以 p 开头时为去掉该前缀的剩余部分，否则原样返回 s。
@@ -257,7 +257,7 @@ strip_prefix(s: Str, p: Str) -> Str =
   else slice_chars(s, length(p), length(s))
 
 # 去掉字符串的一个末尾后缀 p。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # p: Str -- 要移除的后缀；为空时不改变内容。
 # return: Str -- s 以 p 结尾时为去掉该后缀的剩余部分，否则原样返回 s。
@@ -266,7 +266,7 @@ strip_suffix(s: Str, p: Str) -> Str =
   else slice_chars(s, 0, length(s) - length(p))
 
 # 判断字符串是否为空串。
-# ===
+# ====================
 # s: Str -- 要检查的字符串。
 # return: Bool -- 码点数为 0 时为 true，否则为 false。
 is_empty(s: Str) -> Bool = length(s) == 0
@@ -298,7 +298,7 @@ split_raw(s: Str, sep: Str) -> List(Str) =
   append(st[0], [st[1]])
 
 # 按非空分隔符 sep 将字符串切成字段。
-# ===
+# ====================
 # s: Str -- 要切分的字符串。
 # sep: Str -- 分隔符，必须是至少一个码点的完整匹配；空分隔符为错误。
 # return: Result(List(Str)) -- sep 非空时为 Ok(字段列表)，保留开头、中间和结尾的空字段；sep 为空时为 Err。
@@ -307,7 +307,7 @@ split(s: Str, sep: Str) -> Result(List(Str)) =
   else Ok(split_raw(s, sep))
 
 # 按换行符 "\n" 切分字符串并去掉末尾空字段。
-# ===
+# ====================
 # s: Str -- 要切分的字符串；只识别 "\n"，回车不单独处理。
 # return: List(Str) -- 去掉所有末尾空行后的字段列表；中间与开头的空字段保留。
 split_lines(s: Str) -> List(Str) =
@@ -324,7 +324,7 @@ ws_step(acc, s, i) =
   else (acc[0], acc[1] + s[i])
 
 # 按连续 ASCII 空白切分字符串并去掉两端空白。
-# ===
+# ====================
 # s: Str -- 要切分的字符串；空白是空格、制表符、换行或回车。
 # return: List(Str) -- 非空字段列表；连续空白视为一个分隔，全空白或空串得到空列表。
 split_whitespace(s: Str) -> List(Str) =
@@ -332,7 +332,7 @@ split_whitespace(s: Str) -> List(Str) =
   if st[1] == "" then st[0] else append(st[0], [st[1]])
 
 # 在下标 i 处将字符串切成前后两段。
-# ===
+# ====================
 # s: Str -- 要切分的字符串。
 # i: Int -- 切分位置；i <= 0 时前段为空，i >= length(s) 时后段为空。
 # return: (Str, Str) -- (前 i 个码点, 其余码点)，两侧按边界裁剪。
@@ -344,7 +344,7 @@ split_at(s: Str, i: Int) -> (Str, Str) =
 # ---- 码点单位 ----
 
 # 取出指定下标的单个码点。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # i: Int -- 从 0 开始的码点下标。
 # return: Result(Str) -- 下标有效时为 Ok(该码点的单字符串)；i < 0 或 i >= length(s) 时为 Err。
@@ -354,7 +354,7 @@ char_at(s: Str, i: Int) -> Result(Str) =
   else Ok(s[i])
 
 # 取出字符串码点下标半开区间 [start, stop) 的子串。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # start: Int -- 起始下标（包含）；小于 0 时按 0 处理。
 # stop: Int -- 结束下标（不包含）；大于长度时按长度处理。
@@ -370,13 +370,13 @@ byte_len(c) =
   else 4
 
 # 计算字符串按 UTF-8 编码后的字节数。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Int -- 各码点 UTF-8 编码长度之和，每个码点占 1 至 4 字节。
 bytes(s: Str) -> Int = for c in chars(s), acc = 0 => acc + byte_len(c)
 
 # 返回将字符串 s 重复 n 次的结果。
-# ===
+# ====================
 # s: Str -- 要重复的字符串。
 # n: Int -- 重复次数。
 # return: Str -- s 连接 n 次所得字符串；n <= 0 时返回空串。
@@ -385,13 +385,13 @@ repeat(s: Str, n: Int) -> Str =
   else for i in [0..n - 1], acc = "" => acc + s
 
 # 返回按码点逆序排列的新字符串。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 从最后一个码点到第一个码点连接所得字符串，不拆分多字节编码。
 reverse(s: Str) -> Str = for i in [0..length(s) - 1], acc = "" => acc + s[length(s) - 1 - i]
 
 # 将字符串按码点截断到最多 n 个字符。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # n: Int -- 最多保留的码点数。
 # return: Str -- n <= 0 时为空串；n >= length(s) 时为原串；否则为前 n 个码点。
@@ -401,7 +401,7 @@ truncate(s: Str, n: Int) -> Str =
   else slice_chars(s, 0, n)
 
 # 在字符串左侧用单字符 c 补足到 n 个码点。
-# ===
+# ====================
 # s: Str -- 原字符串。
 # n: Int -- 目标码点长度。
 # c: Str -- 填充字符，必须恰为一个码点。
@@ -413,7 +413,7 @@ pad_start(s: Str, n: Int, c: Str) -> Result(Str) =
     if need <= 0 then Ok(s) else Ok(repeat(c, need) + s)
 
 # 在字符串右侧用单字符 c 补足到 n 个码点。
-# ===
+# ====================
 # s: Str -- 原字符串。
 # n: Int -- 目标码点长度。
 # c: Str -- 填充字符，必须恰为一个码点。
@@ -453,7 +453,7 @@ parse_result(st, s, neg) =
   else Ok(0 - st[0])
 
 # 将十进制整数文本解析为 Int。
-# ===
+# ====================
 # s: Str -- 完整文本，只允许可选的前导 "+" 或 "-" 加至少一位 ASCII 数字，不接受其他前缀、空格或分隔符。
 # return: Ok(Int) | Err(Str) -- 符号正确且数值在 Int 范围内时为 Ok；空串、缺少数字、非数字字符或超出范围时为 Err。
 parse_int(s: Str) -> Ok(Int) | Err(Str) =
@@ -469,7 +469,7 @@ parse_int(s: Str) -> Ok(Int) | Err(Str) =
     else parse_result(parse_digits(s, 0, 7), s, false)
 
 # 解析严格的小写布尔字面量。
-# ===
+# ====================
 # s: Str -- 要解析的文本；只接受精确的 "true" 或 "false"，区分大小写。
 # return: Ok(Bool) | Err(Str) -- 匹配字面量时为 Ok(对应布尔值)，否则为 Err。
 parse_bool(s: Str) -> Ok(Bool) | Err(Str) =
@@ -492,13 +492,13 @@ camel_to(s, sep) =
   for i in [0..length(s) - 1], acc = "" => acc + sep_char(s, i, sep)
 
 # 将字符串中的 ASCII 大写字母风格化为带下划线的形式。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 每个非首位、且前一字符不是 "_" 的大写字母改写为 "_" 加小写字母；首位或紧跟 "_" 的大写字母只转小写，其他字符原样保留。
 to_snake(s: Str) -> Str = camel_to(s, "_")
 
 # 将字符串中的 ASCII 大写字母风格化为带短横线的形式。
-# ===
+# ====================
 # s: Str -- 输入字符串。
 # return: Str -- 每个非首位、且前一字符不是 "-" 的大写字母改写为 "-" 加小写字母；首位或紧跟 "-" 的大写字母只转小写，其他字符原样保留。
 to_kebab(s: Str) -> Str = camel_to(s, "-")
@@ -513,7 +513,7 @@ to_camel_step(acc, s, i) =
   else acc + c
 
 # 将下划线分隔形式转换为小驼峰形式。
-# ===
+# ====================
 # s: Str -- 输入字符串；只识别 "_" 作为连接分隔符。
 # return: Str -- 删除所有 "_"，并将紧随 "_" 的字符按 ASCII 转大写，其他字符原样保留。
 to_camel(s: Str) -> Str =

@@ -201,7 +201,7 @@ def main():
                 "name": "example.com/me/app", "version": "0.1.0", "entry": "main.vela",
                 "dependencies": {
                     "example.com/lib/mid": {"tag": "^1.0.0"},
-                    "example.com/lib/y": {"tag": "^1.0.0"},
+                    "example.com/lib/y": {"tag": "=1.0.0"},
                 }}, indent=2) + "\n")
             write(os.path.join(app, "main.vela"), 'import "example.com/lib/mid"\n\nmain() = print(Str(m()))\n')
             p = run(["install"], app, env)
@@ -214,7 +214,7 @@ def main():
                   p.returncode == 0 and p.stdout.splitlines()[0].startswith(
                       "example.com/lib/y 1.0.0"), out)
             check("why 列出两个来源的约束",
-                  "^1.0.0  (required by <root>)" in p.stdout and
+                  "=1.0.0  (required by <root>)" in p.stdout and
                   "^1.0.0  (required by example.com/lib/mid)" in p.stdout, out)
             check("why 给出从根出发的来源链",
                   "chain: " in p.stdout and "example.com/lib/mid" in p.stdout and

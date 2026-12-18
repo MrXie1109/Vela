@@ -123,8 +123,9 @@
 18.5.4 `rev` 钉死提交，该包不参与版本求解。`path` 是本地目录，直接用、不拉取，
 锁文件里不记 commit。
 
-18.5.5 求解用**最小版本选择**：每个包取满足全部约束的最低版本，然后冻结。没有
-回溯，没有优化目标——结果是锁文件与声明的函数，与求解顺序无关。
+18.5.5 求解优先让同一导入路径只存在一个版本（所有约束取交集），在满足全部约束的
+版本中选**最高版本**；没有共同版本时报错，不安装多个版本。结果是锁文件与声明的
+函数，与求解顺序无关。`vela add` 写入依赖后会自动求解、更新锁文件并安装。
 
 18.5.6 冲突**必须**带完整链条报出：谁要求了什么，一路回到根。「没有版本满足」
 单独一句话不算合格诊断。
@@ -198,18 +199,17 @@ fast(x: Int) -> Int = extern "pkg:native" "vela_fast"
 
 ## 18.8 环境
 
-18.8.1 `vela env [DIR]` 创建一个**虚拟环境**。默认目录是项目根的 `.vela-env/`
-（不在项目里时是当前目录）。目录里的 `vela-env.json` 是标记文件；另有 `activate.sh` / `activate.bat` /
-`activate.ps1` 三个激活脚本（把 `VELA_HOME` 指到这个目录，并记下原值）和
-`deactivate.sh` / `deactivate.bat` / `deactivate.ps1` 三个退出脚本（还原）。
+18.8.1 `vela env` 在当前项目内打印项目信息：`name`、`version`、`entry`、
+`description`（如果有）、`root`、`dependencies`（每项的约束 / rev / path）以及
+`vela.lock` 中已锁定的包列表；没有锁文件时打印 `locked (0): no vela.lock`。不在
+包里时退出 1。
 
-18.8.2 在环境目录之下运行 `vela` 时自动使用该环境：`VELA_HOME` 解析到环境目录，
-它的 `env.json`、`cache/`、`build/` 都放在那里。环境只装缓存、编译产物和设置；
-`vela install` 仍然把包装进项目的 `vela_modules/`（18.12）。删掉环境目录就清掉了
-它的全部状态，项目本身不受影响。
+18.8.2 `vela env --show` 打印生效的设置。`vela env -w KEY=VALUE` 写入、`vela env -u KEY`
+删除一个设置：在环境里就写那个环境的 `env.json`，否则写 `~/.vela/env.json`。
 
-18.8.3 解析顺序：`VELA_HOME` 环境变量，然后是从当前目录往上找到的最近的环境
-（含 `vela-env.json` 的目录，或含它的 `.vela-env/` 子目录），最后是 `~/.vela`。
+18.8.3 已有的环境目录（含 `vela-env.json` 或 `.vela-env/`）仍会被 `vela` 的
+缓存、构建产物与设置解析优先使用；解析顺序是 `VELA_HOME` 环境变量，然后是从当前
+目录往上找到的最近环境，最后是 `~/.vela`。`vela env` 不再创建新的虚拟环境。
 
 18.8.4 可识别的键：
 
@@ -222,13 +222,6 @@ fast(x: Int) -> Int = extern "pkg:native" "vela_fast"
 | `VELA_CC` | `cc` / `gcc` | C 编译器 |
 | `VELA_OFFLINE` | `0` | 为 `1` 时不尝试任何网络访问 |
 | `VELA_MIRROR` | 未设置 | 首选 git 镜像端点，见 §9 |
-
-18.8.5 `vela env --show` 打印生效的设置。`vela env -w KEY=VALUE` 写入、
-`vela env -u KEY` 删除一个设置：在环境里就写那个环境的 `env.json`，否则写
-`~/.vela/env.json`。
-
-18.8.6 环境之间互相独立：两个环境之间、环境与 `~/.vela` 之间不共享缓存、编译
-产物或设置。
 
 ---
 
@@ -299,7 +292,7 @@ vela lex <file.vela>                 打印 token 流
 vela check [FILE...] [--json]        只编译不执行，报告诊断
 vela test [PATH...] [-k SUBSTR] [--list] [--json]
                                      跑测试（*_test.vela 里的 test_* 函数）
-vela env [-w KEY=VALUE | -u KEY]     查看或修改环境
+vela env                              打印当前项目信息（名称、依赖、锁定的包等）
 vela init [name]                     为新包写 vela.json
 vela add <import-path>[@constraint]  加依赖、求解、拉取
 vela remove <import-path>            移除依赖
@@ -465,8 +458,9 @@ tag 提交里的 `vela.json` 版本号，和求解时同一套），列出所有
 子命令缺省或未知、选项不认识，退出 `2`。这些命令都不修改 `vela.json`、`vela.lock`
 或源码。
 
-18.11.12 `vela doc [PATH...] [--json]` 从源码导出公开接口：只 lex + parse，不执行、
-不加载导入。不给路径时以当前包根为范围（不在包里就是当前目录）；目录递归收集
+18.11.12 `vela doc [PATH...] [--no-open] [--json]` 默认在空闲本地端口启动 HTML 文档服务、
+根据形式化注释生成页面并打开浏览器（`--no-open` 只打印地址不打开）；`--json` 仍从源码导出
+公开接口的符号索引。只 lex + parse，不执行、不加载导入。不给路径时以当前包根为范围（不在包里就是当前目录）；目录递归收集
 `*.vela`，跳过 `vela_modules`、`.vela-env`、`build`、`.git`、`node_modules`。
 每个模块的导出按 `export` 声明的顺序列出：
 

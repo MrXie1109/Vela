@@ -154,6 +154,7 @@ SyntaxError: string literal cannot span lines
 | `\"` | double quote |
 | `\'` | single quote |
 | `\$` | dollar sign (suppresses interpolation, 5.6.3.8) |
+| `\xHH` | exactly two hex digits, one byte |
 | `\u{XXXX}` | code point, 1–6 hex digits |
 
 5.6.3.3 The code point of `\u{…}` MUST NOT exceed `U+10FFFF`; the content MUST be
@@ -205,6 +206,14 @@ x = 7
 f"literal {{x}}"   # content is literal {x}
 ```
 
+5.6.3.9 Two string literals joined with `+` are folded by the parser into **one**
+string literal; no runtime string concatenation is executed. Ordinary strings
+accept `\xHH` (short/non-hex digits report `\\x needs exactly two hex digits`).
+
+```vela
+message = "first" + "second"   # parsed as one string literal
+```
+
 ### 5.6.4 Booleans and Null
 
 5.6.4.1 `true` and `false` are `Bool` literals.
@@ -219,7 +228,8 @@ raw bytes; no interpolation; it **MUST NOT** span lines (diagnostic
 
 5.6.5.2 Allowed escapes: `\n` `\t` `\r` `\0` `\\` `\"` `\'`, and the hex
 escape `\xHH` (exactly two hex digits, one byte). A short or non-hex `\x` is a
-diagnostic; other escapes are `unknown escape \q`.
+diagnostic; bytes strings do **not** support `\u{...}`, and other escapes are
+`unknown escape \q`.
 
 ```vela
 b"AB\x00\xff"   # bytes A B 00 FF
@@ -236,22 +246,18 @@ three kinds of token:
 | `INDENT` | the next line is indented **deeper** than the current level |
 | `DEDENT` | the next line is indented **shallower** than the current level |
 
-5.7.2 Indentation MUST use spaces. A tab at the start of a line is a diagnostic:
+5.7.2 Indentation width is free but MUST align: leading spaces and tabs are both
+accepted, with a tab advancing to the next 4-column tab stop. All statements in
+one block MUST begin at the same column. Two spaces per level is the recommended
+style, not a grammar requirement.
+
+5.7.3 A line's indentation column MUST match the current block or an enclosing
+block. Going deeper opens one `INDENT` level; going shallower closes levels and
+emits `DEDENT` for each. If no enclosing column matches, report:
 
 ```
-SyntaxError: tab in indentation; use spaces
+SyntaxError: indentation does not match any outer level, this line has 2 columns
 ```
-
-5.7.3 One indentation level MUST be 2 spaces. A width that is not a multiple of 2
-is a diagnostic:
-
-```
-SyntaxError: indentation must be a multiple of 2 spaces (this line has 3)
-```
-
-5.7.4 A line's indentation level MUST line up with an enclosing level. Going
-deeper opens one level per 2 spaces and emits one `INDENT` per level; going
-shallower closes one level per step and emits one `DEDENT` per level closed.
 
 5.7.5 Blank lines and comment-only lines do **not** produce `INDENT` / `DEDENT`,
 though they MAY produce `NEWLINE`.

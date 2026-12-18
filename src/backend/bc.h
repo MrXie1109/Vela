@@ -78,7 +78,7 @@
 //   - 词法/语法规则
 //   - 检查器的任何判定或诊断
 //   - 运行时的可观察行为
-constexpr unsigned kCompilerVersion = 19;
+constexpr unsigned kCompilerVersion = 21;
 
 // ---------------- 指令 ----------------
 

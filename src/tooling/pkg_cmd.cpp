@@ -164,6 +164,15 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
   }
 }
 
+int solve_and_install(const std::string& root) {
+  const Manifest m = load_manifest(root);
+  const ResolveResult r = resolve_project(root, m);
+  LockFile lf = to_lock(r);
+  lf.save(lock_path(root));
+  materialize(root, r);
+  return 0;
+}
+
 // `vela add <import-path>[@constraint] [--path DIR]`
 int cmd_add_impl(const std::string& arg, const std::string& path_opt) {
   const std::string root = require_project_root();
@@ -198,9 +207,23 @@ int cmd_add_impl(const std::string& arg, const std::string& path_opt) {
   deps.set(name, dep);
   Json next = m.raw;
   next.set("dependencies", deps);
-  write_file(manifest_path(root), next.dump(2) + "\n");
-  std::cout << "added " << name << "\n";
-  return 0;
+  const std::string mp = manifest_path(root);
+  const std::string lp = lock_path(root);
+  const std::string old_manifest = read_file(mp);
+  const bool had_lock = is_file(lp);
+  const std::string old_lock = had_lock ? read_file(lp) : std::string();
+  write_file(mp, next.dump(2) + "\n");
+  try {
+    Env::probe_mirrors();
+    std::cout << "added " << name << "\n";
+    return solve_and_install(root);
+  } catch (...) {
+    // A failed resolve/materialize must not leave a half-added dependency.
+    write_file(mp, old_manifest);
+    if (had_lock) write_file(lp, old_lock);
+    else std::remove(lp.c_str());
+    throw;
+  }
 }
 
 int cmd_remove_impl(const std::string& name) {
@@ -251,12 +274,7 @@ int cmd_update(int argc, char** argv) {
   (void)argv;
   Env::probe_mirrors();
   const std::string root = require_project_root();
-  const Manifest m = load_manifest(root);
-  const ResolveResult r = resolve_project(root, m);
-  LockFile lf = to_lock(r);
-  lf.save(lock_path(root));
-  materialize(root, r);
-  return 0;
+  return solve_and_install(root);
 }
 
 int cmd_add(int argc, char** argv) {
@@ -385,64 +403,32 @@ int cmd_list(int argc, char** argv) {
 // 缓存、编译产物和设置都落在这个目录里, 依赖模块仍然装进项目的 vela_modules。
 int cmd_env(int argc, char** argv) {
   if (argc == 2 || (argc == 3 && argv[2][0] != '-')) {
-    const std::string root = project_root_of(".");
-    const std::string here = root.empty() ? absolute(".") : root;
-    std::string target;
-    if (argc == 3)
-      target = normalize(absolute(argv[2]));
-    else
-      target = normalize(path_join(here, ".vela-env"));
-    if (exists(target)) pkg_fail("environment already exists: " + target);
-    mkdir_p(target);
-    write_file(path_join(target, "vela-env.json"), "{\n  \"version\": 1\n}\n");
-
-    // 激活脚本: 把 VELA_HOME 指向这个环境, 先记下原来的值好还原。
-    // 三个平台各一对 activate / deactivate。
-    const std::string sh_act =
-        "if [ -n \"${VELA_HOME+x}\" ]; then VELA_HOME_OLD=\"$VELA_HOME\"; fi\n"
-        "VELA_HOME=\"" + target + "\"\n"
-        "export VELA_HOME\n";
-    write_file(path_join(target, "activate.sh"), sh_act);
-    const std::string sh_deact =
-        "if [ -n \"${VELA_HOME_OLD+x}\" ]; then\n"
-        "  VELA_HOME=\"$VELA_HOME_OLD\"\n"
-        "  export VELA_HOME\n"
-        "  unset VELA_HOME_OLD\n"
-        "else\n"
-        "  unset VELA_HOME\n"
-        "fi\n";
-    write_file(path_join(target, "deactivate.sh"), sh_deact);
-
-    const std::string bat_act =
-        "@echo off\r\n"
-        "if defined VELA_HOME set \"VELA_HOME_OLD=%VELA_HOME%\"\r\n"
-        "set \"VELA_HOME=" + target + "\"\r\n";
-    write_file(path_join(target, "activate.bat"), bat_act);
-    const std::string bat_deact =
-        "@echo off\r\n"
-        "if defined VELA_HOME_OLD (\r\n"
-        "  set \"VELA_HOME=%VELA_HOME_OLD%\"\r\n"
-        "  set \"VELA_HOME_OLD=\"\r\n"
-        ") else (\r\n"
-        "  set \"VELA_HOME=\"\r\n"
-        ")\r\n";
-    write_file(path_join(target, "deactivate.bat"), bat_deact);
-
-    const std::string ps1_act =
-        "if (Test-Path Env:VELA_HOME) { $env:VELA_HOME_OLD = $env:VELA_HOME }\n"
-        "$env:VELA_HOME = \"" + target + "\"\n";
-    write_file(path_join(target, "activate.ps1"), ps1_act);
-    const std::string ps1_deact =
-        "if (Test-Path Env:VELA_HOME_OLD) {\n"
-        "  $env:VELA_HOME = $env:VELA_HOME_OLD\n"
-        "  Remove-Item Env:VELA_HOME_OLD\n"
-        "} else {\n"
-        "  Remove-Item Env:VELA_HOME -ErrorAction SilentlyContinue\n"
-        "}\n";
-    write_file(path_join(target, "deactivate.ps1"), ps1_deact);
-
-    std::cout << "created environment " << target << '\n';
-    std::cout << "  VELA_HOME=" << target << '\n';
+    const std::string root = require_project_root();
+    const Manifest m = load_manifest(root);
+    std::cout << "name: " << m.name << "\n";
+    std::cout << "version: " << m.version_text << "\n";
+    std::cout << "entry: " << m.entry << "\n";
+    if (!m.description.empty()) std::cout << "description: " << m.description << "\n";
+    std::cout << "root: " << normalize(absolute(root)) << "\n";
+    std::cout << "dependencies (" << m.deps.size() << "):\n";
+    for (size_t i = 0; i < m.deps.size(); ++i) {
+      const Dependency& d = m.deps[i];
+      std::cout << "  " << d.name << " ";
+      if (d.kind == DepKind::Tag) std::cout << d.value;
+      else if (d.kind == DepKind::Rev) std::cout << "rev " << d.value;
+      else std::cout << "path " << d.value;
+      std::cout << "\n";
+    }
+    const std::string lp = lock_path(root);
+    if (is_file(lp)) {
+      const LockFile lf = LockFile::load(lp);
+      std::cout << "locked (" << lf.packages.size() << "):\n";
+      for (size_t i = 0; i < lf.packages.size(); ++i)
+        std::cout << "  " << lf.packages[i].name << " " << lf.packages[i].version_text
+                  << " (" << lf.packages[i].source << ")\n";
+    } else {
+      std::cout << "locked (0): no vela.lock\n";
+    }
     return 0;
   }
   if (argc == 3 && std::string(argv[2]) == "--show") {

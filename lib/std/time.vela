@@ -17,44 +17,44 @@ export now_ms, now_us, now_ns, monotonic_ms, sleep_ms, unix_ms, from_unix_ms,
 export format_ms
 
 # 读取系统墙钟的当前 Unix 时间戳（毫秒）。
-# ===
+# ====================
 # return: Int -- 自 1970-01-01T00:00:00Z 起的毫秒数；会受校时和改钟影响，可能回跳
 now_ms() -> Int = extern "vela:libvela" "vela_now_ms"
 
 # 读取系统墙钟的当前 Unix 时间戳（微秒）。
-# ===
+# ====================
 # return: Int -- 自 1970-01-01T00:00:00Z 起经过的微秒数；会受校时和改钟影响
 now_us() -> Int = extern "vela:libvela" "vela_now_us"
 
 # 读取系统墙钟的当前 Unix 时间戳（纳秒）。
-# ===
+# ====================
 # return: Int -- 自 1970-01-01T00:00:00Z 起经过的纳秒数（当前 epoch 下仍在 Int 范围内）；会受校时和改钟影响
 now_ns() -> Int = extern "vela:libvela" "vela_now_ns"
 
 # 读取单调时钟的当前毫秒计数，用于测量时间间隔。
-# ===
+# ====================
 # return: Int -- 单调递增的毫秒数，起点任意，保证不倒退；只应作差值使用
 monotonic_ms() -> Int = extern "vela:libvela" "vela_monotonic_ms"
 
 # 让当前任务睡眠指定毫秒数，阻塞由调度器登记。
-# ===
+# ====================
 # ms: Int -- 要睡眠的毫秒数
 # return: Nil -- 无返回值
 sleep_ms: Fn(Int) -> Nil = __builtins.time.sleep_ms
 
 # unix_ms 是 now_ms 的别名。
-# ===
+# ====================
 # return: Int -- 自 Unix 纪元起的当前毫秒数，语义与 now_ms 相同
 unix_ms() -> Int = extern "vela:libvela" "vela_now_ms"
 
 # 把 Unix 毫秒时间戳转换为 UTC 日期记录。
-# ===
+# ====================
 # ms: Int -- 自 1970-01-01T00:00:00Z 起的毫秒数，可为负
 # return: Any -- Date record：year、month、day、hour、minute、second、ms、weekday（0 为周日）、yday（从 1 起）
 from_unix_ms(ms: Int) -> Any = date.from_unix_ms(ms)
 
 # 把 Unix 毫秒时间戳按格式串渲染为 UTC 时间文本。
-# ===
+# ====================
 # ms: Int -- 自 1970-01-01T00:00:00Z 起的毫秒数
 # f: Str -- 格式串，占位符为 YYYY、MM、DD、HH、mm、ss、SSS，其余字符原样输出
 # return: Str -- 格式化后的文本，如 "YYYY-MM-DDTHH:mm:ss.SSSZ" 给出 ISO 8601 形式

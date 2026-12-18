@@ -19,27 +19,27 @@ import std.string (substring)
 import std.os
 
 # 布尔开关的声明。
-# ===
+# ====================
 # name: Str -- 长名（不含 `--`），也是解析结果中的键。
 # alias: Str -- 短名（不含 `-`）；空串表示没有短名。
 # help: Str -- 帮助文本。
 type FlagSpec = ( name: Str, alias: Str, help: Str )
 # 值选项的声明。
-# ===
+# ====================
 # name: Str -- 长名（不含 `--`），也是解析结果中的键。
 # alias: Str -- 短名（不含 `-`）；空串表示没有短名。
 # default: Str -- 未提供该选项时使用的默认值。
 # help: Str -- 帮助文本。
 type OptionSpec = ( name: Str, alias: Str, default: Str, help: Str )
 # 不可变的命令行解析器配置。
-# ===
+# ====================
 # prog: Str -- 程序名，用于帮助文本的 Usage 行。
 # desc: Str -- 程序描述；空串表示省略描述段。
 # flags: List(FlagSpec) -- 已声明的布尔开关。
 # opts: List(OptionSpec) -- 已声明的值选项。
 type Parser = ( prog: Str, desc: Str, flags: List(FlagSpec), opts: List(OptionSpec) )
 # 一次命令行解析的结果。
-# ===
+# ====================
 # flags: Map(Str, Bool) -- 已声明开关是否出现；未出现的为 false。
 # opts: Map(Str, Str) -- 各值选项的最终值（默认值或被覆盖的值）。
 # args: List(Str) -- 保持出现顺序的位置参数。
@@ -56,7 +56,7 @@ type ParseState = (
 # ---------- 构造与查找 ----------
 
 # 创建未声明任何开关和值选项的解析器。
-# ===
+# ====================
 # prog: Str -- 程序名，用于帮助文本。
 # desc: Str -- 程序描述，默认为空串。
 # return: Parser -- 新建的解析器配置。
@@ -174,7 +174,7 @@ parse_step(p: Parser, st: ParseState, argv: List(Str), i: Int) -> ParseState =
 # ---------- Parser 方法 ----------
 
 # 追加一个布尔开关声明。
-# ===
+# ====================
 # this: Parser -- 原解析器配置。
 # name: Str -- 开关长名（不含 `--`）。
 # alias: Str -- 开关短名（不含 `-`）；空串表示没有短名。
@@ -185,7 +185,7 @@ flag(this: Parser, name: Str, alias: Str, help: Str) -> (Parser, Parser) =
   (np, np)
 
 # 追加一个值选项声明。
-# ===
+# ====================
 # this: Parser -- 原解析器配置。
 # name: Str -- 选项长名（不含 `--`）。
 # alias: Str -- 选项短名（不含 `-`）；空串表示没有短名。
@@ -199,7 +199,7 @@ option(this: Parser, name: Str, alias: Str, default: Str,
   (np, np)
 
 # 按当前声明解析参数列表。
-# ===
+# ====================
 # this: Parser -- 要使用的解析器配置，不会被修改。
 # argv: List(Str) -- 待解析的参数列表，不含程序名。
 # return: (Parser, Result(Parsed)) -- 原解析器，以及成功时的 Parsed 或失败时的 Err(Str)。
@@ -208,7 +208,7 @@ parse(this: Parser, argv: List(Str)) -> (Parser, Result(Parsed)) =
   (this, finish_parse(st))
 
 # 按当前声明解析 os.args() 返回的进程参数。
-# ===
+# ====================
 # this: Parser -- 要使用的解析器配置，不会被修改。
 # return: (Parser, Result(Parsed)) -- 原解析器，以及成功时的 Parsed 或失败时的 Err(Str)。
 parse_args(this: Parser) -> (Parser, Result(Parsed)) =
@@ -229,7 +229,7 @@ opt_left(o: OptionSpec) -> Str =
   else "    --" + o.name + " <v>"
 
 # 生成包含用法、描述、已声明选项和 `-h, --help` 的帮助文本。
-# ===
+# ====================
 # this: Parser -- 要生成帮助的解析器配置。
 # return: (Parser, Str) -- 原解析器，以及以换行分隔的帮助文本。
 help_text(this: Parser) -> (Parser, Str) =
@@ -246,7 +246,7 @@ help_text(this: Parser) -> (Parser, Str) =
 # ---------- Parsed 方法 ----------
 
 # 读取布尔开关的解析值。
-# ===
+# ====================
 # this: Parsed -- 解析结果。
 # name: Str -- 开关长名。
 # return: (Parsed, Bool) -- 原解析结果，以及开关值；未知或未出现时为 false。
@@ -255,7 +255,7 @@ get_flag(this: Parsed, name: Str) -> (Parsed, Bool) =
   (this, v)
 
 # 读取值选项的解析值。
-# ===
+# ====================
 # this: Parsed -- 解析结果。
 # name: Str -- 选项长名。
 # return: (Parsed, Str) -- 原解析结果，以及选项值；未知或未出现时为空串。
@@ -264,13 +264,13 @@ get_option(this: Parsed, name: Str) -> (Parsed, Str) =
   (this, v)
 
 # 返回按出现顺序收集的位置参数。
-# ===
+# ====================
 # this: Parsed -- 解析结果。
 # return: (Parsed, List(Str)) -- 原解析结果，以及位置参数列表。
 positionals(this: Parsed) -> (Parsed, List(Str)) = (this, this.args)
 
 # 查询解析时是否遇到 `-h` 或 `--help`。
-# ===
+# ====================
 # this: Parsed -- 解析结果。
 # return: (Parsed, Bool) -- 原解析结果，以及帮助标记。
 wants_help(this: Parsed) -> (Parsed, Bool) = (this, this.help)
@@ -278,7 +278,7 @@ wants_help(this: Parsed) -> (Parsed, Bool) = (this, this.help)
 # ---------- 模块函数入口 ----------
 
 # 追加布尔开关并以模块函数形式返回新解析器。
-# ===
+# ====================
 # p: Parser -- 原解析器配置。
 # name: Str -- 开关长名（不含 `--`）。
 # alias: Str -- 开关短名（不含 `-`）；空串表示没有短名。
@@ -289,7 +289,7 @@ with_flag(p: Parser, name: Str, alias: Str, help: Str) -> Parser =
   np
 
 # 追加值选项并以模块函数形式返回新解析器。
-# ===
+# ====================
 # p: Parser -- 原解析器配置。
 # name: Str -- 选项长名（不含 `--`）。
 # alias: Str -- 选项短名（不含 `-`）；空串表示没有短名。
@@ -301,7 +301,7 @@ with_option(p: Parser, name: Str, alias: Str, default: Str, help: Str) -> Parser
   np
 
 # 解析给定参数列表并只返回结果。
-# ===
+# ====================
 # p: Parser -- 要使用的解析器配置。
 # argv: List(Str) -- 待解析的参数列表，不含程序名。
 # return: Result(Parsed) -- 成功为 Parsed，遇到未知选项、缺值等错误为 Err(Str)。
@@ -310,7 +310,7 @@ parse_argv(p: Parser, argv: List(Str)) -> Result(Parsed) =
   r
 
 # 解析 os.args() 返回的进程参数并只返回结果。
-# ===
+# ====================
 # p: Parser -- 要使用的解析器配置。
 # return: Result(Parsed) -- 成功为 Parsed，遇到未知选项、缺值等错误为 Err(Str)。
 parse_env(p: Parser) -> Result(Parsed) =
@@ -318,7 +318,7 @@ parse_env(p: Parser) -> Result(Parsed) =
   r
 
 # 生成帮助文本并直接返回该文本。
-# ===
+# ====================
 # p: Parser -- 要生成帮助的解析器配置。
 # return: Str -- 包含用法、描述、选项表与内置帮助开关的文本。
 format_help(p: Parser) -> Str =
@@ -326,7 +326,7 @@ format_help(p: Parser) -> Str =
   s
 
 # 从解析结果读取布尔开关值。
-# ===
+# ====================
 # p: Parsed -- 解析结果。
 # name: Str -- 开关长名。
 # return: Bool -- 开关是否出现；未知名称按 false 处理。
@@ -335,7 +335,7 @@ parsed_flag(p: Parsed, name: Str) -> Bool =
   b
 
 # 从解析结果读取值选项的值。
-# ===
+# ====================
 # p: Parsed -- 解析结果。
 # name: Str -- 选项长名。
 # return: Str -- 选项值；未知或未出现时为空串。

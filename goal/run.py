@@ -38,12 +38,6 @@ def check_style(path):
         for i, line in enumerate(f.read().splitlines(), 1):
             if len(line) > 100:
                 bad.append("%d: 行宽 %d > 100" % (i, len(line)))
-            if "\t" in line:
-                bad.append("%d: 用了 tab" % i)
-            stripped = line.lstrip(" ")
-            indent = len(line) - len(stripped)
-            if indent % 2:
-                bad.append("%d: 缩进 %d 不是 2 的倍数" % (i, indent))
     return bad
 
 
