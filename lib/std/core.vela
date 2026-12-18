@@ -14,7 +14,7 @@
 # 定义按书写顺序生效: Result 类型 -> Result 组合子 -> Map -> List。
 # Map 不依赖 List; List 的 frequencies 复用 Map 的 has。
 
-type Result(T) = Ok(T) | Err(Str)
+type Result('T) = Ok('T) | Err(Str)
 
 export Result, Ok, Err
 export is_ok, is_err, unwrap, unwrap_err, unwrap_or, unwrap_or_else

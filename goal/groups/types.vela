@@ -98,7 +98,7 @@ case_float() =
 
 # ---------------- 43: 类型参数与增量绑定 ----------------
 
-# `type Result(T) = Ok(T) | Err(Str)` 里的 T 只给检查器看 —— Vela 是动态
+# `type Result('T) = Ok('T) | Err(Str)` 里的 T 只给检查器看 —— Vela 是动态
 # 类型语言, 运行时不实例化, Ok(1) 和 Ok("s") 是同一个构造器。
 # 但标注里写的 `Result(Int)` 是真会检查的: 构造器的实参类型反推出类型实参,
 # Ok("s") 是 Result(Str), 交给收 Result(Int) 的函数就是类型错误
@@ -106,9 +106,9 @@ case_float() =
 #
 # 顺带钉住增量绑定: += -= *= /= %= ^= 都是 `名字 = 名字 OP 值` 的糖。
 # 规范 7.8
-type Result(T) = Ok(T) | Err(Str)
-type Pair(A, B) = Pair(A, B)
-type Box(T) = ( v: T )
+type Result('T) = Ok('T) | Err(Str)
+type Pair('A, 'B) = Pair('A, 'B)
+type Box('T) = ( v: 'T )
 
 # 模块内的定义按书写顺序生效, 被调用的函数要写在前面(规范 11.9)。
 add_chars(r: Result(Int)) -> Int =
@@ -251,7 +251,7 @@ list_or_nil(xs: List(Int) | Nil) -> Int =
     ys => length(ys)
 
 # ---- ADT 与泛型 ----
-type Opt(T) = Some(T) | None
+type Opt('T) = Some('T) | None
 type Tree = Leaf | Node(Tree, Int, Tree)
 
 pick(o: Opt(Int), d: Int) -> Int =

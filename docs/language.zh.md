@@ -433,7 +433,7 @@ vela> h(Dup("x"))
 
 [//]: # (language/18.vela)
 ```console
-vela> type Result(T) = Ok(T) | Err(Str)
+vela> type Result('T) = Ok('T) | Err(Str)
 vela> Ok(1)
 = Ok(1)
 vela> type(Ok("s"))
@@ -1005,7 +1005,7 @@ main() = print("hi")
 # 类型
 type Point = ( x: Float, y: Float )
 type Shape = Circle(Float) | Rect(Float, Float) | Empty
-type Result(T) = Ok(T) | Err(Str)
+type Result('T) = Ok('T) | Err(Str)
 
 # 绑定
 x = expr            # 发射：不等

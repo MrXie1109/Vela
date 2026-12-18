@@ -189,8 +189,8 @@ f) a list whose element type is undetermined (for example `[1, "a"]`) is not
    checked on later use;
 g) when a named type is expected and the argument is a non-constructor value, no
    shape comparison is made;
-h) when a type parameter name appears in a type declaration (`T` in
-   `type Result(T)`), it is treated as undetermined everywhere inside that
+h) when a type parameter name appears in a type declaration (`'T` in
+   `type Result('T)`), it is treated as undetermined everywhere inside that
    declaration and takes no part in comparison;
 i) a position annotated `Any` is not type-checked.
 

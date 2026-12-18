@@ -37,6 +37,11 @@
 
 ### Language and standard library fixes
 
+- Type declarations now spell their type parameters as quoted type variables:
+  `type Result('T) = Ok('T) | Err(Str)` and `type Box('T) = ( v: 'T )`.
+  Header parameters must be `'T`; unquoted `T` in a parameterised type body is
+  rejected too.
+
 - Type variables are no longer collapsed to `Any` on conflicts or repeated
   occurrences: `Fn('T, 'T) -> 'T` rejects `(Int, Str) -> Int`, and generic
   `f(x: 'T, y: 'T)` rejects `f(1, "s")`. Type variables are freshened per call

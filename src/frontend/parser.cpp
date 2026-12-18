@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <cstring>
 #include <string>
@@ -1942,25 +1943,50 @@ struct Parser {
     adv();  // type
     TypeDef td;
     td.name = expect_name("type name");
-    // `type Result(T) = ...` / `type Pair(A, B) = ...`
+    // `type Result('T) = Ok('T) | Err(Str)` / `type Pair('A, 'B) = ...`
     if (is_op("(")) {
       adv();
       if (!is_op(")")) {
-        td.params.push_back(expect_name("type parameter"));
-        while (match_op(",")) td.params.push_back(expect_name("type parameter"));
+        if (tok().kind != Token::K::TypeVar)
+          err("type parameters are written 'T (type-parameter name with a leading ')");
+        td.params.push_back(tok().text);
+        adv();
+        while (match_op(",")) {
+          if (tok().kind != Token::K::TypeVar)
+            err("type parameters are written 'T (type-parameter name with a leading ')");
+          td.params.push_back(tok().text);
+          adv();
+        }
       }
       if (!match_op(")")) err("expected ) after type parameters");
     }
+    // 类型参数在声明体内也必须写成 'T, 不能写成裸 T。
+    std::set<std::string> pnames(td.params.begin(), td.params.end());
+    auto check_param_refs = [&](auto&& self, const TypeRefP& r) -> void {
+      if (!r) return;
+      if (r->k == TypeRef::K::Named && pnames.count(r->name))
+        err("type parameter `" + r->name + "` must be written `'" + r->name + "`");
+      for (const auto& a : r->args) self(self, a);
+      for (const auto& f : r->fields) self(self, f.second);
+      self(self, r->ret);
+    };
+    auto check_td = [&]() {
+      for (const auto& f : td.fields) check_param_refs(check_param_refs, f.second);
+      for (const auto& va : td.variant_args)
+        for (const auto& a : va) check_param_refs(check_param_refs, a);
+    };
     if (match_op("=")) {
       if (is_op("{")) err("record types are written ( x: T ), not { x: T }");
       if (is_op("(")) {
         td.is_record = true;
         parse_record_type_fields(td);
+        check_td();
         end_of_decl();
         return td;
       }
       parse_variant(td);
       while (match_op("|")) parse_variant(td);
+      check_td();
       end_of_decl();
       return td;
     }
@@ -1968,6 +1994,7 @@ struct Parser {
     if (is_op("(")) {
       td.is_record = true;
       parse_record_type_fields(td);
+      check_td();
       end_of_decl();
       return td;
     }
@@ -1996,6 +2023,7 @@ struct Parser {
       }
       if (tok().kind != Token::K::Dedent) err("unterminated type definition");
       adv();
+      check_td();
       end_of_decl();
       return td;
     }

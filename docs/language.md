@@ -458,7 +458,7 @@ of type `A` picks `A`'s `Dup`:
 
 [//]: # (language/18.vela)
 ```console
-vela> type Result(T) = Ok(T) | Err(Str)
+vela> type Result('T) = Ok('T) | Err(Str)
 vela> Ok(1)
 = Ok(1)
 vela> type(Ok("s"))
@@ -1070,7 +1070,7 @@ main() = print("hi")
 # types
 type Point = ( x: Float, y: Float )
 type Shape = Circle(Float) | Rect(Float, Float) | Empty
-type Result(T) = Ok(T) | Err(Str)
+type Result('T) = Ok('T) | Err(Str)
 
 # bindings
 x = expr            # fork: do not wait

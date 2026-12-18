@@ -24,7 +24,7 @@ export      = "export" ident { "," ident } ;
 type-def    = "type" TypeName [ type-params ] "=" type-body
             | "type" TypeName [ type-params ] NEWLINE
                 INDENT "=" variant { "|" variant } DEDENT ;
-type-params = "(" ident { "," ident } ")" ;
+type-params = "(" typevar { "," typevar } ")" ;
 type-body   = variant { "|" variant } | record-type ;
 variant     = TypeName [ "(" type { "," type } ")" ] ;
 record-type = "(" field-type { "," field-type } ")" ;
@@ -35,7 +35,7 @@ field-type  = ident ":" type ;
 类型——值位置上的 `{ … }` 是 Map 字面量（或 Set 字面量 `{ e1, e2, … }`；`{/}`
 是空 Set 字面量，`{}` 是空 Map）。
 
-17.3.2 `type Result(T) = Ok(T) | Err(Str)` 声明带参数的类型。参数只是名字，
+17.3.2 `type Result('T) = Ok('T) | Err(Str)` 声明带参数的类型。参数只是名字，
 没有单独的参数声明。
 
 ## 17.4 定义

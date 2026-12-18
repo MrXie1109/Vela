@@ -1,7 +1,7 @@
 # 63 try_operator
 # e?: Ok(x) 取 x 继续, 其它值原样从当前函数返回。错误传播不用每层 match。
 
-type Result(T) = Ok(T) | Err(Str)
+type Result('T) = Ok('T) | Err(Str)
 
 half(n: Int) -> Result(Int) =
   if n % 2 == 0 then Ok(n / 2) else Err("odd ${n}")

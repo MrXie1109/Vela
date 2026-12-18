@@ -2,7 +2,7 @@
 # 泛型 ADT 写进标注之后就是真检查: Result(Int) 收不下 Result(Str)。
 # 构造器的实参类型反推出类型实参, Ok("s") 是 Result(Str)。
 
-type Result(T) = Ok(T) | Err(Str)
+type Result('T) = Ok('T) | Err(Str)
 
 unwrap_or(r: Result(Int), d: Int) -> Int =
   match r

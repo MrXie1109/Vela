@@ -25,7 +25,7 @@ export      = "export" ident { "," ident } ;
 type-def    = "type" TypeName [ type-params ] "=" type-body
             | "type" TypeName [ type-params ] NEWLINE
                 INDENT "=" variant { "|" variant } DEDENT ;
-type-params = "(" ident { "," ident } ")" ;
+type-params = "(" typevar { "," typevar } ")" ;
 type-body   = variant { "|" variant } | record-type ;
 variant     = TypeName [ "(" type { "," type } ")" ] ;
 record-type = "(" field-type { "," field-type } ")" ;
@@ -37,7 +37,7 @@ Braces are never a record type — in value position `{ … }` is a Map literal
 (or a Set literal `{ e1, e2, … }`; `{/}` is the empty Set literal, `{}` the
 empty Map).
 
-17.3.2 `type Result(T) = Ok(T) | Err(Str)` declares a parameterised type. The
+17.3.2 `type Result('T) = Ok('T) | Err(Str)` declares a parameterised type. The
 parameters are names; there is no separate declaration for them.
 
 ## 17.4 Definitions
