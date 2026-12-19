@@ -102,7 +102,7 @@ def main():
         os.makedirs(home)
         base_env = {"VELA_HOME": home}
         mirror = os.path.join(tmp, "mirror")
-        env = dict(base_env, VELA_MIRROR="file:///" + mirror.replace(os.sep, "/").lstrip("/"))
+        env = dict(base_env, VELA_MIRROR=(mirror.replace(os.sep, "/") if os.name == "nt" else "file://" + mirror.replace(os.sep, "/")))
 
         # ---------------- doctor: 包外 ----------------
         p = run(["doctor"], tmp, base_env)

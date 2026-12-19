@@ -703,6 +703,7 @@ enum class Slice : uint8_t { Done, Suspended };
 
 // navis: 一个可挂起、可恢复的执行体。定义在 VM 之后 —— 它整个装着一台 VM。
 struct Navis;
+unsigned nauta_count();
 void navis_push(Navis* n);
 bool navis_idle();
 bool navis_queued();
@@ -1898,7 +1899,7 @@ void VM::start_for(int desc_idx, bool map_form, std::vector<VP> srcs, VP acc) {
   if (map_form && !lazy) {
     // 分片探针的均分方案。片 0 由当前 nauta 跑, 也是它负责掐表。
     const size_t n = c->src->items.size();
-    size_t hw = pool_size();
+    size_t hw = nauta_count();
     // 探针片必须**接近** 5ms 预算, 否则永远测不出"慢": 早先按 hw*8 分,
     // 20000 元素下一片只有 312 个、约 1ms, 每次都不够阈值, 于是整个 for
     // 一律判"快"走串行 —— qsort 里那两趟 O(n) 就是这么从不分片的。

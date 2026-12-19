@@ -228,7 +228,7 @@ def main():
                 ("v1.0.5", "1.0.5", "export a\n\na() -> Int = 5\n"),
                 ("v2.0.0", "3.0.0", "export a\n\na() -> Int = 3\n"),
             ])
-            env = {"VELA_MIRROR": "file:///" + mirror.replace(os.sep, "/").lstrip("/")}
+            env = {"VELA_MIRROR": (mirror.replace(os.sep, "/") if os.name == "nt" else "file://" + mirror.replace(os.sep, "/"))}
 
             g = os.path.join(tmp, "gitapp")
             os.makedirs(g, exist_ok=True)
