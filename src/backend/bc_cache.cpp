@@ -61,6 +61,10 @@
 #include <sys/stat.h>
 #else
 #include <sys/stat.h>
+#if defined(__APPLE__)
+#include <climits>
+#include <mach-o/dyld.h>
+#endif
 #endif
 #include <filesystem>
 #include <fstream>
@@ -167,6 +171,16 @@ std::string exe_path() {
   char buf[4096];
   ssize_t n = readlink("/proc/self/exe", buf, sizeof buf);
   if (n > 0 && (size_t)n < sizeof buf) return std::string(buf, (size_t)n);
+#elif defined(__APPLE__)
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  if (size > 0) {
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(&buf[0], &size) == 0) {
+      char resolved[PATH_MAX];
+      return realpath(buf.c_str(), resolved) ? std::string(resolved) : buf;
+    }
+  }
 #endif
   return std::string();
 }
