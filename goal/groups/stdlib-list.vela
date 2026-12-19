@@ -276,7 +276,7 @@ case_map() =
   assert(core.len(core.remove({}, "x")) == 0, "remove on empty")
 
   entries = for e in m => e
-  assert(core.len(entries) == 2, "entries count")
+  assert(length(entries) == 2, "entries count")
   assert(core.find(entries, fn(e) = e[0] == "a") == ("a", 1), "entries a")
   assert(core.find(entries, fn(e) = e[0] == "b") == ("b", 2), "entries b")
   assert((for e in {} => e) == [], "entries empty")

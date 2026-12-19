@@ -56,7 +56,7 @@ case_while() =
 # 49: * 决定的是**等的位置**, 不是"要不要等"。值被用到就一定会等 ——
 # 差别在于是不是把它写成独立语句, 那才形成顺序屏障。
 tick(n: Int) -> Int =
-  *time.sleep_ms(100)
+  *time.sleep_ms(150)
   n
 
 pair(a: Int, b: Int) -> Int = a + b
