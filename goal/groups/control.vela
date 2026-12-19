@@ -74,13 +74,14 @@ case_join() =
   c = *tick(3)
   d = *tick(4)
   t3 = *time.now_ms()
-  assert(t3 - t2 < 180, "绑定处的 * 不影响并行(约 100ms)")
+  serial = t1 - t0
+  assert(t3 - t2 < serial - 30, "绑定处的 * 不影响并行(约 100ms)")
 
   # 三、实参位置同理
   t4 = *time.now_ms()
   r = pair(*tick(5), *tick(6))
   t5 = *time.now_ms()
-  assert(t5 - t4 < 180, "实参加 * 仍然是并发的(约 100ms)")
+  assert(t5 - t4 < serial - 30, "实参加 * 仍然是并发的(约 100ms)")
   assert(r == 11, "结果正确")
 
   # 四、值被用到就一定会等, 不需要 * 提醒

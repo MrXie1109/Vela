@@ -1097,15 +1097,13 @@ static const vela_value* api_map_entry(const vela_value* v, size_t i,
   if (!p || !*p || (*p)->tag != Tag::Map) return nullptr;
   auto es = map_entries(*p);
   if (i >= es.size()) return nullptr;
-  /* key 指回去的是临时 vector 里的元素 —— 它会随 es 一起死。所以这里把 key
-   * 也当"借用"处理, 文档里写清楚只在本次调用有效。 */
-  static thread_local std::vector<VP> s_keys;
-  s_keys.clear();
-  s_keys.push_back(es[i].first);
-  if (key) *key = reinterpret_cast<const vela_value*>(&s_keys.back());
-  for (const auto& e : es)
-    if (equal(e.first, es[i].first)) return borrow(&e.second);
-  return nullptr;
+  /* The temporary entry vector dies on return, so both borrowed handles must
+   * stay alive in thread-local storage until the next map_entry call. */
+  static thread_local VP s_key, s_val;
+  s_key = es[i].first;
+  s_val = es[i].second;
+  if (key) *key = reinterpret_cast<const vela_value*>(&s_key);
+  return reinterpret_cast<const vela_value*>(&s_val);
 }
 
 static const vela_value* api_map_get(const vela_value* v, const vela_value* key) {

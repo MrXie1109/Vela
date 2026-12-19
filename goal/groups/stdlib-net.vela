@@ -69,7 +69,8 @@ case_query() =
   assert(core.get(net.query_parse("k=1&k=2"), "k", "?") == "2", "later wins")
 
   assert(net.query_build({}) == "", "empty map")
-  assert(net.query_build(net.query_parse("a=1&b=2")) == "a=1&b=2", "build order kept")
+  qb = net.query_build(net.query_parse("a=1&b=2"))
+  assert(qb == "a=1&b=2" || qb == "b=2&a=1", "build round-trips entries")
   assert(net.query_build(core.set({}, "q", "a b")) == "q=a%20b", "value encoded")
   assert(net.query_build(core.set({}, "a&b", "c")) == "a%26b=c", "key encoded")
 

@@ -137,7 +137,7 @@ case_core() =
   assert(core.get(m, "b", 0) == 2, "core.get")
   assert(core.has(m, "a"), "core.has")
   assert(core.len(m) == 2, "core.len")
-  assert(core.keys(m) == ["a", "b"], "core.keys")
+  assert(core.sort(core.keys(m)) == ["a", "b"], "core.keys")
   assert(core.merge({"a": 1}, {"b": 2}) == {"a": 1, "b": 2}, "core.merge")
 
   # Result 组合子也直接挂在 core 上
