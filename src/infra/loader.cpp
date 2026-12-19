@@ -27,6 +27,10 @@
 #else
 #include <dirent.h>
 #include <unistd.h>   // readlink
+#if defined(__APPLE__)
+#include <climits>
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 #include "bc.h"
@@ -127,6 +131,17 @@ std::string executable_dir() {
   if (n <= 0) return std::string();
   buf[n] = 0;
   std::string p(buf);
+  size_t pos = p.find_last_of('/');
+  if (pos == std::string::npos) return std::string();
+  return p.substr(0, pos);
+#elif defined(__APPLE__)
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  if (size == 0) return std::string();
+  std::string buf(size, '\0');
+  if (_NSGetExecutablePath(&buf[0], &size) != 0) return std::string();
+  char resolved[PATH_MAX];
+  std::string p = realpath(buf.c_str(), resolved) ? std::string(resolved) : buf;
   size_t pos = p.find_last_of('/');
   if (pos == std::string::npos) return std::string();
   return p.substr(0, pos);
