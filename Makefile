@@ -105,6 +105,7 @@ endif
 ifeq ($(OS),Windows_NT)
   EXT_LIB := $(BUILD)/libvela.dll
   EXT_LDFLAGS := -shared
+  EXT_CFLAGS :=
 else
   UNAME_S := $(shell uname -s)
   ifeq ($(UNAME_S),Darwin)
@@ -114,6 +115,7 @@ else
     EXT_LIB := $(BUILD)/libvela.so
     EXT_LDFLAGS := -shared
   endif
+  EXT_CFLAGS := -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
 endif
 EXT_SRC := $(wildcard src/ext/*.c)
 
@@ -128,7 +130,7 @@ $(BUILD)/%.o: src/%.cpp
 # 单独再切一个只链 curl 的库, 除了多一份产物没有别的作用。
 $(EXT_LIB): $(EXT_SRC) include/vela.h $(CURL_DIR)/build/lib/libcurl.a | $(BUILD)
 	@printf '  CC   %s\n' $@
-	@$(CC) -std=c11 -Wall -Wextra -O2 $(EXT_LDFLAGS) -Iinclude \
+	@$(CC) -std=c11 -Wall -Wextra -O2 $(EXT_CFLAGS) $(EXT_LDFLAGS) -Iinclude \
 		-DCURL_STATICLIB -I$(CURL_DIR)/include -o $@ $(EXT_SRC) $(LDFLAGS)
 
 $(TARGET): $(OBJ) $(CURL_DIR)/build/lib/libcurl.a
