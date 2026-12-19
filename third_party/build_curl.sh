@@ -42,6 +42,7 @@ cd "$BUILD"
 # 只要 HTTP(S)：砍掉其它所有协议和后端，静态库才小。
 "$CMAKE" -G "Unix Makefiles" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
   -DBUILD_SHARED_LIBS=OFF \
   -DBUILD_CURL_EXE=OFF \
   -DBUILD_TESTING=OFF \
