@@ -221,8 +221,6 @@ Manifest Manifest::from_json(const Json& j, const std::string& file) {
         m.native.assets[plat] = na;
       }
     }
-    if (m.native.sources.empty() && m.native.assets.empty())
-      pkg_fail(file + ": \"native\" gives neither sources nor release assets");
   }
 
   return m;
