@@ -136,6 +136,7 @@ Exit codes: `0` success, `1` project/runtime error, `2` usage error.
 | `vela test [PATH...] [-k SUBSTR] [--list] [--json]` | Run `test_*` functions in `*_test.vela` |
 | `vela init [IMPORT-PATH]` | Create `vela.json` and the entry directory |
 | `vela add PATH[@CONSTRAINT] [--path DIR]` | Add a dependency, solve, update lock, install |
+| `vela native add FILE... [--include DIR] [--define NAME[=V]] [--link LIB]` | Add native C sources/options to `vela.json` and install |
 | `vela remove PATH` | Remove a dependency |
 | `vela install` | Install what `vela.lock` pins (or solve if absent) and build root native code |
 | `vela update` | Re-solve dependencies, rewrite the lock and install |

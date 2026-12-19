@@ -68,6 +68,14 @@ C source directory (for example `c/vela.h`), so both the IDE and compiler resolv
 `vela install` once before executing so `.vela-pkg.json` exists and
 `extern "pkg:native"` can resolve the artifact.
 
+You can register C files without editing JSON by hand:
+
+```sh
+vela native add c/demo.c --include c --define DEMO_FAST=1 --link m
+```
+
+The command updates `native` in `vela.json` and installs/compiles immediately.
+
 ## C ABI
 
 Only read [include/vela.h](../include/vela.h): the opening comment has a complete

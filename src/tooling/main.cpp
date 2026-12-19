@@ -65,6 +65,8 @@ const char* const kUsage =
     "  vela env --show                      show the effective settings\n"
     "  vela init [import-path]              write vela.json for a new package\n"
     "  vela add <path>[@constraint] [--path DIR]  add a dependency\n"
+    "  vela native add FILE... [--include DIR] [--define NAME[=V]] [--link LIB]\n"
+    "                                       register native C sources and rebuild\n"
     "  vela remove <path>                   drop a dependency\n"
     "  vela install                         install exactly what vela.lock pins\n"
     "  vela update                          re-solve and rewrite the lock\n"
@@ -212,6 +214,7 @@ int dispatch(int argc, char** argv, Engine engine) {
   if (cmd == "test") return vela::tooling::cmd_test(argc, argv);
   if (cmd == "env") return vela::pkg::cmd_env(argc, argv);
   if (cmd == "add") return vela::pkg::cmd_add(argc, argv);
+  if (cmd == "native") return vela::pkg::cmd_native(argc, argv);
   if (cmd == "remove") {
     if (argc != 3) return usage("`remove` takes exactly one import path");
     return vela::pkg::cmd_remove(argc, argv);

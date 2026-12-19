@@ -67,6 +67,14 @@ C 源文件所在目录（例如 `c/vela.h`），所以 IDE 和编译器都直�
 运行前必须安装过一次，以便生成 `.vela-pkg.json`（`extern "pkg:native"` 的产物
 映射）。
 
+不需要手改 `vela.json` 来登记 C 文件，也可以直接：
+
+```sh
+vela native add c/demo.c --include c --define DEMO_FAST=1 --link m
+```
+
+该命令会更新 `vela.json` 的 `native` 并立即安装编译。
+
 ## C ABI
 
 只需要看 [include/vela.h](../include/vela.h)：开头有示例，API 在 99–252 行。

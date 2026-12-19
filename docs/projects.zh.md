@@ -147,6 +147,7 @@ fetch(url: Str) -> Ok(Str) | Err(Str) =
 | `vela test [PATH...] [-k SUBSTR] [--list] [--json]` | 跑 `*_test.vela` 中的 `test_*` 函数 |
 | `vela init [IMPORT-PATH]` | 新建 `vela.json` 和入口目录；省略路径时从 git remote 推断 |
 | `vela add PATH[@CONSTRAINT] [--path DIR]` | 添加依赖，随后自动求解、更新 `vela.lock` 并安装 |
+| `vela native add FILE... [--include DIR] [--define NAME[=V]] [--link LIB]` | 把 C 源文件和编译项写入 `vela.json` 的 `native` 并立即安装编译 |
 | `vela remove PATH` | 删除依赖（不自动重装） |
 | `vela install` | 安装 `vela.lock` 中的依赖；没有锁文件时先求解；并编译根项目 native |
 | `vela update` | 重新求解依赖，更新锁文件并安装 |
