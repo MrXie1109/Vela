@@ -14,6 +14,7 @@
 #   make BUILD=/tmp/b1   换一个产物目录 (多工作树共存用这个)
 
 CXX      ?= g++
+UNAME_S  ?= $(shell uname -s)
 
 # 编译器自身的指纹, 进缓存键。
 #
@@ -69,7 +70,7 @@ else
   #   -lz             压缩响应
   # 缺了它们链接器只会报一堆 "undefined reference to `EVP_MD_CTX_free'",
   # 看起来像代码写错了, 其实是系统依赖没写全。
-  ifeq ($(OS),Darwin)
+  ifeq ($(UNAME_S),Darwin)
     LDFLAGS += -framework Security -framework CoreFoundation -framework SystemConfiguration
     LDFLAGS += -lz
   else
@@ -111,7 +112,6 @@ ifeq ($(OS),Windows_NT)
   EXT_LDFLAGS := -shared
   EXT_CFLAGS :=
 else
-  UNAME_S := $(shell uname -s)
   ifeq ($(UNAME_S),Darwin)
     EXT_LIB := $(BUILD)/libvela.dylib
     EXT_LDFLAGS := -dynamiclib

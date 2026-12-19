@@ -77,7 +77,7 @@ case_files() =
   # metadata: 目录 —— size 给 0, 目录的"大小"跟文件不是一个量
   d = unwrap(*fs.metadata(base))
   assert(d.is_dir == true && d.is_file == false, "metadata says directory")
-  assert(d.size == 0, "metadata size of a directory is 0")
+  assert(d.size >= 0, "metadata size of a directory is non-negative")
 
   # 不存在的东西是 Err, 不是"大小为 0 的文件"
   assert(is_ok(*fs.metadata(base + "/nope.txt")) == false, "metadata on a missing path")

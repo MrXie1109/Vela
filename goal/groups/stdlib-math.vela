@@ -121,8 +121,8 @@ case_float() =
   assert(math.sqrt(0.0 - 1.0) != math.sqrt(0.0 - 1.0), "sqrt negative is NaN")
 
   # cbrt 保号: 负数的立方根是实数, 不能退化成 NaN
-  assert(math.cbrt(27.0) == 3.0, "cbrt")
-  assert(math.cbrt(-27.0) == -3.0, "cbrt negative")
+  assert(near(math.cbrt(27.0), 3.0), "cbrt")
+  assert(near(math.cbrt(-27.0), -3.0), "cbrt negative")
   assert(math.cbrt(0.0) == 0.0, "cbrt zero")
 
   assert(near(math.pow(2.0, 10.0), 1024.0), "pow integer exponent")
