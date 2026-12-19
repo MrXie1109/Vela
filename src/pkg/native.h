@@ -26,6 +26,9 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
                           const std::string& url, const std::string& commit,
                           const std::string& pkg_dir);
 
+// Vela 自带头文件 vela.h 所在目录 (给 native 编译与 IDE 配置用)。
+std::string sdk_include_dir();
+
 }  // namespace pkg
 }  // namespace vela
 

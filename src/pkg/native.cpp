@@ -196,5 +196,7 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
   return out;
 }
 
+std::string sdk_include_dir() { return include_dir(); }
+
 }  // namespace pkg
 }  // namespace vela

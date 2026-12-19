@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "pkg/env.h"
 #include "pkg/error.h"
@@ -164,6 +165,30 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
   }
 }
 
+// Build root-project native sources and copy the SDK header into each native
+// source directory so editors resolve `#include "vela.h"` with no setup.
+void materialize_root_native(const std::string& root, const Manifest& m) {
+  if (!m.native.present) return;
+  const std::string artifact = ensure_native(m, m.name, "", "", root);
+  Json meta = Json::object();
+  meta.set("name", Json::string(m.name));
+  meta.set("version", Json::string(m.version_text));
+  meta.set("artifact", Json::string(artifact));
+  write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
+
+  const std::string inc = sdk_include_dir();
+  const std::string header = path_join(inc, "vela.h");
+  const std::string header_text = read_file(header);
+  std::set<std::string> dirs;
+  for (size_t i = 0; i < m.native.sources.size(); ++i) {
+    const std::string src = normalize(path_join(root, m.native.sources[i]));
+    const std::string dir = dir_name(src);
+    if (!dir.empty()) dirs.insert(dir);
+  }
+  for (std::set<std::string>::const_iterator it = dirs.begin(); it != dirs.end(); ++it)
+    write_file(path_join(*it, "vela.h"), header_text);
+}
+
 int solve_and_install(const std::string& root) {
   const Manifest m = load_manifest(root);
   const ResolveResult r = resolve_project(root, m);
@@ -171,14 +196,7 @@ int solve_and_install(const std::string& root) {
   lf.save(lock_path(root));
   materialize(root, r);
   const Manifest rm = load_manifest(root);
-  if (rm.native.present) {
-    const std::string artifact = ensure_native(rm, rm.name, "", "", root);
-    Json meta = Json::object();
-    meta.set("name", Json::string(rm.name));
-    meta.set("version", Json::string(rm.version_text));
-    meta.set("artifact", Json::string(artifact));
-    write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
-  }
+  materialize_root_native(root, rm);
   return 0;
 }
 
@@ -267,14 +285,7 @@ int cmd_install(int argc, char** argv) {
     check_lock_matches(m, lf);
     const ResolveResult r = resolve_from_lock(root, lf);
     materialize(root, r);
-    if (m.native.present) {
-      const std::string artifact = ensure_native(m, m.name, "", "", root);
-      Json meta = Json::object();
-      meta.set("name", Json::string(m.name));
-      meta.set("version", Json::string(m.version_text));
-      meta.set("artifact", Json::string(artifact));
-      write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
-    }
+    materialize_root_native(root, m);
     return 0;
   }
 
@@ -283,14 +294,7 @@ int cmd_install(int argc, char** argv) {
   lf.save(lp);
   std::cout << "wrote " << lp << "\n";
   materialize(root, r);
-  if (m.native.present) {
-    const std::string artifact = ensure_native(m, m.name, "", "", root);
-    Json meta = Json::object();
-    meta.set("name", Json::string(m.name));
-    meta.set("version", Json::string(m.version_text));
-    meta.set("artifact", Json::string(artifact));
-    write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
-  }
+  materialize_root_native(root, m);
   return 0;
 }
 
