@@ -8,7 +8,6 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#include <filesystem>
 
 #include "pkg/env.h"
 #include "pkg/error.h"
@@ -26,22 +25,6 @@ namespace pkg {
 namespace {
 
 const char* const kManifest = "vela.json";
-
-void append_unique_json(Json& obj, const std::string& key, const std::string& value) {
-  Json arr = Json::array();
-  const Json* old = obj.find(key);
-  bool exists = false;
-  if (old && old->is_arr()) {
-    for (size_t i = 0; i < old->items().size(); ++i) {
-      const Json& it = old->items()[i];
-      if (!it.is_str()) continue;
-      if (it.as_str() == value) exists = true;
-      arr.push(Json::string(it.as_str()));
-    }
-  }
-  if (!exists) arr.push(Json::string(value));
-  obj.set(key, arr);
-}
 
 // 从 git remote 猜导入路径。猜到了就不用让用户记这个格式; 猜不到也不拦。
 std::string guess_import_path() {
@@ -168,7 +151,7 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
     const std::string pkg_manifest = path_join(dest, "vela.json");
     if (is_file(pkg_manifest)) {
       const Manifest pm = Manifest::load(pkg_manifest);
-      std::string artifact = ensure_native(pm, p.name, p.url, p.commit, dest);
+      std::string artifact = ensure_native(pm, p.name, p.commit, dest);
       Json meta = Json::object();
       meta.set("name", Json::string(p.name));
       meta.set("version", Json::string(p.version));
@@ -183,9 +166,9 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
 // Build root-project native sources and copy the SDK header into each native
 // source directory so editors resolve `#include "vela.h"` with no setup.
 void materialize_root_native(const std::string& root, const Manifest& m) {
-  const std::vector<std::string> sources = native_sources(m, root);
-  if (sources.empty() && m.native.assets.empty()) return;
-  const std::string artifact = ensure_native(m, m.name, "", "", root);
+  const std::vector<std::string> sources = native_sources(root);
+  if (sources.empty()) return;
+  const std::string artifact = ensure_native(m, m.name, "", root);
   Json meta = Json::object();
   meta.set("name", Json::string(m.name));
   meta.set("version", Json::string(m.version_text));
@@ -351,57 +334,6 @@ int cmd_add(int argc, char** argv) {
 int cmd_remove(int argc, char** argv) {
   (void)argc;
   return cmd_remove_impl(argv[2]);
-}
-
-int cmd_native(int argc, char** argv) {
-  if (argc < 3 || std::string(argv[2]) != "add")
-    return pkg_usage("usage: vela native add FILE.c... [--include DIR] [--define NAME[=VALUE]] [--link LIB]");
-  std::vector<std::string> sources, includes, defines, links;
-  for (int i = 3; i < argc; ++i) {
-    const std::string a = argv[i];
-    if (a == "--include" || a == "--define" || a == "--link") {
-      if (i + 1 >= argc) return pkg_usage("`native add " + a + "` needs a value");
-      const std::string v = argv[++i];
-      (a == "--include" ? includes : a == "--define" ? defines : links).push_back(v);
-    } else if (a.size() > 1 && a[0] == '-') {
-      return pkg_usage("unknown option for `native add`: " + a);
-    } else {
-      sources.push_back(a);
-    }
-  }
-  if (sources.empty()) return pkg_usage("`native add` needs at least one C source file");
-  const std::string root = require_project_root();
-  const Manifest m = load_manifest(root);
-  Json next = m.raw;
-  Json native = (next.find("native") && next.find("native")->is_obj())
-                    ? *next.find("native") : Json::object();
-  const std::filesystem::path root_abs = std::filesystem::absolute(root);
-  for (size_t i = 0; i < sources.size(); ++i) {
-    std::filesystem::path src = std::filesystem::absolute(sources[i]);
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(src, ec))
-      pkg_fail("no such C source file: " + sources[i]);
-    std::filesystem::path rel = std::filesystem::relative(src, root_abs, ec);
-    std::string stored = ec ? sources[i] : rel.generic_string();
-    append_unique_json(native, "sources", stored);
-  }
-  for (size_t i = 0; i < includes.size(); ++i)
-    append_unique_json(native, "include", includes[i]);
-  for (size_t i = 0; i < defines.size(); ++i)
-    append_unique_json(native, "defines", defines[i]);
-  for (size_t i = 0; i < links.size(); ++i)
-    append_unique_json(native, "links", links[i]);
-  next.set("native", native);
-  const std::string old_manifest = read_file(manifest_path(root));
-  write_file(manifest_path(root), next.dump(2) + "\n");
-  try {
-    solve_and_install(root);
-  } catch (...) {
-    write_file(manifest_path(root), old_manifest);
-    throw;
-  }
-  std::cout << "added native source(s)\n";
-  return 0;
 }
 
 // `vela tree`: 从锁文件还原依赖树。锁里只有扁平的包和它们的依赖名, 树是

@@ -14,8 +14,7 @@ namespace {
 const char* const kTopKeys[] = {"name", "version", "entry", "description",
                                 "dependencies", "native"};
 const char* const kDepKeys[] = {"tag", "rev", "path"};
-const char* const kNativeKeys[] = {"sources", "include", "defines", "links",
-                                   "release"};
+const char* const kNativeKeys[] = {"include", "defines", "links"};
 
 void only_keys(const Json& obj, const char* const* allowed, size_t n,
                const std::string& where, const std::string& file) {
@@ -186,43 +185,12 @@ Manifest Manifest::from_json(const Json& j, const std::string& file) {
     if (!nat->is_obj()) pkg_fail(file + ": \"native\" must be an object");
     only_keys(*nat, kNativeKeys, sizeof kNativeKeys / sizeof kNativeKeys[0],
               "\"native\"", file);
-    m.native.present = true;
-    m.native.sources = str_list(*nat, "sources", "\"native\"", file);
     m.native.include = str_list(*nat, "include", "\"native\"", file);
     m.native.defines = str_list(*nat, "defines", "\"native\"", file);
     m.native.links = str_list(*nat, "links", "\"native\"", file);
-    for (size_t i = 0; i < m.native.sources.size(); ++i) {
-      check_inside(m.native.sources[i], "\"native.sources\"", file);
-      if (m.native.sources[i].size() < 3 ||
-          m.native.sources[i].compare(m.native.sources[i].size() - 2, 2, ".c") != 0)
-        pkg_fail(file + ": \"native.sources\": \"" + m.native.sources[i] +
-                 "\" is not a .c file");
-    }
     for (size_t i = 0; i < m.native.include.size(); ++i)
       check_inside(m.native.include[i], "\"native.include\"", file);
-
-    if (const Json* rel = nat->find("release")) {
-      if (!rel->is_obj()) pkg_fail(file + ": \"native.release\" must be an object");
-      const Json* assets = rel->find("assets");
-      if (!assets || !assets->is_obj())
-        pkg_fail(file + ": \"native.release\" needs an \"assets\" object");
-      for (size_t i = 0; i < assets->entries().size(); ++i) {
-        const std::string& plat = assets->entries()[i].first;
-        const Json& a = assets->entries()[i].second;
-        if (!a.is_obj())
-          pkg_fail(file + ": \"native.release.assets." + plat + "\" must be an object");
-        if (const Json* extra = a.find("sha256")) {
-          if (!extra->is_str())
-            pkg_fail(file + ": \"native.release.assets." + plat + "\".sha256 must be a string");
-        }
-        NativeAsset na;
-        na.url = need_str(a, "url", "\"native.release.assets." + plat + "\"", file);
-        if (const Json* sum = a.find("sha256")) na.sha256 = sum->as_str();
-        m.native.assets[plat] = na;
-      }
-    }
   }
-
   return m;
 }
 

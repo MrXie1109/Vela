@@ -66,13 +66,7 @@ C 源文件所在目录（例如 `c/vela.h`），所以 IDE 和编译器都直�
 `#include "vela.h"`。根项目与 `path` 来源的 C 源按修改时间自动重建，并生成
 `.vela-pkg.json`（`extern "pkg:native"` 的产物映射）。
 
-需要额外编译选项时可以用：
-
-```sh
-vela native add c/demo.c --include c --define DEMO_FAST=1 --link m
-```
-
-该命令会更新 `vela.json` 的 `native` 并立即安装编译。
+需要额外编译选项时可在 `vela.json` 的可选 `native` 中写 `include`/`defines`/`links`。
 
 ## C ABI
 

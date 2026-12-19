@@ -28,7 +28,7 @@ mydemo/
 | `entry` | string | 是 | 项目入口文件，相对项目根，例如 `src/mydemo.vela` |
 | `description` | string | 否 | 一行描述，`vela list` 等命令会显示 |
 | `dependencies` | object | 否 | 依赖表，键是导入路径，值是来源对象 |
-| `native` | object | 否 | 原生编译参数和可选的预编译产物；C 源文件本身自动发现 |
+| `native` | object | 否 | 可选的额外编译参数；C 源文件自动发现，无需写任何 native 字段 |
 
 ### dependencies
 
@@ -64,7 +64,6 @@ mydemo/
 ```json
 {
   "native": {
-    "sources": ["c/demo.c"],
     "include": ["c"],
     "defines": ["DEMO_FAST=1"],
     "links": ["m"]
@@ -74,16 +73,12 @@ mydemo/
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
-| `sources` | string[] | 额外显式声明的 C 源文件（自动发现的 `.c` 已包含） |
 | `include` | string[] | 额外的 `-I` 目录，相对项目根 |
 | `defines` | string[] | 额外的 `-D` 定义 |
 | `links` | string[] | 额外的系统库名，每个生成 `-l<name>` |
-| `release.assets` | object | 可选的预编译产物表，按平台键给出 `url` 和可选 `sha256` |
 
-平台键是 `windows-x64`、`linux-x64`、`linux-arm64`、`darwin-arm64`、`darwin-x64`。
-
-`native` 不接收任意命令行参数，编译器命令由这些结构化字段生成。没有 C 编译器
-时，声明了 `native.sources` 的安装会失败并说明原因。
+`native` 只包含额外 `include` / `defines` / `links`；不接收任意命令行参数。没有 C
+编译器时，含 C 源的项目会失败并说明原因。
 
 ## 带动原生 C 的项目
 
@@ -121,7 +116,7 @@ vela src/main.vela
 
 自动构建会：
 
-- 编译根项目的 `native.sources`；
+- 编译项目内自动发现的全部 `.c` 文件；
 - 把当前 Vela 的 `include/vela.h` 自动复制到每个 native 源文件所在目录，IDE
   能直接识别 `#include "vela.h"`；
 - 在项目根写入 `.vela-pkg.json`，使 `extern "pkg:native"` 解析到本地产物；
@@ -151,7 +146,6 @@ fetch(url: Str) -> Ok(Str) | Err(Str) =
 | `vela test [PATH...] [-k SUBSTR] [--list] [--json]` | 跑 `*_test.vela` 中的 `test_*` 函数 |
 | `vela init [IMPORT-PATH]` | 新建 `vela.json` 和入口目录；省略路径时从 git remote 推断 |
 | `vela add PATH[@CONSTRAINT] [--path DIR]` | 添加依赖，随后自动求解、更新 `vela.lock` 并安装 |
-| `vela native add FILE... [--include DIR] [--define NAME[=V]] [--link LIB]` | 把 C 源文件和编译项写入 `vela.json` 的 `native` 并立即安装编译 |
 | `vela remove PATH` | 删除依赖（不自动重装） |
 | `vela install` | 安装 `vela.lock` 中的依赖；没有锁文件时先求解；并编译根项目 native |
 | `vela update` | 重新求解依赖，更新锁文件并安装 |

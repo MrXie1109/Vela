@@ -24,18 +24,10 @@ struct Dependency {
   std::string value;     // 约束串 / 提交 / 本地目录
 };
 
-struct NativeAsset {
-  std::string url;
-  std::string sha256;    // 可空
-};
-
 struct Native {
-  bool                                  present = false;
-  std::vector<std::string>              sources;
-  std::vector<std::string>              include;
-  std::vector<std::string>              defines;
-  std::vector<std::string>              links;
-  std::map<std::string, NativeAsset>    assets;   // 平台键 -> 产物
+  std::vector<std::string> include;
+  std::vector<std::string> defines;
+  std::vector<std::string> links;
 };
 
 struct Manifest {

@@ -281,8 +281,7 @@ def main():
             os.makedirs(os.path.join(nat, "c"), exist_ok=True)
             write(os.path.join(nat, "vela.json"), json.dumps({
                 "name": "example.com/acme/cnat", "version": "0.1.0",
-                "entry": "src/cnat.vela",
-                "native": {"sources": ["c/fast.c"]}}, indent=2) + "\n")
+                "entry": "src/cnat.vela"}, indent=2) + "\n")
             write(os.path.join(nat, "c", "fast.c"),
                   '#include "vela.h"\nVELA_DEFINE_API();\n'
                   'VELA_FN(vela_fast) { return vela_mk_int(vela_int(ARG(0)) * 3); }\n')

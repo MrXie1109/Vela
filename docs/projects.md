@@ -29,7 +29,7 @@ Unknown top-level fields are errors.
 | `entry` | string | yes | Entry source path relative to the project root |
 | `description` | string | no | One-line description shown by package commands |
 | `dependencies` | object | no | Map from import path to a source object |
-| `native` | object | no | Extra native compiler inputs and optional release assets; C sources are auto-discovered |
+| `native` | object | no | Optional extra compiler inputs; C sources are auto-discovered |
 
 ### dependencies
 
@@ -55,13 +55,12 @@ that satisfies every constraint; it reports a conflict when no common version ex
 C files are discovered automatically: every `.c` file under the project root is
 compiled (skipping `.git`, `build`, `vela_modules`, `.vela-env`, `dist`,
 `third_party`, `node_modules`, `.venv`). Dropping `c/demo.c` into the project
-needs no `vela.json` edit. The `native` section adds compiler options, explicit
-sources or release assets; explicit `sources` are merged with discovered files.
+needs no `vela.json` edit. The optional `native` section only adds compiler
+options (`include`, `defines`, `links`).
 
 ```json
 {
   "native": {
-    "sources": ["c/demo.c"],
     "include": ["c"],
     "defines": ["DEMO_FAST=1"],
     "links": ["m"]
@@ -71,13 +70,10 @@ sources or release assets; explicit `sources` are merged with discovered files.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `sources` | string[] | Extra explicit C sources (auto-discovered `.c` files are already included) |
 | `include` | string[] | Extra `-I` directories relative to the project root |
 | `defines` | string[] | Extra `-D` definitions |
 | `links` | string[] | System library names; each becomes `-l<name>` |
-| `release.assets` | object | Optional prebuilt artifacts keyed by platform, each `{ "url", "sha256"? }` |
 
-Platform keys: `windows-x64`, `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`.
 The package manager generates the compiler command from these structured fields;
 arbitrary command-line flags are not accepted.
 
@@ -142,7 +138,6 @@ Exit codes: `0` success, `1` project/runtime error, `2` usage error.
 | `vela test [PATH...] [-k SUBSTR] [--list] [--json]` | Run `test_*` functions in `*_test.vela` |
 | `vela init [IMPORT-PATH]` | Create `vela.json` and the entry directory |
 | `vela add PATH[@CONSTRAINT] [--path DIR]` | Add a dependency, solve, update lock, install |
-| `vela native add FILE... [--include DIR] [--define NAME[=V]] [--link LIB]` | Add native C sources/options to `vela.json` and install |
 | `vela remove PATH` | Remove a dependency |
 | `vela install` | Install what `vela.lock` pins (or solve if absent) and build root native code |
 | `vela update` | Re-solve dependencies, rewrite the lock and install |

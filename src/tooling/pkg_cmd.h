@@ -21,7 +21,6 @@ int cmd_tree(int argc, char** argv);
 int cmd_verify(int argc, char** argv);
 int cmd_vendor(int argc, char** argv);
 int cmd_init(int argc, char** argv);
-int cmd_native(int argc, char** argv);
 void prepare_project_native();
 
 }  // namespace pkg

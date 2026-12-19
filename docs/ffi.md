@@ -68,13 +68,7 @@ C source directory (for example `c/vela.h`), so both the IDE and compiler resolv
 `#include "vela.h"`. Root and `path` C sources are rebuilt incrementally and
 `.vela-pkg.json` is generated for `extern "pkg:native"`.
 
-You can register C files without editing JSON by hand:
-
-```sh
-vela native add c/demo.c --include c --define DEMO_FAST=1 --link m
-```
-
-The command updates `native` in `vela.json` and installs/compiles immediately.
+Extra compiler options (if needed) live in the optional `native` object in `vela.json` (`include`/`defines`/`links`).
 
 ## C ABI
 
