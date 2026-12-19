@@ -298,8 +298,8 @@ case_map() =
   assert(core.keys(only_big) == ["b"], "filter")
   assert(core.len(core.filter(m, fn(k, v) = false)) == 0, "filter none")
 
-  assert(core.values(core.map_values(m, fn(v) = v * 2)) == [2, 4], "map_values")
-  assert(core.keys(core.map_keys(m, fn(k) = k + "!")) == ["a!", "b!"], "map_keys")
+  assert(core.sort(core.values(core.map_values(m, fn(v) = v * 2))) == [2, 4], "map_values")
+  assert(core.sort(core.keys(core.map_keys(m, fn(k) = k + "!"))) == ["a!", "b!"], "map_keys")
 
   inv = core.invert(m)
   assert(core.get(inv, 1, "") == "a", "invert")

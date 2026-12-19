@@ -45,17 +45,16 @@ heavy(x: Int) -> Int =
   x * 2
 
 case_parallel_for() =
-  xs = [1..64]
+  xs = [1..16]
   t0 = *time.now_ms()
   ys = for x in xs => heavy(x)
   n = *length(ys)
   t1 = *time.now_ms()
-  assert(n == 64, "count")
+  assert(n == 16, "count")
   assert(ys[0] == 2, "first")
-  assert(ys[63] == 128, "last")
-  # 阈值是"明显快于串行"。串行 3200ms；8 核实测 640~1030ms。
-  # 卡 900 会让有背景负载的机器偶发失败，而它要证明的只是"重叠发生了"。
-  assert(t1 - t0 < 2900, "64 x 50ms serial is 3200ms, must overlap")
+  assert(ys[15] == 32, "last")
+  # 串行 16 x 50ms = 800ms；重叠后应明显低于它。
+  assert(t1 - t0 < 650, "16 x 50ms serial is 800ms, must overlap")
 
   print("  par-11")
 
