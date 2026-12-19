@@ -10,6 +10,7 @@
 #include "pkg/fsutil.h"
 #include "pkg/http.h"
 #include "pkg/sha256.h"
+#include "loader.h"
 
 namespace vela {
 namespace pkg {
@@ -18,9 +19,16 @@ namespace {
 // 编外部库要 include/vela.h。构建时把源树里的那个路径写死进来; 装好之后
 // 它就在可执行文件旁边, 所以运行期再兜一层。
 std::string include_dir() {
-  if (is_dir(VELA_INCLUDE_DIR)) return VELA_INCLUDE_DIR;
+  if (is_file(path_join(VELA_INCLUDE_DIR, "vela.h"))) return VELA_INCLUDE_DIR;
+  const std::string exe = executable_dir();
+  if (!exe.empty()) {
+    const std::string direct = path_join(exe, "include");
+    if (is_file(path_join(direct, "vela.h"))) return direct;
+    const std::string parent = path_join(path_join(exe, ".."), "include");
+    if (is_file(path_join(parent, "vela.h"))) return parent;
+  }
   const std::string beside = path_join(dir_name(pkg::absolute(".")), "include");
-  if (is_dir(beside)) return beside;
+  if (is_file(path_join(beside, "vela.h"))) return beside;
   return VELA_INCLUDE_DIR;
 }
 
@@ -125,7 +133,8 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
   if (!m.native.present) return std::string();
 
   const std::string out = artifact_path(import_path, commit);
-  if (is_file(out)) return out;
+  // Path/root sources have no commit and can change between installs.
+  if (is_file(out) && !commit.empty()) return out;
 
   // 规范 §6.2: 先试 release 里的预编译产物, 失败再回落到本地编译。
   const std::map<std::string, NativeAsset>::const_iterator asset =

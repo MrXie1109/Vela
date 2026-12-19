@@ -170,6 +170,15 @@ int solve_and_install(const std::string& root) {
   LockFile lf = to_lock(r);
   lf.save(lock_path(root));
   materialize(root, r);
+  const Manifest rm = load_manifest(root);
+  if (rm.native.present) {
+    const std::string artifact = ensure_native(rm, rm.name, "", "", root);
+    Json meta = Json::object();
+    meta.set("name", Json::string(rm.name));
+    meta.set("version", Json::string(rm.version_text));
+    meta.set("artifact", Json::string(artifact));
+    write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
+  }
   return 0;
 }
 
@@ -258,6 +267,14 @@ int cmd_install(int argc, char** argv) {
     check_lock_matches(m, lf);
     const ResolveResult r = resolve_from_lock(root, lf);
     materialize(root, r);
+    if (m.native.present) {
+      const std::string artifact = ensure_native(m, m.name, "", "", root);
+      Json meta = Json::object();
+      meta.set("name", Json::string(m.name));
+      meta.set("version", Json::string(m.version_text));
+      meta.set("artifact", Json::string(artifact));
+      write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
+    }
     return 0;
   }
 
@@ -266,6 +283,14 @@ int cmd_install(int argc, char** argv) {
   lf.save(lp);
   std::cout << "wrote " << lp << "\n";
   materialize(root, r);
+  if (m.native.present) {
+    const std::string artifact = ensure_native(m, m.name, "", "", root);
+    Json meta = Json::object();
+    meta.set("name", Json::string(m.name));
+    meta.set("version", Json::string(m.version_text));
+    meta.set("artifact", Json::string(artifact));
+    write_file(path_join(root, ".vela-pkg.json"), meta.dump(2) + "\n");
+  }
   return 0;
 }
 
