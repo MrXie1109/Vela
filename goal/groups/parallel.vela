@@ -54,7 +54,7 @@ case_parallel_for() =
   assert(ys[0] == 2, "first")
   assert(ys[15] == 32, "last")
   # 串行 16 x 50ms = 800ms；重叠后应明显低于它。
-  assert(t1 - t0 < 650, "16 x 50ms serial is 800ms, must overlap")
+  assert(t1 - t0 < 650, "16 x 50ms serial is 800ms, must overlap; elapsed=" + Str(t1 - t0))
 
   print("  par-11")
 
