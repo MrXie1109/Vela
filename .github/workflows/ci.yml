@@ -24,11 +24,9 @@ jobs:
           - name: linux-x64
             os: ubuntu-latest
             artifact: linux-x64
-            shell: bash
           - name: windows-x64
             os: windows-latest
             artifact: windows-x64
-            shell: "msys2 {0}"
 
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +51,7 @@ jobs:
             mingw-w64-x86_64-python
 
       - name: Configure shell variables
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             echo "PYTHON=python" >> "$GITHUB_ENV"
@@ -62,7 +60,7 @@ jobs:
           fi
 
       - name: Build
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           sh third_party/build_curl.sh
           make -j"$(nproc 2>/dev/null || echo 4)"
@@ -72,7 +70,7 @@ jobs:
           fi
 
       - name: Verify interpreter version
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             ./build/vela.exe --version
@@ -81,7 +79,7 @@ jobs:
           fi
 
       - name: Run goal acceptance tests
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
             export VELA="$(cygpath -m "$PWD/build/vela.exe")"
@@ -91,12 +89,12 @@ jobs:
           "$PYTHON" goal/run.py
 
       - name: Run documentation doctests
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           "$PYTHON" tools/doctest.py
 
       - name: Run tooling checks
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           set -e
           for t in \
@@ -120,7 +118,7 @@ jobs:
           done
 
       - name: Build release archive
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: |
           "$PYTHON" tools/package_release.py --version "${{ github.ref_name }}"
 
