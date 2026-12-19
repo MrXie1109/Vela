@@ -16,6 +16,8 @@ mydemo/
 
 `vela.json` 固定位于项目根；Vela 从当前目录向上查找它。没有 `vela.json` 的目录
 不是项目，`vela install/add/update/verify/tree/list/why` 会拒绝执行。
+`vela init` 会同时创建 `c/vela.h`，从项目创建的第一刻起 IDE 就能识别
+`#include "vela.h"`。
 
 ## vela.json 字段
 

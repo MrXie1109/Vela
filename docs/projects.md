@@ -17,6 +17,8 @@ mydemo/
 `vela.json` lives at the project root (Vela walks upward from the current
 directory). Commands such as `install`, `add`, `update`, `verify`, `list`,
 `tree`, and `why` require a manifest.
+`vela init` also creates `c/vela.h`, so IDEs resolve `#include "vela.h"` from
+the moment the project is created.
 
 ## `vela.json` fields
 

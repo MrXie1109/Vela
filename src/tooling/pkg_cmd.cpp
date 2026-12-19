@@ -518,6 +518,13 @@ int cmd_init(int argc, char** argv) {
   const std::string entry_path = path_join(here, entry);
   if (!exists(entry_path)) write_file(entry_path, "# " + name + "\n");
 
+  // Materialize the FFI SDK header with the project so editors resolve
+  // `#include "vela.h"` before the first CLI/build invocation.
+  const std::string cdir = path_join(here, "c");
+  mkdir_p(cdir);
+  write_file(path_join(cdir, "vela.h"),
+             read_file(path_join(sdk_include_dir(), "vela.h")));
+
   std::cout << "created " << path << '\n';
   std::cout << "  name    " << name << '\n';
   std::cout << "  version 0.1.0\n";
