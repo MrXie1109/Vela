@@ -1,5 +1,7 @@
 # Vela
 
+[![CI](https://github.com/MrXie1109/Vela/actions/workflows/ci.yml/badge.svg)](https://github.com/MrXie1109/Vela/actions/workflows/ci.yml)
+
 Vela is a functional language whose entire concurrency model is one rule:
 
 > **`=` forks. `*` joins.**

@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            artifact: linux-x64
+            shell: bash
+          - name: windows-x64
+            os: windows-latest
+            artifact: windows-x64
+            shell: "msys2 {0}"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3 git
+
+      - name: Install Windows build environment
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-python
+
+      - name: Configure shell variables
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "PYTHON=python" >> "$GITHUB_ENV"
+          else
+            echo "PYTHON=python3" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        shell: ${{ matrix.shell }}
+        run: |
+          sh third_party/build_curl.sh
+          make -j"$(nproc 2>/dev/null || echo 4)"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            # Historical tooling scripts still look for build/vela.exe.
+            ln -sf vela build/vela.exe
+          fi
+
+      - name: Verify interpreter version
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./build/vela.exe --version
+          else
+            ./build/vela --version
+          fi
+
+      - name: Run goal acceptance tests
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export VELA="$(cygpath -m "$PWD/build/vela.exe")"
+          else
+            export VELA="$PWD/build/vela"
+          fi
+          "$PYTHON" goal/run.py
+
+      - name: Run documentation doctests
+        shell: ${{ matrix.shell }}
+        run: |
+          "$PYTHON" tools/doctest.py
+
+      - name: Run tooling checks
+        shell: ${{ matrix.shell }}
+        run: |
+          set -e
+          for t in \
+            check_docs \
+            check_spec_messages \
+            check_doc_links \
+            check_builtin_coverage \
+            check_spec_examples \
+            check_language_md \
+            check_fmt \
+            check_docgen \
+            check_pkg \
+            check_check \
+            check_test \
+            check_tooling \
+            check_bench
+          do
+            echo "::group::$t"
+            "$PYTHON" "tools/$t.py"
+            echo "::endgroup::"
+          done
+
+      - name: Build release archive
+        shell: ${{ matrix.shell }}
+        run: |
+          "$PYTHON" tools/package_release.py --version "${{ github.ref_name }}"
+
+      - name: Upload CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vela-ci-${{ matrix.artifact }}
+          path: dist/vela-*
+          if-no-files-found: error

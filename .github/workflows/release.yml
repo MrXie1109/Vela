@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build-${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: linux-x64
+            os: ubuntu-latest
+            shell: bash
+          - artifact: windows-x64
+            os: windows-latest
+            shell: "msys2 {0}"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3
+
+      - name: Install Windows build environment
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-python
+
+      - name: Configure Python command
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "PYTHON=python" >> "$GITHUB_ENV"
+          else
+            echo "PYTHON=python3" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        shell: ${{ matrix.shell }}
+        run: |
+          sh third_party/build_curl.sh
+          make -j"$(nproc 2>/dev/null || echo 4)"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            ln -sf vela build/vela.exe
+          fi
+
+      - name: Smoke test release binary
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./build/vela.exe --version
+            export VELA="$(cygpath -m "$PWD/build/vela.exe")"
+          else
+            ./build/vela --version
+            export VELA="$PWD/build/vela"
+          fi
+          "$PYTHON" goal/run.py
+
+      - name: Package release artifacts
+        shell: ${{ matrix.shell }}
+        run: |
+          "$PYTHON" tools/package_release.py --version "${GITHUB_REF_NAME}"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vela-release-${{ matrix.artifact }}
+          path: dist/vela-*
+          if-no-files-found: error
+
+  publish:
+    name: publish-github-release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: vela-release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release with gh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Vela $TAG" --generate-notes --verify-tag
+          fi

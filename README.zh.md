@@ -1,5 +1,7 @@
 # Vela
 
+[![CI](https://github.com/MrXie1109/Vela/actions/workflows/ci.yml/badge.svg)](https://github.com/MrXie1109/Vela/actions/workflows/ci.yml)
+
 Vela 是一门函数式语言，它关于并发的全部规则只有一条：
 
 > **`=` 发射，`*` 汇合。**

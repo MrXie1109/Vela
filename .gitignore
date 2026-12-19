@@ -8,3 +8,5 @@ build*/
 
 # vendored libcurl 的构建产物, 源码要进 git, .a 不进
 third_party/curl-8.11.1/build/
+__pycache__/
+dist/
