@@ -8,7 +8,7 @@
   `master` and pull requests: curl static build, bytecode interpreter build,
   goal acceptance suite, documentation doctests, tooling checks, and release
   archive packaging.
-- Pushing a `v*` tag runs the release workflow, builds platform archives
+- Pushing a `v*` tag also runs the release job in CI, builds platform archives
   (`linux-x64` tar.gz and `windows-x64` zip, including the interpreter,
   native stdlib library, `lib/`, `include/` and top-level docs), and publishes
   them to a GitHub Release. `tools/package_release.py` creates the same

@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cmath>
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <unordered_map>
 
