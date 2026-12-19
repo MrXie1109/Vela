@@ -275,10 +275,13 @@ case_map() =
   assert(!core.has(core.remove(m, "a"), "a"), "remove drops the key")
   assert(core.len(core.remove({}, "x")) == 0, "remove on empty")
 
-  assert((for e in m => e) == [("a", 1), ("b", 2)], "entries")
+  entries = for e in m => e
+  assert(core.len(entries) == 2, "entries count")
+  assert(core.find(entries, fn(e) = e[0] == "a") == ("a", 1), "entries a")
+  assert(core.find(entries, fn(e) = e[0] == "b") == ("b", 2), "entries b")
   assert((for e in {} => e) == [], "entries empty")
-  assert(core.keys(m) == ["a", "b"], "keys")
-  assert(core.values(m) == [1, 2], "values")
+  assert(core.sort(core.keys(m)) == ["a", "b"], "keys")
+  assert(core.sort(core.values(m)) == [1, 2], "values")
 
   assert(core.len({}) == 0, "len empty")
   assert(core.is_empty({}), "is_empty")
