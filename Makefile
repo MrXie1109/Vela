@@ -115,7 +115,7 @@ else
     EXT_LIB := $(BUILD)/libvela.so
     EXT_LDFLAGS := -shared
   endif
-  EXT_CFLAGS := -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
+  EXT_CFLAGS := -fPIC -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
 endif
 EXT_SRC := $(wildcard src/ext/*.c)
 
