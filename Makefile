@@ -24,7 +24,11 @@ CXX      ?= g++
 #
 # 现在改成让构建系统自己算: 所有 .cpp/.h 的内容哈希。改了任何源文件, 指纹就变,
 # 全部缓存条目自然失效。人不用记任何东西。
-VELA_FP := $(shell cat src/*/*.cpp src/*/*.h 2>/dev/null | md5sum | cut -c1-12)
+ifeq ($(shell uname -s),Darwin)
+  VELA_FP := $(shell cat src/*/*.cpp src/*/*.h 2>/dev/null | md5 -q | cut -c1-12)
+else
+  VELA_FP := $(shell cat src/*/*.cpp src/*/*.h 2>/dev/null | md5sum | cut -c1-12)
+endif
 
 CPPFLAGS += -DVELA_SOURCE_LIB='"$(CURDIR)/lib"'
 CPPFLAGS += -DVELA_INCLUDE_DIR='"$(CURDIR)/include"'
@@ -111,11 +115,12 @@ else
   ifeq ($(UNAME_S),Darwin)
     EXT_LIB := $(BUILD)/libvela.dylib
     EXT_LDFLAGS := -dynamiclib
+    EXT_CFLAGS := -fPIC -D_DARWIN_C_SOURCE
   else
     EXT_LIB := $(BUILD)/libvela.so
     EXT_LDFLAGS := -shared
+    EXT_CFLAGS := -fPIC -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
   endif
-  EXT_CFLAGS := -fPIC -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE
 endif
 EXT_SRC := $(wildcard src/ext/*.c)
 

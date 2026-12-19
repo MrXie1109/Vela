@@ -58,6 +58,48 @@ jobs:
           path: dist/vela-*
           if-no-files-found: error
 
+  macos:
+    name: macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Build
+        run: |
+          sh third_party/build_curl.sh
+          make -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+          ln -sf vela build/vela.exe
+      - name: Verify interpreter version
+        run: ./build/vela --version
+      - name: Run goal acceptance tests
+        env:
+          VELA: ${{ github.workspace }}/build/vela
+        run: python3 goal/run.py
+      - name: Run documentation doctests
+        run: python3 tools/doctest.py
+      - name: Run tooling checks
+        run: |
+          set -e
+          for t in \
+            check_docs check_spec_messages check_doc_links check_builtin_coverage \
+            check_spec_examples check_language_md check_fmt check_docgen check_pkg \
+            check_check check_test check_tooling check_bench
+          do
+            echo "::group::$t"
+            python3 "tools/$t.py"
+            echo "::endgroup::"
+          done
+      - name: Build release archive
+        run: python3 tools/package_release.py --version "${{ github.ref_name }}"
+      - name: Upload CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vela-ci-macos
+          path: dist/vela-*
+          if-no-files-found: error
+
   windows:
     name: windows-x64
     runs-on: windows-latest
@@ -116,7 +158,7 @@ jobs:
   release:
     name: publish-github-release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

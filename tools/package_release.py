@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import platform
 import shutil
 import stat
 import sys
@@ -16,7 +17,9 @@ def platform_info():
     if sys.platform.startswith("win"):
         return "windows-x64", ["build/vela.exe", "build/libvela.dll"], "zip"
     if sys.platform == "darwin":
-        return "macos-universal", ["build/vela", "build/libvela.dylib"], "tar.gz"
+        mach = platform.machine().lower()
+        arch = "arm64" if mach in ("arm64", "aarch64") else "x86_64"
+        return f"macos-{arch}", ["build/vela", "build/libvela.dylib"], "tar.gz"
     return "linux-x64", ["build/vela", "build/libvela.so"], "tar.gz"
 
 
