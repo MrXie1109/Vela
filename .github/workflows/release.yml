@@ -10,29 +10,41 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    name: build-${{ matrix.artifact }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - artifact: linux-x64
-            os: ubuntu-latest
-          - artifact: windows-x64
-            os: windows-latest
-
+  build-linux:
+    name: build-linux-x64
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3
+          sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3 git
+      - name: Build
+        run: |
+          sh third_party/build_curl.sh
+          make -j"$(nproc 2>/dev/null || echo 4)"
+          ln -sf vela build/vela.exe
+      - name: Smoke test release binary
+        env:
+          VELA: ${{ github.workspace }}/build/vela
+        run: |
+          ./build/vela --version
+          python3 goal/run.py
+      - name: Package release artifacts
+        run: python3 tools/package_release.py --version "${GITHUB_REF_NAME}"
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vela-release-linux-x64
+          path: dist/vela-*
+          if-no-files-found: error
 
-      - name: Install Windows build environment
-        if: runner.os == 'Windows'
+  build-windows:
+    name: build-windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MSYS2 build environment
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -43,52 +55,30 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-python
-
-      - name: Configure Python command
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "PYTHON=python" >> "$GITHUB_ENV"
-          else
-            echo "PYTHON=python3" >> "$GITHUB_ENV"
-          fi
-
       - name: Build
-        shell: bash
+        shell: "msys2 {0}"
         run: |
           sh third_party/build_curl.sh
           make -j"$(nproc 2>/dev/null || echo 4)"
-          if [ "$RUNNER_OS" != "Windows" ]; then
-            ln -sf vela build/vela.exe
-          fi
-
       - name: Smoke test release binary
-        shell: bash
+        shell: "msys2 {0}"
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            ./build/vela.exe --version
-            export VELA="$(cygpath -m "$PWD/build/vela.exe")"
-          else
-            ./build/vela --version
-            export VELA="$PWD/build/vela"
-          fi
-          "$PYTHON" goal/run.py
-
+          ./build/vela.exe --version
+          export VELA="$(cygpath -m "$PWD/build/vela.exe")"
+          python goal/run.py
       - name: Package release artifacts
-        shell: bash
-        run: |
-          "$PYTHON" tools/package_release.py --version "${GITHUB_REF_NAME}"
-
+        shell: "msys2 {0}"
+        run: python tools/package_release.py --version "${GITHUB_REF_NAME}"
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vela-release-${{ matrix.artifact }}
+          name: vela-release-windows-x64
           path: dist/vela-*
           if-no-files-found: error
 
   publish:
     name: publish-github-release
-    needs: build
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
@@ -97,7 +87,6 @@ jobs:
           pattern: vela-release-*
           path: dist
           merge-multiple: true
-
       - name: Publish release with gh
         env:
           GH_TOKEN: ${{ github.token }}

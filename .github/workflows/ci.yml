@@ -14,31 +14,55 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux-x64
-            os: ubuntu-latest
-            artifact: linux-x64
-          - name: windows-x64
-            os: windows-latest
-            artifact: windows-x64
-
+  linux:
+    name: linux-x64
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3 git
+      - name: Build
+        run: |
+          sh third_party/build_curl.sh
+          make -j"$(nproc 2>/dev/null || echo 4)"
+          ln -sf vela build/vela.exe
+      - name: Verify interpreter version
+        run: ./build/vela --version
+      - name: Run goal acceptance tests
+        env:
+          VELA: ${{ github.workspace }}/build/vela
+        run: python3 goal/run.py
+      - name: Run documentation doctests
+        run: python3 tools/doctest.py
+      - name: Run tooling checks
+        run: |
+          set -e
+          for t in \
+            check_docs check_spec_messages check_doc_links check_builtin_coverage \
+            check_spec_examples check_language_md check_fmt check_docgen check_pkg \
+            check_check check_test check_tooling check_bench
+          do
+            echo "::group::$t"
+            python3 "tools/$t.py"
+            echo "::endgroup::"
+          done
+      - name: Build release archive
+        run: python3 tools/package_release.py --version "${{ github.ref_name }}"
+      - name: Upload CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vela-ci-linux-x64
+          path: dist/vela-*
+          if-no-files-found: error
 
-      - name: Install Windows build environment
-        if: runner.os == 'Windows'
+  windows:
+    name: windows-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MSYS2 build environment
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -49,82 +73,41 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-python
-
-      - name: Configure shell variables
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "PYTHON=python" >> "$GITHUB_ENV"
-          else
-            echo "PYTHON=python3" >> "$GITHUB_ENV"
-          fi
-
       - name: Build
-        shell: bash
+        shell: "msys2 {0}"
         run: |
           sh third_party/build_curl.sh
           make -j"$(nproc 2>/dev/null || echo 4)"
-          if [ "$RUNNER_OS" != "Windows" ]; then
-            # Historical tooling scripts still look for build/vela.exe.
-            ln -sf vela build/vela.exe
-          fi
-
       - name: Verify interpreter version
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            ./build/vela.exe --version
-          else
-            ./build/vela --version
-          fi
-
+        shell: "msys2 {0}"
+        run: ./build/vela.exe --version
       - name: Run goal acceptance tests
-        shell: bash
+        shell: "msys2 {0}"
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            export VELA="$(cygpath -m "$PWD/build/vela.exe")"
-          else
-            export VELA="$PWD/build/vela"
-          fi
-          "$PYTHON" goal/run.py
-
+          export VELA="$(cygpath -m "$PWD/build/vela.exe")"
+          python goal/run.py
       - name: Run documentation doctests
-        shell: bash
-        run: |
-          "$PYTHON" tools/doctest.py
-
+        shell: "msys2 {0}"
+        run: python tools/doctest.py
       - name: Run tooling checks
-        shell: bash
+        shell: "msys2 {0}"
         run: |
           set -e
           for t in \
-            check_docs \
-            check_spec_messages \
-            check_doc_links \
-            check_builtin_coverage \
-            check_spec_examples \
-            check_language_md \
-            check_fmt \
-            check_docgen \
-            check_pkg \
-            check_check \
-            check_test \
-            check_tooling \
-            check_bench
+            check_docs check_spec_messages check_doc_links check_builtin_coverage \
+            check_spec_examples check_language_md check_fmt check_docgen check_pkg \
+            check_check check_test check_tooling check_bench
           do
             echo "::group::$t"
-            "$PYTHON" "tools/$t.py"
+            python "tools/$t.py"
             echo "::endgroup::"
           done
-
       - name: Build release archive
-        shell: bash
-        run: |
-          "$PYTHON" tools/package_release.py --version "${{ github.ref_name }}"
-
+        shell: "msys2 {0}"
+        run: python tools/package_release.py --version "${{ github.ref_name }}"
       - name: Upload CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vela-ci-${{ matrix.artifact }}
+          name: vela-ci-windows-x64
           path: dist/vela-*
           if-no-files-found: error
