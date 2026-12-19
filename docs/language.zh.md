@@ -961,6 +961,8 @@ TypeError: call to add: argument 1 expects Int, got Str
 
 ## 14. 命令
 
+`vela.json` 字段、项目结构和完整 CLI 说明见 [projects.zh.md](projects.zh.md)。
+
 ```sh
 vela                        # 进 REPL
 vela 程序.vela              # 跑一个文件
@@ -969,15 +971,26 @@ vela 程序.vela --no-cache   # 不走编译缓存
 vela lex 程序.vela          # 打印 token 流
 vela check 程序.vela        # 只编译不执行，报告诊断（--json 机器可读）
 vela test                   # 跑 tests/ 下 *_test.vela 里的 test_* 函数
+vela init [导入路径]         # 新建 vela.json 和入口目录
+vela add 依赖[@约束] [--path DIR]  # 加依赖并自动求解、更新锁、安装
+vela remove 依赖             # 删除依赖
+vela install                # 按锁安装依赖并编译根项目 native C
+vela update                 # 重新求解依赖、更新锁并安装
+vela list                   # 打印锁文件中的包
+vela tree                   # 打印依赖树
+vela vendor                 # 安装并标记 vendored
+vela verify                 # 按锁检查已安装依赖
 vela why 包路径              # 解释某个包被哪些约束、经由哪条链拉进来
 vela outdated               # 锁里的 git 包有没有更新的版本（只报告）
 vela doctor                 # 检查 git、C 编译器、缓存目录、vela.lock
+vela cache list|prune|verify # 查看、清理或校验缓存
 vela cache list             # 缓存（git 包、native 产物、编译缓存）有多大
 vela doc                    # 在空闲端口启动本地 HTML 文档服务并打开浏览器（--no-open 不打开）
 vela doc --json             # 导出公开接口的符号索引（给脚本使用）
 vela bench [--reps N]       # 给 bench/ 下 *_bench.vela 里的 bench_* 函数计时
 vela fmt --check            # 按代码风格指南格式化（--check 只报告，不改文件；配置见 .vela-format.json）
 vela env                    # 打印当前项目信息（名称、版本、入口、依赖、锁定包）
+vela env --show|-w KEY=VALUE|-u KEY  # 查看或修改环境设置
 vela --version
 ```
 

@@ -1,184 +1,130 @@
-# 调 C
+# 原生 C 扩展（FFI）
 
-Vela 只有一套 C ABI。你写一个动态库，Vela 在运行时加载它、调用它。不用重编解释器，不用为了加一个函数重新构建 Vela。
+Vela 的 FFI 是项目的一部分，不需要单独维护一个外部动态库项目。项目结构、完整的
+`vela.json` 字段和 CLI 见 [projects.zh.md](projects.zh.md)；本文只讲 C 侧。
 
-可跑的样例在 [`examples/ffi/demo.c`](../examples/ffi/demo.c)。
+## 项目内最小流程
 
-## 外部函数长什么样
-
-```vela
-add(a: Int, b: Int) -> Int = extern "build/libdemo.so"
+```text
+mydemo/
+  vela.json
+  src/mydemo.vela
+  c/demo.c
 ```
 
-声明就这一行。读法是：*调用 `add` 的时候，去 `build/libdemo.so` 里找符号 `add`，把参数交过去。*
+`vela.json`：
 
-两个位置都能写 `extern`：
-
-```vela
-# 1. 函数体 —— 常见写法
-add(a: Int, b: Int) -> Int = extern "build/libdemo.so"
-
-# 2. 值绑定 —— 同一件事，写成一个带类型的值
-take: Fn(List('T), Int) -> List('T) = extern "build/libdemo.so" "take"
+```json
+{
+  "name": "github.com/you/mydemo",
+  "version": "0.1.0",
+  "entry": "src/mydemo.vela",
+  "native": {
+    "sources": ["c/demo.c"],
+    "include": ["c"],
+    "defines": ["DEMO_FAST=1"],
+    "links": ["m"]
+  }
+}
 ```
 
-第二种要显式写符号名；第一种默认用定义自己的名字。
-
-每个外部函数的 C 签名都一样：
-
-```c
-vela_value* name(const vela_value** argv, size_t argc);
-```
-
-C 侧不用再抄一遍类型化签名。这和 Rcpp 的做法是同一个动作——`SEXP f(SEXP)` 一个统一入口，转换函数叠在上面。类型信息在 Vela 的声明里，检查器看得见。
-
-## 写一个
+`c/demo.c`：
 
 ```c
 #include "vela.h"
 
-VELA_DEFINE_API();                       /* 每个库写一次 */
+VELA_DEFINE_API();
 
-VELA_FN(add) {
+VELA_FN(vela_add) {
   int64_t a, b;
   if (!vela_int_fits(ARG(0), &a) || !vela_int_fits(ARG(1), &b)) {
-    vela_set_error("add: arguments must fit in int64");
+    vela_set_error("vela_add: arguments must fit in int64");
     return NULL;
   }
   return vela_mk_int(a + b);
 }
 ```
 
+`src/mydemo.vela`：
+
+```vela
+export add
+
+add(a: Int, b: Int) -> Int =
+  extern "pkg:native" "vela_add"
+```
+
+在项目根运行：
+
 ```sh
-gcc -std=c11 -shared -Iinclude -o build/libdemo.so demo.c
+vela install
+vela src/main.vela
 ```
 
-`VELA_FN(name)` 展开成上面那个签名。`ARG(i)` 就是 `argv[i]`，带越界检查，越界时顺手把错误设上。
+`vela install` 会编译 `native.sources`，并把当前 Vela 的 `vela.h` 自动复制到每个
+C 源文件所在目录（例如 `c/vela.h`），所以 IDE 和编译器都直接认得
+`#include "vela.h"`。根项目与 `path` 来源的 C 源每次 `install` 都会重新编译。
+运行前必须安装过一次，以便生成 `.vela-pkg.json`（`extern "pkg:native"` 的产物
+映射）。
 
-编的时候不链接任何 Vela 相关的东西。为什么能这样，见下面「为什么不链接」。
+## C ABI
 
-## 规矩
+只需要看 [include/vela.h](../include/vela.h)：开头有示例，API 在 99–252 行。
 
-**参数是借用的。** 只在这次调用期间有效。别存指针，别 free。
+- 库入口：`VELA_DEFINE_API();` 写一次。
+- 导出函数：`VELA_FN(symbol) { ... }`，展开为
+  `vela_value* symbol(const vela_value** argv, size_t argc)`。
+- 取参数：`ARG(i)` 或 `vela_arg(argv, argc, i)`。
+- 报错：`vela_set_error("..."); return NULL;`。
 
-**返回值是你要交出去的。** 用 `vela_mk_*` 造，Vela 接管所有权并释放它。返回之后别再碰。
+### 读值
 
-**失败返回 `NULL`**，返回前先 `vela_set_error("...")`。那条消息就是运行时错误，调用方看到的是你写的文字，不是调用栈。
+| Vela 类型 | C API |
+|---|---|
+| `Int` | `vela_int_fits(v, &out)`；超机器字用 `vela_int_digits(v)`（用完 `vela_str_free`） |
+| `Float` | `vela_float(v)` |
+| `Bool` | `vela_bool(v)` |
+| `Str` | `vela_str(v)`、`vela_str_len(v)` |
+| `List`/`Tuple` | `vela_len(v)`、`vela_at(v, i)` |
+| `Record` | `vela_field(v, "name")`、`vela_field_at(v, i, &name)` |
+| `Map` | `vela_map_get(v, key)`、`vela_map_entry(v, i, &key)` |
+| 类型判断 | `vela_tag_of(v)` 与 `VELA_TAG_*` |
 
-**把借来的句柄当返回值是 bug。** `vela_at`、`vela_field`、`ARG(i)` 给的都只是借用，调用方会 `delete` 你返回的东西。要返回它们，先 `vela_copy`：
+### 造值
 
-```c
-VELA_FN(first) {
-  return vela_copy(vela_at(ARG(0), 0));   /* 少了 vela_copy 就是踩内存 */
-}
-```
+`vela_mk_int`、`vela_mk_int_digits`、`vela_mk_float`、`vela_mk_bool`、
+`vela_mk_str`、`vela_mk_str_n`、`vela_mk_str_own`、`vela_mk_nil`、
+`vela_mk_list`、`vela_mk_tuple`、`vela_mk_record`、`vela_mk_adt`、`vela_ok`、
+`vela_err`。
 
-## 类型
+## 所有权与错误
 
-| Vela | 读 | 造 |
-|---|---|---|
-| `Int` | `vela_int_fits(v, &out)` / `vela_int_digits(v)` | `vela_mk_int` / `vela_mk_int_digits` |
-| `Float` | `vela_float` | `vela_mk_float` |
-| `Bool` | `vela_bool` | `vela_mk_bool` |
-| `Str` | `vela_str`, `vela_str_len` | `vela_mk_str`, `vela_mk_str_n`, `vela_mk_str_own` |
-| `Nil` | — | `vela_mk_nil` |
-| `List` / `Tuple` | `vela_len`, `vela_at` | `vela_mk_list`, `vela_mk_tuple` |
-| `Record` | `vela_len`, `vela_field_at` | `vela_mk_record` |
-| `Map` | `vela_len`, `vela_map_get`, `vela_map_entry` | — |
-| `Ok(x)` / `Err(e)` | `vela_tag_of` | `vela_ok`, `vela_err`, `vela_mk_adt` |
+- **参数是借用的**：只在本次调用有效，不能保存，也不能 `free`。
+- **返回值归 Vela**：用 `vela_mk_*` 新建；返回借用值前必须 `vela_copy`。
+- **失败返回 `NULL`**，返回前先 `vela_set_error("...")`。
+- `Int` 是任意精度，不要假设能装进机器字；截断会报错。
+- 返回 C 分配字符串用 `vela_mk_str_own(s, len)`（所有权转移给 Vela）。
+- 退出进程前调用 `vela_flush_all()`。
 
-`vela_tag_of` 给一个 `vela_tag`，分辨 `Ok` 和 `Err` 也靠它。
+## 阻塞与长循环
 
-### 整数是任意精度的
-
-Vela 的 `Int` 不是一个机器字。装不进 `int64_t` 的数用的是另一种表示，`VELA_TAG_BIGINT` 会说这件事。程序看不见差别——打印、比较、相加都一样——但 C 函数不能假装它们一样宽。
-
-```c
-int64_t n;
-if (vela_int_fits(ARG(0), &n)) {
-  /* 装得下，用 n */
-} else {
-  char* digits = vela_int_digits(ARG(0));   /* 无损，十进制 */
-  ...
-  vela_str_free(digits);
-}
-```
-
-`vela_as_int` 遇到装不下的会设错误并返回 0，绝不静默截断。
-
-## 会阻塞的调用
-
-默认情况下外部调用在调用线程上跑。如果它会阻塞——sleep、读大文件、网络往返——它同时也把别的分支卡住了，Vela 的隐式并行会**悄悄消失**。
-
-那就标一下：
+会阻塞的调用（sleep、网络、大文件）在 Vela 声明末尾加 `slow`，让调度器把它放到
+工作线程：
 
 ```vela
-fetch(url: Str) -> Ok(Str) | Err(Str) = extern "vela:libvela" slow
+fetch(url: Str) -> Ok(Str) | Err(Str) =
+  extern "pkg:native" "vela_fetch" slow
 ```
 
-`slow` 的意思是「这个可能要一会儿，别占着主线程」。标了以后调度器能接着干别的：两个 200ms 的调用会重叠；不标就是老老实实一个一个来。
+长时间占用 CPU 的 C 循环应周期性检查 `vela_should_yield()`，到期调用
+`vela_yield()` 交还剩余时间片；C 栈本身无法被中途挂起。会改变外部状态且必须保序
+的调用（写文件、写输出）不要标 `slow`。
 
-**有副作用、必须保序的调用不要标**（`fs.write_file`、`io.write`）。它们要留在调用线程上，才能保证按写下来的顺序发生。
+## 路径
 
-## 时间片：`vela_should_yield` 与 `vela_yield`
+- `extern "pkg:native" "symbol"`：当前根项目/已安装包自己的 native 产物。
+- `extern "vela:libname"`：Vela 可执行文件旁边的库，自动补平台扩展名。
+- `extern "path/to/lib"`：相对进程工作目录直接加载。
 
-一个外部调用占用发起它的那个执行体的时间片。时间片的上限是 5 毫秒，但抢占只发生在字节码的指令边界上——一旦进入 C 函数，宿主无法把它切开。因此一段耗时几十毫秒的 C 循环会把整个过程一直挂在自己的 nauta 上。
-
-头文件为此提供两个原语，语义与语言里的 `yield` 一致：
-
-| 函数 | 作用 |
-| --- | --- |
-| `vela_should_yield()` | 当前时间片是否已经到期，到期返回 1 |
-| `vela_yield()` | 交还当前时间片尚未使用的部分 |
-
-用法是在长循环里周期性检查，到期后收尾并交还：
-
-```c
-VELA_FN(burn) {
-  for (long i = 0; i < n; ++i) {
-    if (vela_should_yield()) {
-      vela_yield();          /* 本次调用结束后, 宿主不再把这一片算在执行体头上 */
-      break;
-    }
-    do_a_little(i);
-  }
-  return vela_mk_int((int64_t)i);
-}
-```
-
-两条约束需要明确：
-
-- **无法中途挂起 C 栈。** `vela_yield()` 不会让正在执行的函数停下来，它声明的只是「这一片剩下的部分我不要了」；调用返回后宿主才处理。
-- **一次调用是一次性的。** 函数返回即结束，无法从断点续跑。要真正把一个长计算从 nauta 上移走，只有两种做法：标 `slow`（整条调用交给工作线程），或者由 Vela 侧把它切成多次调用。
-
-标了 `slow` 的调用跑在工作线程上，那里没有执行体可以让，两个原语退化为安全空操作：`vela_should_yield()` 返回 0，`vela_yield()` 什么也不做。不依赖 `slow` 的库可以无条件在循环里调用它们，两条路径都成立。
-
-## 为什么不链接
-
-`vela.h` 里没有任何东西需要链接：`VELA_DEFINE_API()` 给每个库留一个指针，Vela 在 `dlopen` 之后填进去。头文件里所有 `vela_*` 都是穿过那个指针的宏。
-
-原因是解释器不是库——它的符号在可执行文件里。Windows 上 DLL 在链接期根本找不到它们，Linux 上要 `-rdynamic`。注入函数表把这两件事都绕开了，构建命令也就还是一个干净的 `gcc -shared`。
-
-`vela_flush_all()` 让宿主把排队的输出全部落地。任何会结束进程的调用之前都要调它。
-
-## 库路径
-
-```vela
-extern "build/libdemo.so"        # 相对**进程工作目录**
-extern "vela:libvela"            # 可执行文件旁边，扩展名自动补
-```
-
-`vela:` 是为了让标准库的绑定不依赖"程序从哪儿启动"，也让同一行源码在三个平台都能用（`libvela.dll` / `libvela.dylib` / `libvela.so`）。
-
-## 标准库的 C 代码在哪
-
-`libvela` 就是那个库：`src/ext/*.c`，`make` 编出来，摆在可执行文件旁边。它装的是标准库里必须碰宿主的那部分——`math.*`、`hash.*`、`fs.*`、`io.*`、`os.*`、`time.*`、`random.*`、`net.*`。
-
-整个项目只产出这一个动态库。`net.*` 底下的 libcurl 是**静态链进去**的，所以使用方仍然只面对一个文件，没有额外的运行时依赖。
-
-其余都是 Vela 写的。`core.take`、`core.zip`、`string.lower`、`core.filter` 就是普通 Vela 源码——它们本来就短，写在 Vela 里还能保住类型参数之间的对应关系。看起来不该留在 C++ 的只有两个：
-
-- `core.get` / `core.set`——持久哈希字典是解释器自己的数据结构，语言层没有能碰到它的原语。
-- `core.sort_by`——用 Vela 写会慢一个量级。
-
-规则是：**C 用来换速度和碰宿主，不用来图省事。**
+第三方包使用 `vela add ...` + `vela install` 安装后，其 `pkg:native` 指向包安装时
+生成的产物。

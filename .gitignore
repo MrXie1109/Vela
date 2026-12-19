@@ -10,3 +10,4 @@ build*/
 third_party/curl-8.11.1/build/
 __pycache__/
 dist/
+docs/proposals/

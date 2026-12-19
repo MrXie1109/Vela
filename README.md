@@ -77,10 +77,12 @@ count.
 
 ## Docs
 
+- [docs/projects.md](docs/projects.md) — `vela.json` fields, project layout and CLI
+- [docs/style-guide.md](docs/style-guide.md) / [中文](docs/style-guide.zh.md) — code style and `vela fmt`
 - [docs/language.md](docs/language.md) — the tutorial
 - [docs/spec/](docs/spec/README.md) — the clause-numbered specification
 - [docs/stdlib/](docs/stdlib/README.md) — standard library reference
-- [docs/ffi.md](docs/ffi.md) — writing a C extension for Vela
+- [docs/ffi.md](docs/ffi.md) — in-project C extensions and the FFI C ABI
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 
 Every `console` block in the docs is a real REPL transcript generated from

@@ -73,10 +73,12 @@ tools/verify_clean.sh
 
 ## 文档
 
+- [docs/projects.zh.md](docs/projects.zh.md) —— `vela.json` 字段、项目结构与完整 CLI
+- [docs/style-guide.zh.md](docs/style-guide.zh.md) / [English](docs/style-guide.md) —— 代码风格与 `vela fmt`
 - [docs/language.zh.md](docs/language.zh.md) —— 教程
 - [docs/spec/](docs/spec/README.zh.md) —— 带条款编号的规范
 - [docs/stdlib/](docs/stdlib/README.zh.md) —— 标准库参考
-- [docs/ffi.zh.md](docs/ffi.zh.md) —— 给 Vela 写 C 扩展
+- [docs/ffi.zh.md](docs/ffi.zh.md) —— 项目内 C 扩展与 FFI C ABI
 - [CHANGELOG.md](CHANGELOG.md) —— 发布记录
 
 文档里的每个 `console` 块都是真实的 REPL 记录，由 `doctest/` 生成，所以示例不会

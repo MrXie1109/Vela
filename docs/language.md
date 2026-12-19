@@ -1023,6 +1023,8 @@ example `lib/std/string.vela`. Common messages are at the end of section 15.
 
 ## 14. Commands
 
+See [projects.md](projects.md) for all `vela.json` fields, project layout and the full CLI.
+
 ```sh
 vela                        # start the REPL
 vela program.vela           # run a file
@@ -1031,15 +1033,26 @@ vela program.vela --no-cache# bypass the compile cache
 vela lex program.vela       # dump the token stream
 vela check program.vela     # compile without running; report diagnostics (--json for machines)
 vela test                   # run test_* functions in *_test.vela under tests/
+vela init [IMPORT_PATH]     # create vela.json and entry directory
+vela add DEP[@CONSTRAINT] [--path DIR]  # add, solve, lock and install
+vela remove DEP             # remove a dependency
+vela install                # install lockfile packages and build root native C
+vela update                 # re-solve dependencies, rewrite lock and install
+vela list                   # print locked packages
+vela tree                   # print dependency tree
+vela vendor                 # install and mark vendored
+vela verify                 # check installed packages against the lock
 vela why IMPORT_PATH        # explain which constraints pulled a package in
 vela outdated               # git packages newer than the lock pins (report only)
 vela doctor                 # check git, C compiler, cache dirs and vela.lock
+vela cache list|prune|verify # inspect, prune or verify caches
 vela cache list             # how big the git, native and compile caches are
 vela doc                    # serve HTML library docs on a free local port and open the browser (--no-open suppresses it)
 vela doc --json             # symbol index: signatures and comment summaries
 vela bench [--reps N]       # time bench_* functions in *_bench.vela under bench/
 vela fmt --check            # format per the style guide (--check reports only; configure via .vela-format.json)
 vela env                    # print current project information (name, version, entry, dependencies, lock)
+vela env --show|-w KEY=VALUE|-u KEY  # show or change environment settings
 vela --version
 ```
 
