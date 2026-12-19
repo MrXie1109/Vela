@@ -54,20 +54,19 @@ add(a: Int, b: Int) -> Int =
   extern "pkg:native" "vela_add"
 ```
 
-在项目根运行：
+在项目根直接运行（任何 CLI 命令都会在项目有 C 源时自动构建原生部分）：
 
 ```sh
-vela install
 vela src/main.vela
 ```
 
-`vela install` 会编译 `native.sources`，并把当前 Vela 的 `vela.h` 自动复制到每个
+自动构建会编译项目里的 `.c` 文件（无需在 `vela.json` 中登记；`native` 只用于额外
+选项），并把当前 Vela 的 `vela.h` 自动复制到每个
 C 源文件所在目录（例如 `c/vela.h`），所以 IDE 和编译器都直接认得
-`#include "vela.h"`。根项目与 `path` 来源的 C 源每次 `install` 都会重新编译。
-运行前必须安装过一次，以便生成 `.vela-pkg.json`（`extern "pkg:native"` 的产物
-映射）。
+`#include "vela.h"`。根项目与 `path` 来源的 C 源按修改时间自动重建，并生成
+`.vela-pkg.json`（`extern "pkg:native"` 的产物映射）。
 
-不需要手改 `vela.json` 来登记 C 文件，也可以直接：
+需要额外编译选项时可以用：
 
 ```sh
 vela native add c/demo.c --include c --define DEMO_FAST=1 --link m

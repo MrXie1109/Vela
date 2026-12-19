@@ -2,6 +2,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
+#include <filesystem>
 #include <map>
 #include <vector>
 
@@ -126,15 +128,71 @@ std::string artifact_path(const std::string& import_path, const std::string& com
   return path_join(dir, "libvela_" + leaf_of(import_path) + shared_lib_ext());
 }
 
+namespace {
+
+bool skip_native_dir(const std::string& name) {
+  return name == ".git" || name == "build" || name == "vela_modules" ||
+         name == ".vela-env" || name == "dist" || name == "third_party" ||
+         name == "node_modules" || name == ".venv" || name == "__pycache__";
+}
+
+}  // namespace
+
+std::vector<std::string> native_sources(const Manifest& m, const std::string& pkg_dir) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < m.native.sources.size(); ++i) {
+    std::string s = m.native.sources[i];
+    for (size_t k = 0; k < s.size(); ++k) if (s[k] == '\\') s[k] = '/';
+    if (std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+  }
+  std::error_code ec;
+  const std::filesystem::path root(pkg_dir);
+  if (!std::filesystem::is_directory(root, ec) || ec) return out;
+  std::vector<std::string> found;
+  std::filesystem::recursive_directory_iterator it(
+      root, std::filesystem::directory_options::skip_permission_denied, ec), end;
+  for (; !ec && it != end; it.increment(ec)) {
+    if (it->is_directory(ec)) {
+      if (skip_native_dir(it->path().filename().string())) it.disable_recursion_pending();
+      continue;
+    }
+    if (!it->is_regular_file(ec) || it->path().extension() != ".c") continue;
+    std::error_code rec;
+    std::string rel = std::filesystem::relative(it->path(), root, rec).generic_string();
+    if (!rec && !rel.empty()) found.push_back(rel);
+  }
+  std::sort(found.begin(), found.end());
+  for (size_t i = 0; i < found.size(); ++i)
+    if (std::find(out.begin(), out.end(), found[i]) == out.end()) out.push_back(found[i]);
+  return out;
+}
+
 std::string ensure_native(const Manifest& m, const std::string& import_path,
                           const std::string& url, const std::string& commit,
                           const std::string& pkg_dir) {
   (void)url;
-  if (!m.native.present) return std::string();
+  const std::vector<std::string> sources = native_sources(m, pkg_dir);
+  if (sources.empty() && m.native.assets.empty()) return std::string();
 
   const std::string out = artifact_path(import_path, commit);
   // Path/root sources have no commit and can change between installs.
-  if (is_file(out) && !commit.empty()) return out;
+  if (is_file(out)) {
+    if (!commit.empty()) return out;
+    std::error_code te;
+    const auto out_time = std::filesystem::last_write_time(out, te);
+    bool stale = te ? true : false;
+    if (!te) {
+      auto check_stale = [&](const std::filesystem::path& p) {
+        std::error_code ce;
+        const auto t = std::filesystem::last_write_time(p, ce);
+        if (!ce && t > out_time) stale = true;
+      };
+      check_stale(std::filesystem::path(include_dir()) / "vela.h");
+      for (size_t i = 0; i < sources.size(); ++i)
+        check_stale(std::filesystem::path(pkg_dir) / sources[i]);
+    }
+    if (!stale) return out;
+  }
 
   // 规范 §6.2: 先试 release 里的预编译产物, 失败再回落到本地编译。
   const std::map<std::string, NativeAsset>::const_iterator asset =
@@ -144,7 +202,7 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
       pkg_fail("VELA_OFFLINE=1 but package \"" + import_path + "\" needs its release asset");
     std::string body, err;
     if (!http_get(asset->second.url, &body, &err)) {
-      if (m.native.sources.empty())
+      if (sources.empty())
         pkg_fail("package \"" + import_path + "\": cannot download " + asset->second.url +
                  ": " + err);
       // 有源就回落编译, 下载失败不算致命。
@@ -163,7 +221,7 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
     }
   }
 
-  if (m.native.sources.empty())
+  if (sources.empty())
     pkg_fail("package \"" + import_path +
              "\": no release asset for " + platform_key() + " and no sources to build from");
 
@@ -181,8 +239,8 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
   for (size_t i = 0; i < m.native.defines.size(); ++i)
     cmd += " -D" + quote(m.native.defines[i]);
   cmd += " -o " + quote(out);
-  for (size_t i = 0; i < m.native.sources.size(); ++i)
-    cmd += " " + quote(path_join(pkg_dir, m.native.sources[i]));
+  for (size_t i = 0; i < sources.size(); ++i)
+    cmd += " " + quote(path_join(pkg_dir, sources[i]));
   for (size_t i = 0; i < m.native.links.size(); ++i)
     cmd += " -l" + quote(m.native.links[i]);
 

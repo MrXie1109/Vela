@@ -168,9 +168,7 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
     const std::string pkg_manifest = path_join(dest, "vela.json");
     if (is_file(pkg_manifest)) {
       const Manifest pm = Manifest::load(pkg_manifest);
-      std::string artifact;
-      if (pm.native.present)
-        artifact = ensure_native(pm, p.name, p.url, p.commit, dest);
+      std::string artifact = ensure_native(pm, p.name, p.url, p.commit, dest);
       Json meta = Json::object();
       meta.set("name", Json::string(p.name));
       meta.set("version", Json::string(p.version));
@@ -185,7 +183,8 @@ void materialize(const std::string& project_root, const ResolveResult& r) {
 // Build root-project native sources and copy the SDK header into each native
 // source directory so editors resolve `#include "vela.h"` with no setup.
 void materialize_root_native(const std::string& root, const Manifest& m) {
-  if (!m.native.present) return;
+  const std::vector<std::string> sources = native_sources(m, root);
+  if (sources.empty() && m.native.assets.empty()) return;
   const std::string artifact = ensure_native(m, m.name, "", "", root);
   Json meta = Json::object();
   meta.set("name", Json::string(m.name));
@@ -197,8 +196,8 @@ void materialize_root_native(const std::string& root, const Manifest& m) {
   const std::string header = path_join(inc, "vela.h");
   const std::string header_text = read_file(header);
   std::set<std::string> dirs;
-  for (size_t i = 0; i < m.native.sources.size(); ++i) {
-    const std::string src = normalize(path_join(root, m.native.sources[i]));
+  for (size_t i = 0; i < sources.size(); ++i) {
+    const std::string src = normalize(path_join(root, sources[i]));
     const std::string dir = dir_name(src);
     if (!dir.empty()) dirs.insert(dir);
   }
@@ -313,6 +312,13 @@ int cmd_install(int argc, char** argv) {
   materialize(root, r);
   materialize_root_native(root, m);
   return 0;
+}
+
+void prepare_project_native() {
+  const std::string root = project_root_of(".");
+  if (root.empty()) return;
+  const Manifest m = load_manifest(root);
+  materialize_root_native(root, m);
 }
 
 int cmd_update(int argc, char** argv) {

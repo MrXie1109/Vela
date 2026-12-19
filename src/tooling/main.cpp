@@ -202,6 +202,9 @@ int dispatch(int argc, char** argv, Engine engine) {
     std::cout << kUsage;
     return 0;
   }
+  // Every CLI command is native-aware: if the current project has C sources,
+  // bring the native artifact up to date before the command runs.
+  vela::pkg::prepare_project_native();
   if (cmd == "repl") {
     if (argc != 2) return usage("`repl` takes no arguments");
     return cmd_repl();

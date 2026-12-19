@@ -29,7 +29,7 @@ Unknown top-level fields are errors.
 | `entry` | string | yes | Entry source path relative to the project root |
 | `description` | string | no | One-line description shown by package commands |
 | `dependencies` | object | no | Map from import path to a source object |
-| `native` | object | no | Native C sources, compiler inputs and optional release assets |
+| `native` | object | no | Extra native compiler inputs and optional release assets; C sources are auto-discovered |
 
 ### dependencies
 
@@ -52,6 +52,12 @@ that satisfies every constraint; it reports a conflict when no common version ex
 
 ### native
 
+C files are discovered automatically: every `.c` file under the project root is
+compiled (skipping `.git`, `build`, `vela_modules`, `.vela-env`, `dist`,
+`third_party`, `node_modules`, `.venv`). Dropping `c/demo.c` into the project
+needs no `vela.json` edit. The `native` section adds compiler options, explicit
+sources or release assets; explicit `sources` are merged with discovered files.
+
 ```json
 {
   "native": {
@@ -65,7 +71,7 @@ that satisfies every constraint; it reports a conflict when no common version ex
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `sources` | string[] | C source files relative to the project root |
+| `sources` | string[] | Extra explicit C sources (auto-discovered `.c` files are already included) |
 | `include` | string[] | Extra `-I` directories relative to the project root |
 | `defines` | string[] | Extra `-D` definitions |
 | `links` | string[] | System library names; each becomes `-l<name>` |
@@ -101,18 +107,18 @@ VELA_FN(vela_add) {
 }
 ```
 
-Run in the project root:
+Run directly in the project root (every CLI command builds native code when the
+project has C sources):
 
 ```sh
-vela install
 vela src/main.vela
 ```
 
-`vela install` compiles the root project's native sources, copies the current
-`include/vela.h` into each native source directory (so IDEs resolve
+The automatic build compiles the root project's native sources, copies the
+current `include/vela.h` into each native source directory (so IDEs resolve
 `#include "vela.h"` with no setup), writes `.vela-pkg.json`, and makes
 `extern "pkg:native"` work directly in the root project. Root/path sources are
-recompiled on each install.
+rebuilt incrementally when C files or `vela.h` change.
 
 Mark blocking native calls with `slow`:
 

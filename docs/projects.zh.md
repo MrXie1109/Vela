@@ -28,7 +28,7 @@ mydemo/
 | `entry` | string | 是 | 项目入口文件，相对项目根，例如 `src/mydemo.vela` |
 | `description` | string | 否 | 一行描述，`vela list` 等命令会显示 |
 | `dependencies` | object | 否 | 依赖表，键是导入路径，值是来源对象 |
-| `native` | object | 否 | 原生 C 代码、编译参数和可选的预编译产物 |
+| `native` | object | 否 | 原生编译参数和可选的预编译产物；C 源文件本身自动发现 |
 
 ### dependencies
 
@@ -56,6 +56,11 @@ mydemo/
 
 ### native
 
+项目中的 `.c` 文件会自动发现并编译（递归扫描项目根，跳过 `.git`、`build`、
+`vela_modules`、`.vela-env`、`dist`、`third_party`、`node_modules`、`.venv`）。
+只把 `c/demo.c` 放进项目即可，不需要改 `vela.json`。`native` 字段只用于额外的
+编译选项、显式源文件或预编译产物；显式 `sources` 会和自动发现的文件合并。
+
 ```json
 {
   "native": {
@@ -69,7 +74,7 @@ mydemo/
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
-| `sources` | string[] | C 源文件，相对项目根 |
+| `sources` | string[] | 额外显式声明的 C 源文件（自动发现的 `.c` 已包含） |
 | `include` | string[] | 额外的 `-I` 目录，相对项目根 |
 | `defines` | string[] | 额外的 `-D` 定义 |
 | `links` | string[] | 额外的系统库名，每个生成 `-l<name>` |
@@ -108,20 +113,19 @@ VELA_FN(vela_add) {
 }
 ```
 
-在项目根执行：
+在项目根直接运行（所有 CLI 命令都会在项目有 C 源时自动构建原生部分）：
 
 ```sh
-vela install
 vela src/main.vela
 ```
 
-`vela install` 会：
+自动构建会：
 
 - 编译根项目的 `native.sources`；
 - 把当前 Vela 的 `include/vela.h` 自动复制到每个 native 源文件所在目录，IDE
   能直接识别 `#include "vela.h"`；
 - 在项目根写入 `.vela-pkg.json`，使 `extern "pkg:native"` 解析到本地产物；
-- 根项目和 `path` 来源的 C 源每次 `vela install` 都重新编译，改 C 后无需清缓存。
+- 根项目和 `path` 来源的 C 源按源文件/`vela.h` 修改时间增量编译，改 C 后自动重建。
 
 第三方包中的 `extern "pkg:native"` 解析到该包自己安装时生成的产物。阻塞型外部
 函数在 Vela 声明末尾加 `slow`：

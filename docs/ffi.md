@@ -55,18 +55,18 @@ add(a: Int, b: Int) -> Int =
   extern "pkg:native" "vela_add"
 ```
 
-Run from the project root:
+Run directly from the project root (any CLI command builds native code when the
+project has C sources):
 
 ```sh
-vela install
 vela src/main.vela
 ```
 
-`vela install` compiles `native.sources` and copies the current `vela.h` into each
+The automatic build compiles the project's `.c` files (no `vela.json` entry is
+required; `native` only adds extra options) and copies the current `vela.h` into each
 C source directory (for example `c/vela.h`), so both the IDE and compiler resolve
-`#include "vela.h"`. Root and `path` C sources are rebuilt on every install. Run
-`vela install` once before executing so `.vela-pkg.json` exists and
-`extern "pkg:native"` can resolve the artifact.
+`#include "vela.h"`. Root and `path` C sources are rebuilt incrementally and
+`.vela-pkg.json` is generated for `extern "pkg:native"`.
 
 You can register C files without editing JSON by hand:
 

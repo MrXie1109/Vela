@@ -6,6 +6,7 @@
 #define VELA_PKG_NATIVE_H
 
 #include <string>
+#include <vector>
 
 #include "pkg/manifest.h"
 
@@ -28,6 +29,9 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
 
 // Vela 自带头文件 vela.h 所在目录 (给 native 编译与 IDE 配置用)。
 std::string sdk_include_dir();
+
+// Explicit native sources plus automatically discovered C files in pkg_dir.
+std::vector<std::string> native_sources(const Manifest& m, const std::string& pkg_dir);
 
 }  // namespace pkg
 }  // namespace vela
