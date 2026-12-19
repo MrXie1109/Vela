@@ -51,6 +51,7 @@
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#define closesocket close
 #endif
 
 #include "ast.h"
