@@ -277,8 +277,9 @@ case_map() =
 
   entries = for e in m => e
   assert(length(entries) == 2, "entries count")
-  assert(core.find(entries, fn(e) = e[0] == "a") == ("a", 1), "entries a")
-  assert(core.find(entries, fn(e) = e[0] == "b") == ("b", 2), "entries b")
+  ia = core.find(entries, fn(e) = e[0] == "a")
+  ib = core.find(entries, fn(e) = e[0] == "b")
+  assert(ia >= 0 && ib >= 0 && entries[ia] == ("a", 1) && entries[ib] == ("b", 2), "entries")
   assert((for e in {} => e) == [], "entries empty")
   assert(core.sort(core.keys(m)) == ["a", "b"], "keys")
   assert(core.sort(core.values(m)) == [1, 2], "values")
