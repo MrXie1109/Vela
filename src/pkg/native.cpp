@@ -162,7 +162,11 @@ std::string ensure_native(const Manifest& m, const std::string& import_path,
   // 编译器名字不加引号: cmd.exe 会把整个首令牌当成字面量, `"cc" -std=...`
   // 报的是 "'cc" -std=c11 ...' 不是内部或外部命令"。带空格的路径极少见,
   // 那种情况由 VELA_CC 自己带引号解决。
-  std::string cmd = Env::get().cc + " -std=c11 -O2 -shared -I" + quote(include_dir());
+  std::string cmd = Env::get().cc + " -std=c11 -O2 -shared";
+#if !defined(_WIN32)
+  cmd += " -fPIC";
+#endif
+  cmd += " -I" + quote(include_dir());
   for (size_t i = 0; i < m.native.include.size(); ++i)
     cmd += " -I" + quote(path_join(pkg_dir, m.native.include[i]));
   for (size_t i = 0; i < m.native.defines.size(); ++i)
