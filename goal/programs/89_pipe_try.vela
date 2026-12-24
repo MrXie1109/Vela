@@ -1,0 +1,34 @@
+# 89 pipe_try
+# ?> 是 bind 管道: 左侧 Ok(x) 解包后传给右侧调用; Err 短路; 普通值原样传递。
+# 链本身返回 Result; 链末尾的 ? 作用于整条链, 相当于 (链)?。
+
+type Result('T) = Ok('T) | Err(Str)
+
+inc(n: Int) -> Result(Int) = Ok(n + 1)
+
+half(n: Int) -> Result(Int) =
+  if n % 2 == 0 then Ok(n / 2) else Err("odd ${n}")
+
+tag(n: Int, label: Str) -> Result(Str) = Ok(label + Str(n))
+
+finish(n: Int) -> Result(Str) =
+  if n > 10 then Ok("big") else Err("small")
+
+pipeline(n: Int) -> Result(Str) =
+  n ?> inc ?> half ?> tag("v=")
+
+finish_pipe(n: Int) -> Result(Str) =
+  n ?> inc ?> finish
+
+pipeline_value(n: Int) -> Any = pipeline(n)?
+finish_value(n: Int) -> Any = finish_pipe(n)?
+
+main() =
+  print(Str(pipeline(7)))
+  print(Str(pipeline(8)))
+  print(Str(finish_pipe(20)))
+  print(Str(finish_pipe(2)))
+  print(Str(pipeline_value(7)))
+  print(Str(pipeline_value(8)))
+  print(Str(finish_value(20)))
+  print(Str(finish_value(2)))

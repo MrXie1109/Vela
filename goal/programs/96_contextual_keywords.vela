@@ -1,0 +1,50 @@
+# 96 contextual_keywords
+# then/else/in/with/as/from/requires/ensures/extern/import/export 只是
+# 上下文关键字: 在各自语法位置才是关键字, 其它位置可作普通名字。
+
+import "./util" as as
+
+then = 3
+else = 4
+in = 5
+with = 6
+from = 8
+requires = 9
+ensures = 10
+extern = 11
+import = 12
+export = 13
+
+use_all() -> Int =
+  then + else + in + with + from + requires + ensures + extern + import + export
+
+choose(a: Bool, b: Int) -> Int =
+  if a then b else 0
+
+choose_words(then: Bool, else: Int) -> Int =
+  if then then else else 0
+
+contract_words(requires: Int, ensures: Int) -> Int =
+  requires + ensures
+
+use_as(as: Int) -> Int = as + 1
+
+squares() -> List(Int) =
+  in = [1, 2, 3]
+  for x in in => x * x
+
+records() -> (Int, Int) =
+  r = ( with: 1, x: 2 ) |> fn(p) = (p.with, (p with with: 5).with)
+  r
+
+alias_double(x: Int) -> Int = as.double(x)
+
+main() =
+  print(Str(use_all()))
+  print(Str(choose(true, 7)) + Str(choose(false, 7)))
+  print(Str(choose_words(true, 7)) + Str(choose_words(false, 7)))
+  print(Str(contract_words(2, 3)))
+  print(Str(squares()))
+  print(Str(records()))
+  print(Str(alias_double(21)))
+  print(Str(use_as(41)))

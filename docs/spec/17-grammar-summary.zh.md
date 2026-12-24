@@ -41,20 +41,24 @@ field-type  = ident ":" type ;
 ## 17.4 定义
 
 ```ebnf
-definition  = ident "(" [ params ] ")" [ "->" type ] "=" body
+definition  = ident "(" [ params ] ")" [ "->" type ] "=" [ contract { contract } ] body
             | ident ":" type "=" expr
             | ident "=" expr ;
+contract    = "requires" expr | "ensures" expr ;
 params      = param { "," param } [ "*" ident ] [ "..." ident ]
             | "*" ident [ "..." ident ]
             | "..." ident ;
 param       = ident [ ":" type ] [ "=" expr ] ;
 ```
 
+17.4.1 契约子句只能出现在缩进函数体的开头，必须位于任何绑定或表达式之前；
+`ensures` 至多一个，`retval` 是它里面固定的返回值名（8.14）。
+
 ## 17.5 表达式
 
 ```ebnf
 expr        = pipe ;
-pipe        = or { "|>" postfix } ;
+pipe        = or { ( "|>" | "?>" ) postfix } [ "?" ] ;
 or          = and { "||" and } ;
 and         = cmp { "&&" cmp } ;
 cmp         = bor { ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bor } ;
@@ -73,6 +77,7 @@ call        = "(" [ expr { "," expr } ] ")" ;
 primary     = literal
             | ident
             | TypeName
+            | TypeVar
             | "(" expr ")"
             | "(" expr "," expr { "," expr } ")"
             | "(" field-init { "," field-init } ")"
@@ -84,6 +89,9 @@ primary     = literal
             | "{" expr ":" expr { "," expr ":" expr } "}"
             | "{" expr { "," expr } "}"
             | lambda | match-expr | for-expr | while-expr | if-expr
+            | "[" "for" for-clauses "=>" expr "]"
+            | "{" "for" for-clauses "=>" expr "}"
+            | "{" "for" for-clauses "=>" expr ":" expr "}"
             | typeof-expr | break-expr | continue-expr | block ;
 
 field-init  = ident ":" expr ;
@@ -112,6 +120,23 @@ literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "Ni
 
 17.5.6 `e?` 是后缀的尝试运算符：`e` 是 `Err` 时把这个值从当前函数返回。它和
 其他后缀运算符一样可以连写，所以 `f(x)?.y` 能解析。
+
+17.5.7 `?>` 是 bind 管道：`x ?> f(a)` 在 `x=Ok(v)` 时调用 `f(v, a)`，在
+`x=Err(e)` 时短路为 `Err(e)`，普通值原样传给 `f(x, a)`；链的结果是 `Result`
+（8.10.5）。`?>` 左结合；每步都返回 `Result` 时，`foo(42) ?> bar ?> xyz("hi")`
+语义上相当于 `xyz(bar(foo(42)?)?, "hi")`。在整条 `?>` 链末尾写一个 `?` 时，
+它作用于整条链：`foo(42) ?> bar ?> xyz("hi")?` 等价于
+`(foo(42) ?> bar ?> xyz("hi"))?`（8.10.6）；中间的步骤不写 `?`。普通 `|>` 后
+的 `?` 是普通后缀 try：`x |> f(a)?` 等价于 `(x |> f(a))?`；而
+`x |> f |> g?` 只在最后一步应用 `?`，`f(x)` 的 `Err` 会作为普通实参传给 `g`
+（8.10.7）。
+
+17.5.8 函数签名里声明的类型变量可以在函数体、契约和默认值表达式的值位置
+写 `'T`（7.10.6、7.10.7）；它求值为本次调用的具体 Type 值。
+
+17.5.9 推导式：`[for ... => e]` 是列表、`{for ... => e}` 是集合、
+`{for ... => k: v}` 是字典（8.9a）。`for` 头与 `for` 表达式相同；不支持累加
+子句。集合/字典推导式按迭代顺序累加，重复键后者覆盖。
 
 ## 17.6 lambda 与控制
 
@@ -261,7 +286,7 @@ DEDENT      = (* 缩进变浅 *) ;
 
 17.11.6 **`if`、`match`、`for`、`while`、`fn` 都是表达式**，都有值。
 
-17.11.7 **管道不跨行**（6.6.1）：`NEWLINE` 结束一个 `pipe`，所以把 `|>` 写在
-下一行是语法错误。
+17.11.7 **管道不跨行**（6.6.1）：`NEWLINE` 结束一个 `pipe`，所以把 `|>` 或
+`?>` 写在下一行是语法错误。
 
 17.11.8 **`if` 同时是 `for` 和 `match` 的守卫关键字**（6.8.2、6.8.6）。

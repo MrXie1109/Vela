@@ -126,10 +126,28 @@ vela> make() -> 'T = 1
 TypeError: type parameter 'T of make is not determined by any argument
 ```
 
+函数体、契约和默认值里也能读模板参数：`'T` 是本次调用根据实参推出来的
+Type 值。`List('T)` 这类嵌套标注从元素推；空容器等推不出来的情况给 `Any`。
+
+[//]: # (language/type_params_read.vela)
+```console
+vela> describe(n: 'T) = print('T)
+describe = fn('T) -> Any
+vela> describe(42)
+Int
+vela> describe("hi")
+Str
+vela> head_type(xs: List('T)) = print('T)
+head_type = fn(List('T)) -> Any
+vela> head_type([1, 2])
+Int
+```
+
 ### 类型是一等对象
 
-`Int` 这样的类型名是**值**，可以传参、可以被调用。零个参数给它自己的零值，
-一个参数是转换。正因为类型是普通的值，返回类型可以由参数决定：
+`Int` 这样的内建类型名是**保留字**，也是 Type 值（不是内建函数）：可以传参、
+可以被调用。零个参数给它自己的零值，一个参数是转换。正因为类型是普通的值，
+返回类型可以由参数决定：
 
 [//]: # (language/07.vela)
 ```console
@@ -171,6 +189,8 @@ vela> type(make(Int))
 
 零值都是显然的那些：`Int()` 是 `0`、`Str()` 是 `""`、`List()` 是 `[]`、
 `Map()` 是 `{}`，`Set()` 是 `{/}`。Record 和 ADT 没有公认的零值，那些会报错。
+一个参数是转换：`Int(3.7)` 是 `3`、`Float(2)` 是 `2.0`、`Str(42)` 是
+`"42"`、`Bool(1)` 是 `true`。这些是 Type 值调用，不是内建函数。
 
 ### 字符串插值
 
@@ -287,8 +307,26 @@ vela> hypot(a, b) =
 hypot = fn(Any, Any) -> Any
 ```
 
-多步骤的体是缩进块，最后一个表达式是结果。lambda 是同一个形状，前面多一个
-`fn`：
+多步骤的体是缩进块，最后一个表达式是结果。
+
+如果函数声明了 `-> Nil`，最后一个表达式仍然求值（副作用保留），但它的值被
+丢弃，函数返回 `Nil`；不必在末尾补一个 `Nil`。没有返回标注的函数仍返回尾
+表达式的值。
+
+[//]: # (language/nil_return.vela)
+```console
+vela> show() -> Nil =
+  ...   print("hi")
+  ...   42
+show = fn() -> Nil
+vela> show()
+hi
+vela> type(show())
+hi
+= Nil
+```
+
+lambda 是同一个形状，前面多一个 `fn`：
 
 [//]: # (language/14.vela)
 ```console
@@ -329,6 +367,31 @@ vela> greet(...person)
 实参）。
 
 尾调用会被优化；深层非尾递归也不爆栈 —— 执行状态在堆上，不在 C 栈上。
+
+### 契约
+
+函数体前面可以写契约：`requires` 是前置条件，`ensures` 是后置条件。后置条件
+里的返回值固定叫 `retval`，不需要用户再给它起名字：
+
+```vela
+import std.math
+
+abs(n: Float) -> Float =
+  requires !math.is_nan(n)
+  ensures retval >= 0
+  if n >= 0 then n else -n
+
+first_n(n: Int) -> List(Int) =
+  requires n >= 0
+  ensures length(retval) == n
+  [1..n]
+```
+
+`requires` 在进入函数体之前求值；`ensures` 在函数体算出结果之后求值，结果
+已经绑定为 `retval`。条件必须是 `Bool`。前置或后置条件不成立时程序以
+`ContractError` 终止，并给出调用栈和一个指向失败子句的诊断；函数体不会
+继续执行，也不会有可捕获的异常值。可以有多个 `requires`，`ensures` 至多
+一个；它们都写在函数体同一个缩进层，且必须出现在任何绑定或表达式之前。
 
 **函数之间可以互相引用，不受书写顺序限制**；**值不行**。`a = b + 1` 而 `b`
 写在后面是错误，函数也看不见写在它下面的值。
@@ -440,7 +503,8 @@ vela> type(Ok("s"))
 = Ok
 ```
 
-类型参数只为检查器存在，运行时什么都不实例化。
+类型参数不做运行时实例化：它们供检查器使用，也可以在函数体里读取本次调用
+推出来的 Type 值（见「类型参数」）。
 
 ### List 与 Range
 
@@ -578,6 +642,21 @@ vela> if c > 0 then 1 else "s"
 缺 `else` 等价于 `else Nil`，所以类型是 `Int | Nil`。两支类型不同也合法，
 结果是**联合类型**。
 
+`if` 条件里的 `type(x) == T`（或 `type(x) == "T"`、`type(x) != T`、反向比较）
+会**收窄** `x` 的类型：真分支把联合里不属于 `T` 的分支去掉，假分支把 `T`
+去掉。因此下面这段能通过类型检查（`length` 也接受 `List`）：
+
+```vela
+bar(n: Int | List) -> Int =
+  if type(n) == Int then n else length(n)
+```
+
+可收窄的类型名有 `Int`、`Float`、`Str`、`Bool`、`Bytes`、`List`、`Map`、
+`Set`、`Tuple`、`Record`、`Range`、`Fn`。`&&` 的真分支、`||` 的假分支和
+`!` 会相应组合收窄；没有类型测试的条件不改变类型。`match` 分支和 `for`
+子句的 `if` 守卫也为真时收窄，作用范围是守卫后面的部分。收窄只改当前分支
+作用域里那个名字的静态类型，不影响运行时的值。
+
 ### match
 
 [//]: # (language/23.vela)
@@ -618,6 +697,36 @@ vela> for a in [1, 2], b in [10, 20] => a + b
 长度取短的）。累积可以写多个：`for x in xs, n = 0, s = 0 => (n + 1, s + x)`，
 body 返回等长元组，最终值也是元组。zip 的自定义惰性迭代器可以和 List 混用，
 每轮每个源各取一个，仍然串行。要笛卡尔积就嵌套。
+
+### 推导式
+
+列表、集合和字典都可以用 `for` 头写推导式：
+
+[//]: # (language/comprehensions.vela)
+```console
+vela> [for x in 1..5 => x * x]
+= [1, 4, 9, 16, 25]
+vela> [for x in 1..8 if x % 2 == 0 => x]
+= [2, 4, 6, 8]
+vela> {for x in [1, 2, 2, 3] => x % 3}
+= {0, 1, 2}
+vela> {for i in 1..4 => Str(i): i * i}
+= {"1": 1, "4": 16, "2": 4, "3": 9}
+```
+
+- `[for ... => e]`：列表推导式，和同头的 `for ... => e` 等价，结果保持迭代
+  顺序；空结果是 `[]`。
+- `{for ... => e}`：集合推导式，结果去重；空结果是 `{/}`。
+- `{for ... => k: v}`：字典（`Map`）推导式；重复键按迭代顺序**后者覆盖**；
+  空结果是 `{}`。
+
+子句语法与 `for` 完全相同：模式解构、`if` 守卫、多个 `in` 子句（zip）、
+自定义迭代器。不支持累加子句（要折叠就用 `for ... , acc = ...`）。多个
+`in` 仍是 zip；笛卡尔积用嵌套推导式。
+
+推导式有自己的作用域，循环变量不外泄；外层变量只读。列表推导式沿用 `for`
+的隐式并行；集合/字典推导式按累加形式串行执行，保证去重和“后者覆盖”的
+确定性。
 
 ### break 与 continue
 
@@ -688,6 +797,32 @@ vela> [1, 2, 3, 4] |> core.filter(fn(x) = x % 2 == 0) |> core.map(fn(x) = x * x)
 ```
 
 `a |> f(b)` 就是 `f(a, b)`。`|>` 写在行尾时这一行会续下去。
+
+`?` 是普通后缀 try，写在哪一步就作用于那一步的管道调用：
+
+- `x |> f? |> g` 等价于 `g(f(x)?)`；
+- `x |> f |> g?` 等价于 `g(f(x))?`；
+- `x? |> f |> g` 等价于 `g(f(x?))`。
+
+单步 `x |> f(a)?` 就是 `(x |> f(a))?`，合法。注意 `x |> f |> g?` 只在最后一步
+应用 `?`：`f(x)` 若返回 `Err`，它不会提前终止，而是作为普通第一个实参传给
+`g`，通常会在检查期报 `TypeError`，或在运行期报 `RuntimeError`。需要链式错误
+传播时用 `?>`。
+
+`?>` 是**错误传播管道**（bind）：对 `a ?> f(b)`，
+
+- `a` 是 `Ok(x)`：调用 `f(x, b)`；
+- `a` 是 `Err(e)`：整条 `?>` 链短路为 `Err(e)`，右侧不调用；
+- `a` 是普通值：调用 `f(a, b)`。
+
+右侧调用的结果原样成为这一步的结果（通常是 `Result`），不会自动展开。所以
+`foo(42) ?> bar ?> xyz("hi")` 得到的是 `Result`；当每步都返回 `Result` 时，
+语义上相当于 `xyz(bar(foo(42)?)?, "hi")`。
+
+要直接拿成功值（失败则从当前函数返回），在整条链末尾加一个 `?`：
+`foo(42) ?> bar ?> xyz("hi")?`，它等价于
+`(foo(42) ?> bar ?> xyz("hi"))?`。这个 `?` 作用于**整条链**，不是最右边的
+`xyz("hi")`；链中间的传播与短路由 `?>` 自己完成。
 
 ---
 
@@ -852,7 +987,7 @@ vela> *fs.read_file("build/doctest-a.txt")
 
 | 模块 | 内容 |
 |---|---|
-| 全局 | `length` `append` `Str` `print` `assert` `format` `char_code` `char_from` |
+| 全局内建 | `length` `append` `format` `format_value` `type` `print` `assert` `panic` `char_code` `char_from` |
 | `string` | `split` `join` `trim` `upper` `lower` `replace` `starts_with` `ends_with` `contains` `chars` `parse_int` `parse_float` |
 | `math` | `abs` `min` `max` `floor` `ceil` `round` `sqrt` `pow` |
 | `json` | `parse` `stringify` `pretty` `get_path` `merge` |
@@ -881,6 +1016,11 @@ vela> *fs.read_file("build/doctest-a.txt")
 | `cli` | `parser` `flag` `option` `parse` `parse_args` `parse_argv` `parse_env` `help_text` `format_help` `get_flag` `get_option` `positionals` `wants_help` `parsed_flag` `parsed_option` |
 | `log` | `logger` `debug` `info` `warn` `error` `log` `render` `enabled` `level_name` `parse_level` `should_log` `target_for` `format_line` `render_line` `set_level` `set_target` `set_time` `set_clock` `set_template` `emit` |
 | `process` | `run` `run_argv` `shell` `run_raw` `is_success` `require_ok`；`ProcessResult` 方法 `success` `check` |
+
+上表是模块导出的速查。宿主内建的完整清单（含 `list.sort_by`、`map.get`、
+`time.sleep_ms` 等带点内建、参数个数、阻塞类别和副作用）见规范
+[16.2 内建表](spec/16-stdlib.zh.md#162-内建表)。`Int`、`Str`、`List` 等
+是内建类型（Type 值），不是内建函数；`Int(x)` 这类写法是调用 Type 值。
 
 集合永远是第一个实参：`core.map(xs, f)`、`core.has(m, k)`、
 `string.split(s, sep)`。不会失败的返回 `T`，可能失败的返回
@@ -953,6 +1093,7 @@ TypeError: call to add: argument 1 expects Int, got Str
 | `SyntaxError` | 这一行读不懂 |
 | `TypeError` | 类型对不上（调用、返回、字段） |
 | `RuntimeError` | 跑的时候出事（除零、越界、没有匹配的 `match` 分支） |
+| `ContractError` | `requires` / `ensures` 契约不成立（附调用栈和失败子句） |
 
 标准库里抛出的错误指向标准库自己的文件，比如 `lib/std/string.vela`。常见
 消息见第 15 节末尾。
@@ -1047,6 +1188,11 @@ for a in xs, b in ys => (a, b)            # zip
 for x in xs => if x > 9 then break else x # 提前退出
 for x in xs => if odd(x) then continue else x
 
+# 推导式
+[for x in xs if p(x) => f(x)]             # 列表 -> List
+{for x in xs if p(x) => f(x)}             # 集合 -> Set（去重）
+{for (k, v) in m if v > 0 => k: f(v)}     # 字典 -> Map（重复键后者覆盖）
+
 i = 0
 i = while i < 10, i = 0 => i += 1
 while has_more() => step()
@@ -1066,6 +1212,14 @@ a & b    a | b    a ^ b    a << n    a >> n
 
 # 管道
 x |> f(y)                                  # f(x, y)
+x ?> f(y)                                  # bind: 解包 x 的 Ok 载荷; 结果是 Result
+x ?> f(y) ?> g(z)?                         # 链末尾 ?: 展开整条链 / 失败返回
+
+# 契约
+f(x: Int) -> Int =
+  requires x >= 0
+  ensures retval >= 0
+  x
 
 # 模块
 import std.core
@@ -1083,11 +1237,13 @@ f"literal {{braces}}"            # {{ }} 转义
 # 类型查询与转换
 type(a) == Int          # 标量和容器给类型名
 type(Ok(1)) == Ok       # ADT 给构造器名
+if type(a) == Int then a else 0    # 真分支里 a 收窄成 Int
 Str(42)   Int(3.7)   Float(2)   Bool(1)
 type(0)(3.7)            # 类型值本身可调用
 
 # 类型参数：单引号开头，靠实参推，不用声明
 id(x: 'T) -> 'T = x
+describe(n: 'T) = print('T)   # 函数体里读模板参数（本次调用的 Type 值）
 
 # 错误传播
 text = fs.read_file(p)?     # Err 从当前函数返回
@@ -1101,6 +1257,40 @@ __add__(this: T, o: T) -> (T, T) = (this, ...)
 __iter__(this: T) -> (T, I) = (this, it)
 __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 ```
+
+### 关键字
+
+26 个保留字，不能用作标识符：
+
+| 类别 | 保留字 |
+|---|---|
+| 声明与类型 | `type` |
+| 函数 | `fn` |
+| 控制流 | `if` `match` `for` `while` `break` `continue` `yield` |
+| 字面量 | `true` `false` `Nil` |
+| 内建类型 | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
+
+`Nil` 同时是字面量和类型；内建类型名是 Type 值，不是内建函数。
+
+15 个上下文关键字只在特定位置有特殊含义，其他位置仍可作普通名字：
+
+| 词 | 生效位置 | 含义 |
+|---|---|---|
+| `then` / `else` | `if` 条件之后 / 假分支之前 | 真、假分支的起始标记 |
+| `in` | `for` 的模式与来源之间 | 迭代子句的分隔标记 |
+| `with` | `( 基础表达式 with 字段: 值, ... )` | 不可变 record 更新 |
+| `as` | `import ... as 别名` | 导入别名 |
+| `from` | 只用于 `acc from init` 迁移诊断 | 不再合法，只给改写提示 |
+| `requires` / `ensures` | 缩进函数体开头、绑定/表达式之前 | 前置条件 / 后置条件 |
+| `extern` | 表达式位置且后跟字符串字面量 | 外部函数值 |
+| `import` / `export` | 顶层且后跟模块路径 / 导出名 | 导入 / 导出声明 |
+| `retval` | `ensures` 条件 | 函数返回值的固定隐式绑定 |
+| `this` | 首参名 + 同文件具名 `Record` / ADT 类型标注 | 方法 / 特殊方法的接收者参数 |
+| `slow` | `extern "路径" ["符号"]` 末尾 | 标记外部调用可能阻塞 |
+| `main` | 顶层定义名 | 程序入口；零参 `main` 在顶层代码之后调用 |
+
+`_` 是只在模式位置合法的通配符记号，不是关键字；`__iter__` 等特殊方法名和
+`test_` 测试命名约定见规范 5.3。
 
 ### 常见错误
 

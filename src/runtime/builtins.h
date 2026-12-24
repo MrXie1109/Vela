@@ -31,12 +31,12 @@ struct BuiltinEntry {
 
 const std::vector<BuiltinEntry>& builtin_table();
 
-/// 按名字查内建下标, 没有返回 -1。
+/// 调用类型值 `Int(x)` / `Float(x)` / `Str(x)` / `Bool(x)`。
 ///
-/// 需要它的地方是"运行期才拿到名字"的场景: type(0) 给出 TypeVal("Int"),
-/// 要让这个值和写在源码里的 `Int` 一样可调用, 就得把名字翻回下标。
-/// 表是常量数组, 线性找一遍就够 —— 调用方自己缓存, 这里不做。
-int builtin_id_by_name(const std::string& name);
+/// 类型名是 Type 值（Tag::TypeVal），不是内建函数，所以不占 builtin_table
+/// 的位置；转换语义由这里按类型名分派。零参默认值由 VM 的 type_default
+/// 负责，不经过这里。
+VP type_construct(const std::string& name, const std::vector<VP>& args);
 
 /// 把内建表装进 globals, 键是完整名字 "list.map"。
 void install_builtins(std::map<std::string, VP>& globals);
@@ -67,7 +67,5 @@ VP net_download_builtin(const std::vector<VP>& a);
 
 // ---- hash ----
 // 实现见 hash.cpp: 三个摘要各一份标准实现, 不依赖 OpenSSL。
-
-
 
 

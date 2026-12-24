@@ -1,6 +1,79 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-24
+
+### Language
+
+- Propagating pipe `?>` is a bind: `a ?> f(b)` unwraps `Ok(x)` from `a` and calls
+  `f(x, b)`, short-circuits `Err(e)` without calling `f`, and passes ordinary
+  values through. A chain such as `foo(42) ?> bar ?> xyz("hi")` yields a
+  `Result` (conceptually `xyz(bar(foo(42)?)?, "hi")` when every step returns
+  `Result`). One trailing `?` applies to the whole chain:
+  `foo(42) ?> bar ?> xyz("hi")?` is equivalent to
+  `(foo(42) ?> bar ?> xyz("hi"))?`. After a plain `|>`, `?` is the ordinary
+  postfix try: `x |> f(a)?` is `(x |> f(a))?`, and `x |> f? |> g` is
+  `g(f(x)?)`. However, `x |> f |> g?` applies `?` only to the final step: an
+  `Err` from `f(x)` is passed as an ordinary argument to `g` (checker
+  `TypeError` or runtime `RuntimeError`), so chained error propagation uses
+  `?>`.
+- `?` now propagates from the real function even when it appears inside a
+  multi-argument call, argument subexpression or block: it no longer returns
+  from a synthetic argument frame and feeds the `Err` to the next call.
+- Function contracts: `requires` preconditions and an optional `ensures`
+  postcondition at the start of an indented function body. The postcondition
+  uses the fixed implicit return-value name `retval` (no user lambda
+  parameter); `requires !math.is_nan(n)` / `ensures retval >= 0` are the
+  supported forms. A violation terminates with `ContractError`, a call stack,
+  and a diagnostic pointing at the failing clause.
+- Type-test narrowing: `if type(x) == T then ... else ...` (also `!=` and the
+  reversed comparison) narrows a union inside each branch, so
+  `bar(n: Int | List) -> Int = if type(n) == Int then n else length(n)`
+  type-checks. `&&`, `||` and `!` combine narrowing; the `if` condition may
+  compare with a type name or its string.
+- Contextual keywords: the syntax reserved-word set is reduced to 12 words. `then`,
+  `else`, `in`, `with`, `as`, `from`, `requires`, `ensures`, `extern`, `import`
+  and `export` are now recognized by context and can be used as ordinary
+  identifiers elsewhere (including variables, parameters and fields).
+- Built-in types are reserved type names and Type values, not builtin
+  functions: `Int(x)`, `Float(x)`, `Str(x)` and `Bool(x)` are calls of a Type
+  value (zero arguments give the type's zero value, one argument converts).
+  `type_of(x)`, `int_of_float(x)` and `float_of_int(x)` are removed; use
+  `Str(type(x))`, `Int(x)` and `Float(x)`. `assert` and `panic` now have
+  return type `Nil` (instead of `Any`), and built-in type names
+  (`Int`/`Float`/`Str`/`Bool`/`Bytes`/`List`/`Tuple`/`Record`/`Range`/`Map`/
+  `Set`/`Fn`/`Type`/`Any`) join `Nil` as reserved words.
+- Template parameters can be read as Type values in a function body, contract
+  or default expression: `describe(n: 'T) = print('T)` prints `Int` for
+  `describe(42)` and `Str` for `describe("hi")`. Nested annotations such as
+  `List('T)`, `Map('K, 'V)`, records, tuples and `Result('T)` infer from the
+  corresponding element/key/value; values that cannot be inferred are `Any`.
+- Functions annotated `-> Nil` no longer take the value of their last
+  expression. The tail expression is still evaluated for side effects, but its
+  value is discarded and the function returns `Nil`, so no extra `Nil` is
+  needed at the end. `ensures retval == Nil` sees `Nil`; unannotated functions
+  still return their tail value.
+- Vela-style comprehensions with a `for` header: `[for x in xs if p(x) => f(x)]`
+  yields a `List`, `{for x in xs => f(x)}` a deduplicated `Set`, and
+  `{for (k, v) in m => k: f(v)}` a `Map` where later duplicate keys overwrite
+  earlier ones. They support the same patterns, guards, zip clauses and custom
+  iterators as `for`; accumulator clauses are rejected. List comprehensions
+  follow the parallel map form, while set/map comprehensions run serially as
+  accumulator forms so deduplication and last-key-wins are deterministic.
+- REPL highlighting treats type variables (`'T`) and parameter/return type
+  annotations as types, including `Nil` in annotation position, while leaving
+  parameter names as ordinary names.
+
+### Documentation
+
+- Reorganized the reserved-word table by category (26 words: 12 syntax words
+  plus 14 built-in type names) and added the contextual-keyword table (15
+  words, including `then` / `else`, contract
+  markers, import/export markers and `retval` / `this` / `slow` / `main`).
+  Replaced the stale builtin summary with a table of all 21 host builtins
+  (10 global, 11 dotted) with arity, signature, blocking class and side effect;
+  built-in type values are documented separately from builtin functions.
+  Updated the standard-library globals reference and the editor/completion
+  keyword and builtin lists accordingly.
 
 ### CI/CD
 

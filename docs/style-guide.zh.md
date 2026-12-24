@@ -223,6 +223,9 @@ export is_ok, is_err, unwrap, unwrap_err
 ### 4.6 管道与长表达式
 
 - 短管道单行：`xs |> core.filter(pred) |> core.map(f)`。
+- 可失败的链用传播管道 `?>`：`foo(42) ?> bar ?> xyz("hi")` 得到 `Result`；
+  想拿普通值或在失败时从当前函数返回，在整条链末尾加一个 `?`：
+  `... xyz("hi")?`。
 - 长管道在 `|>` 前换行，续行相对表达式起始行缩进 4 个空格：
 
   ```vela

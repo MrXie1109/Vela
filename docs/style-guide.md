@@ -264,6 +264,9 @@ export is_ok, is_err, unwrap, unwrap_err
 
 - Short pipelines stay on one line:
   `xs |> core.filter(pred) |> core.map(f)`.
+- Use the propagating pipe `?>` for fallible chains:
+  `foo(42) ?> bar ?> xyz("hi")` yields a `Result`; add one `?` after the whole
+  chain (`... xyz("hi")?`) to get the plain value or propagate its failure.
 - Break a long pipeline before `|>`, with continuation lines indented 4 spaces
   from the expression's first line:
 

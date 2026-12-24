@@ -102,13 +102,6 @@ void want_int(const char* f, const VP& v, size_t pos) {
   }
 }
 
-void want_num(const char* f, const VP& v, size_t pos) {
-  if (!is_num(v)) {
-    fail(std::string(f) + ": " + nth(pos) + "argument must be a number, got " + tag_name(v) +
-         " (" + repr(v) + ")");
-  }
-}
-
 void want_fn(const char* f, const VP& v, size_t pos) {
   if (!v || (v->tag != Tag::Fn && v->tag != Tag::Builtin)) {
     fail(std::string(f) + ": " + nth(pos) + "argument must be a function, got " + tag_name(v) +
@@ -199,34 +192,6 @@ static VP fn_append(const std::vector<VP>& a) {
   }
   fail("append: both arguments must be List or both Str, got " + std::string(tag_name(x)) +
        " and " + tag_name(y));
-}
-
-static VP fn_type_of(const std::vector<VP>& a) {
-  want_arity("type_of", a, 1);
-  VP v = a[0];
-  if (!v) return mk_str("Nil");
-  switch (v->tag) {
-    case Tag::Nil:     return mk_str("Nil");
-    case Tag::Int:     return mk_str("Int");
-    // 超出 int64 的数仍然报 Int: BigInt 是表示, 不是用户可见的类型。
-    case Tag::BigInt:  return mk_str("Int");
-    case Tag::Float:   return mk_str("Float");
-    case Tag::Bool:    return mk_str("Bool");
-    case Tag::Str:     return mk_str("Str");
-    case Tag::Bytes:   return mk_str("Bytes");
-    case Tag::List:    return mk_str("List");
-    case Tag::Tuple:   return mk_str("Tuple");
-    case Tag::Record:  return mk_str("Record");
-    case Tag::Map:     return mk_str("Map");
-    case Tag::Set:     return mk_str("Set");
-    case Tag::Adt:     return mk_str("Adt");
-    case Tag::Fn:      return mk_str("Fn");
-    case Tag::Builtin: return mk_str("Builtin");
-    case Tag::TypeVal: return mk_str(v->s);
-    case Tag::Range:   return mk_str("Range");
-    case Tag::Pending: return mk_str("Pending");
-  }
-  return mk_str("?");
 }
 
 static VP fn_char_code(const std::vector<VP>& a) {
@@ -386,6 +351,14 @@ static VP fn_conv_bool(const std::vector<VP>& a) {
   }
   fail(std::string("Bool: cannot convert ") + tag_type_name(v->tag) + " to Bool (" + repr(v) +
        ")");
+}
+
+VP type_construct(const std::string& name, const std::vector<VP>& args) {
+  if (name == "Str") return fn_conv_str(args);
+  if (name == "Int") return fn_conv_int(args);
+  if (name == "Float") return fn_conv_float(args);
+  if (name == "Bool") return fn_conv_bool(args);
+  fail(name + " is a type, not a function");
 }
 
 // ---------------------------------------------------------------------------
@@ -1000,20 +973,6 @@ static int64_t trunc_to_int(const char* f, double d) {
   return (int64_t)d;
 }
 
-// int_of_float(f) -> Int, 向零截断: int_of_float(2.9) == 2, int_of_float(-2.9) == -2
-static VP fn_int_of_float(const std::vector<VP>& a) {
-  want_arity("int_of_float", a, 1);
-  want_num("int_of_float", a[0], 1);
-  return mk_int(trunc_to_int("int_of_float", as_float(a[0])));
-}
-
-// float_of_int(i) -> Float
-static VP fn_float_of_int(const std::vector<VP>& a) {
-  want_arity("float_of_int", a, 1);
-  want_num("float_of_int", a[0], 1);
-  return mk_float(as_float(a[0]));
-}
-
 // ---------------------------------------------------------------------------
 // 表
 // ---------------------------------------------------------------------------
@@ -1023,20 +982,14 @@ const std::vector<BuiltinEntry>& builtin_table() {
       // core
       {"length", 1, fn_length, Cost::Fast, false, "Any -> Int"},
       {"append", 2, fn_append, Cost::Linear, false, "Any, Any -> Any"},
-      // 类型转换: 大写开头, 同时是类型名和可调用值。str 保留 (兼容期),
-      // Str 是它的正式名字, 同一个实现。
-      {"Str", 1, fn_conv_str, Cost::Fast, false, "Any -> Str"},
-      {"Int", 1, fn_conv_int, Cost::Fast, false, "Any -> Int"},
-      {"Float", 1, fn_conv_float, Cost::Fast, false, "Any -> Float"},
-      {"Bool", 1, fn_conv_bool, Cost::Fast, false, "Any -> Bool"},
       // format 按参数个数线性走一遍模板
       {"format", 2, fn_format, Cost::Linear, false, "Str, List(Any) -> Str"},
       {"format_value", 2, fn_format_value, Cost::Linear, false, "Any, Str -> Str"},
       {"type", 1, fn_type, Cost::Fast, false, "Any -> Type"},
       // 写缓冲区本身是快的; 要的是顺序, 不是阻塞
       {"print", 1, fn_print, Cost::Fast, true, "Any -> Nil"},
-      {"assert", 2, fn_assert, Cost::Fast, false, "Bool, Str -> Any"},
-      {"panic", 1, fn_panic, Cost::Fast, false, "Str -> Any"},
+      {"assert", 2, fn_assert, Cost::Fast, false, "Bool, Str -> Nil"},
+      {"panic", 1, fn_panic, Cost::Fast, false, "Str -> Nil"},
       // list
 
 
@@ -1050,8 +1003,6 @@ const std::vector<BuiltinEntry>& builtin_table() {
 
 
 
-
-      {"type_of", 1, fn_type_of, Cost::Fast, false, "Any -> Str"},
 
       {"char_code", 1, fn_char_code, Cost::Fast, false, "Str -> Int"},
       {"char_from", 1, fn_char_from, Cost::Fast, false, "Int -> Str"},
@@ -1069,9 +1020,6 @@ const std::vector<BuiltinEntry>& builtin_table() {
 
       // io: 标准流。读会阻塞, 写是有副作用, 两条都别让调度器乱排
 
-      // Int/Float 表示边界的两个原语; math.floor 等在 std_src.cpp 里用它们写
-      {"int_of_float", 1, fn_int_of_float, Cost::Fast, false, "Float -> Int"},
-      {"float_of_int", 1, fn_float_of_int, Cost::Fast, false, "Int -> Float"},
       // math: 借 libm 的九个; 其余 26 个导出在 lib/std/math.vela 里用语言写
 
       // time
@@ -1083,13 +1031,6 @@ const std::vector<BuiltinEntry>& builtin_table() {
 
   };
   return table;
-}
-
-int builtin_id_by_name(const std::string& name) {
-  const auto& table = builtin_table();
-  for (size_t k = 0; k < table.size(); ++k)
-    if (name == table[k].name) return (int)k;
-  return -1;
 }
 
 void install_builtins(std::map<std::string, VP>& globals) {
@@ -1136,14 +1077,11 @@ void install_builtins(std::map<std::string, VP>& globals) {
   for (auto& e : by_mod) top.push_back({e.first, mk_record(std::move(e.second))});
   globals["__builtins"] = mk_record(std::move(top));
 
-  // 类型值: Int / Str / Float / Bool 写在值位置时的样子。这四个是双重身份 ——
-  // builtin_id 指回同名的转换内建, 所以 `Int(3.7)` 能调用, `type(x) == Int`
-  // 也能比较。其余类型只有一个身份 (类型值, 调用它会报"不是函数")。
-  auto conv_id = [&](const char* n) -> int { return builtin_id_by_name(n); };
-  globals["Str"]   = mk_typeval("Str", conv_id("Str"));
-  globals["Int"]   = mk_typeval("Int", conv_id("Int"));
-  globals["Float"] = mk_typeval("Float", conv_id("Float"));
-  globals["Bool"]  = mk_typeval("Bool", conv_id("Bool"));
+  // 类型值: Int / Str / Float / Bool / List 等写在值位置时的样子。它们不是
+  // 内建函数，不占 builtin_table；可调用性来自 TypeVal 本身（零参给零值，
+  // Int/Float/Str/Bool 单参做转换，见 bc_vm.cpp 的 start_call）。
+  for (const char* n : {"Int", "Float", "Str", "Bool"})
+    globals[n] = mk_typeval(n);
   for (const char* n : {"Nil", "List", "Tuple", "Record", "Map", "Set", "Adt", "Fn", "Type", "Any", "Bytes"})
     globals[n] = mk_typeval(n);
 }

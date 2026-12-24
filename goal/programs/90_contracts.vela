@@ -1,0 +1,27 @@
+# 90 contracts
+# requires 在进入函数体之前检查; ensures 在函数体算出结果后检查,
+# 结果值固定绑定为 retval。
+
+import std.math
+
+abs(n: Float) -> Float =
+  requires !math.is_nan(n)
+  ensures retval >= 0
+  if n >= 0 then n else -n
+
+first_n(n: Int) -> List(Int) =
+  requires n >= 0
+  ensures length(retval) == n
+  [1..n]
+
+sum_to(n: Int) -> Int =
+  requires n >= 0
+  ensures retval >= 0
+  if n == 0 then 0 else n + sum_to(n - 1)
+
+main() =
+  print(Str(abs(-3.5)))
+  print(Str(abs(2.25)))
+  print(Str(first_n(0)))
+  print(Str(first_n(3)))
+  print(Str(sum_to(4)))

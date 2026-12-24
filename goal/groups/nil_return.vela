@@ -1,0 +1,34 @@
+# nil_return: `-> Nil` 的函数求值尾表达式但不取它的值，返回 Nil。
+
+inc(x: Int) -> Int = x + 1
+f() -> Nil = 42
+side(n: Int) -> Nil =
+  print("side " + Str(n))
+  inc(n)
+branch(c: Bool) -> Nil = if c then 1 else "x"
+plain() = 7
+drain(n: Int) -> Nil =
+  if n == 0 then
+    Nil
+  else
+    drain(n - 1)
+
+checked() -> Nil =
+  requires true
+  ensures retval == Nil
+  123
+
+main() =
+  assert(f() == Nil, "int tail is discarded")
+  assert(side(1) == Nil, "tail side effect runs, value discarded")
+  assert(branch(true) == Nil, "if int branch returns Nil")
+  assert(branch(false) == Nil, "if str branch returns Nil")
+  assert(checked() == Nil, "ensures sees retval Nil")
+  assert(drain(20000) == Nil, "tail recursion still terminates")
+  assert(plain() == 7, "unannotated function still returns its tail")
+  assert(type(f()) == type(Nil), "runtime type is Nil")
+  print("nil return ok")
+
+# --- 期望输出 ---
+# side 1
+# nil return ok

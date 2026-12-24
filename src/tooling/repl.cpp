@@ -201,6 +201,20 @@ bool looks_like_def(const std::string& src) {
   }
   if (toks[i].kind != Token::K::Ident && toks[i].kind != Token::K::TypeName)
     return false;
+  // import / export 现在是上下文关键字: 顶层后跟模块路径 / 导出名时才是
+  // 声明; 它们作普通变量名时仍按下面的 "=" 规则判定。
+  if (toks[i].kind == Token::K::Ident &&
+      (toks[i].text == "import" || toks[i].text == "export")) {
+    size_t j = i + 1;
+    while (j < toks.size() && toks[j].kind == Token::K::Newline) ++j;
+    if (j < toks.size()) {
+      bool decl = toks[i].text == "import"
+                      ? (toks[j].kind == Token::K::Str || toks[j].kind == Token::K::Ident ||
+                         toks[j].kind == Token::K::TypeName)
+                      : (toks[j].kind == Token::K::Ident || toks[j].kind == Token::K::TypeName);
+      if (decl) return true;
+    }
+  }
   int depth = 0;
   for (; i < toks.size(); ++i) {
     const Token& t = toks[i];

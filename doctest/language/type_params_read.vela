@@ -1,0 +1,5 @@
+describe(n: 'T) = print('T)
+describe(42)
+describe("hi")
+head_type(xs: List('T)) = print('T)
+head_type([1, 2])

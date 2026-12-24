@@ -512,7 +512,7 @@ bool get_expr(Reader& r, ExprPtr& e) {
   bool ok = true;
   do {
     uint8_t k = r.u8();
-    if (!r.ok || k > (uint8_t)NK::Bytes) { ok = false; break; }
+    if (!r.ok || k > (uint8_t)NK::PipeHole) { ok = false; break; }
     e->kind = (NK)k;
     e->line = r.i32();
     e->i = r.i64();
@@ -671,7 +671,7 @@ struct Meta {
 };
 
 bool put_instr(Writer& w, const Instr& in) {
-  if ((uint8_t)in.op > (uint8_t)Op::MkSet) return false;
+  if ((uint8_t)in.op > (uint8_t)Op::PipeBranch) return false;
   w.u8((uint8_t)in.op);
   w.i32(in.a);
   w.i32(in.b);
@@ -683,7 +683,7 @@ bool put_instr(Writer& w, const Instr& in) {
 
 bool get_instr(Reader& r, Instr& in) {
   uint8_t op = r.u8();
-  if (!r.ok || op > (uint8_t)Op::MkSet) return false;
+  if (!r.ok || op > (uint8_t)Op::PipeBranch) return false;
   in.op = (Op)op;
   in.a = r.i32();
   in.b = r.i32();
@@ -1062,6 +1062,9 @@ void remap_instr(Instr& in, int df, int dc, int dn, int dfl, int dp, int dd) {
       in.a += dn;
       in.b += df;
       break;
+    case Op::PipeBranch:
+      in.a += dn;
+      break;
     case Op::PatBind:
       in.a += dp;
       in.b += df;
@@ -1140,6 +1143,9 @@ bool indices_ok(const Rec& rec, size_t nf, size_t nc, size_t nn, size_t nfl, siz
         case Op::JoinBind:
           if (a < 0 || (size_t)a >= nn) return false;
           if (b < 0 || (size_t)b >= nf) return false;
+          break;
+        case Op::PipeBranch:
+          if (a < 0 || (size_t)a >= nn) return false;
           break;
         case Op::PatBind:
           if (a < 0 || (size_t)a >= np) return false;

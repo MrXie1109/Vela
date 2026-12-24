@@ -95,6 +95,7 @@ const char* exc_name(const std::string& kind) {
   if (kind == "syntax") return "SyntaxError";
   if (kind == "type") return "TypeError";
   if (kind == "runtime") return "RuntimeError";
+  if (kind == "contract") return "ContractError";
   return "Error";
 }
 
@@ -158,7 +159,9 @@ void diag_emit(const std::string& kind, const std::string& file, int line,
   // 运行时错误照 Python 的 traceback 来: 头一行, 从最外层到最内层每一帧
   // (`File "...", line N, in fn` + 源码行), 最后一行是异常名和消息。
   // 语法/类型错误还没开始跑, 没有栈 —— 只有位置 + 源码 + 异常名。
-  if (kind == "runtime") {
+  // 契约违反也是运行期错误, 同样给出调用栈: 只报"某个被调函数里条件不成立"
+  // 而看不到从哪儿调进来的, 很难定位。
+  if (kind == "runtime" || kind == "contract") {
     std::fprintf(stderr, "%sTraceback (most recent call last):%s\n", c(kDim),
                  c(kReset));
     if (g_stack.empty()) {

@@ -1,0 +1,6 @@
+show() -> Nil =
+  print("hi")
+  42
+
+show()
+type(show())

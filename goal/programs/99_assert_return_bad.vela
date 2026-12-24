@@ -1,0 +1,6 @@
+# 99 assert_return_bad
+# assert / panic 的返回类型是 Nil，不是 Any。
+
+f() -> Int = assert(true, "ok")
+
+main() = print(Str(f()))

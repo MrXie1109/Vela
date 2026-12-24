@@ -103,7 +103,7 @@ case_round() =
   assert(math.round(-2.5) == -3, "round(-2.5)")
   assert(math.round(2.4) == 2, "round down")
 
-  # trunc: 向零, 和 int_of_float 同一个方向
+  # trunc: 向零, 和 Int(x) 同一个方向
   assert(math.trunc(3.7) == 3.0, "trunc positive")
   assert(math.trunc(-3.7) == -3.0, "trunc negative")
   assert(math.trunc(0.0) == 0.0, "trunc zero")

@@ -1,8 +1,8 @@
 # 15 Diagnostics
 
-## 15.1 Three kinds of diagnostic
+## 15.1 Four kinds of diagnostic
 
-15.1.1 An implementation **MUST** sort diagnostics into three kinds, each with
+15.1.1 An implementation **MUST** sort diagnostics into four kinds, each with
 its own exception name:
 
 | Name | Produced by | Meaning |
@@ -10,12 +10,16 @@ its own exception name:
 | `SyntaxError` | lexer, parser | a token or a structure is not valid |
 | `TypeError` | static checks | types do not agree |
 | `RuntimeError` | evaluation | evaluation cannot continue |
+| `ContractError` | evaluation (contracts) | a `requires` / `ensures` condition is false |
 
-The names are the same as Python's, and so is the meaning — the three separate
-"wrong before it started" from "wrong while running", and that is where users'
-intuition for them comes from.
+The first three names are the same as Python's, and so is the meaning — they
+separate "wrong before it started" from "wrong while running", and that is where
+users' intuition for them comes from. `ContractError` is Vela's own contract
+abort: like `RuntimeError` it is raised during evaluation with a call stack, but
+it classifies contract violations separately so readers can tell a failed
+precondition from a failed postcondition (8.14).
 
-15.1.2 The **common requirement** for all three: when a position is known the
+15.1.2 The **common requirement** for all four: when a position is known the
 line number **MUST** be given; when the source is readable the offending line
 **SHOULD** be shown.
 

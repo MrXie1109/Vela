@@ -47,13 +47,14 @@
 | [bench](bench.zh.md) | 1 | 计时助手：`measure` 返回最小/中位/最大耗时（ns） |
 
 共 28 个模块，**411 个导出名**（按 `lib/std/*.vela` 里的 `export` 声明统计，
-含类型与构造器）；宿主内建列在下面的「全局」一节与语言参考中。
+含类型与构造器）；宿主内建列在下面的「全局」一节，完整清单（含带点内建、
+参数个数与阻塞类别）见规范 [16.2 内建表](../spec/16-stdlib.zh.md#162-内建表)。
 
 ---
 
 ## 全局
 
-这些不需要 import。
+这些不需要 import。全局内建函数共 10 个；`Int`、`Str`、`List` 等是内置类型值（Type），不是内建函数，见[语言指南](../language.zh.md#类型是一等对象)。
 
 ### length(x) -> Int
 `List` / `Tuple` / `Map` / `Set` / `Str` / `Bytes` / `Range` 的长度。`Str` 按码点算，`Map` 和 `Set` 给元素数。
@@ -75,44 +76,6 @@ vela> print(Str(append("ab", "cd")))
 abcd
 ```
 
-### Str(x) -> Str
-转成字符串。`Float` 用最短可往返表示。
-
-```console
-vela> print(Str(Str(42)))
-42
-vela> print(Str(Str(1.5)))
-1.5
-```
-
-### Int(x) -> Int
-转成整数。`Float` 向零截断；`Str` 必须是合法十进制。
-
-```console
-vela> print(Str(Int(3.7)))
-3
-vela> print(Str(Int(-3.7)))
--3
-```
-
-### Float(x) -> Float
-转成浮点。
-
-```console
-vela> print(Str(Float(2)))
-2.0
-```
-
-### Bool(x) -> Bool
-转成布尔。`Int` 只有 0 给 `false`；`Str` 必须是 `"true"` 或 `"false"`。
-
-```console
-vela> print(Str(Bool(0)))
-false
-vela> print(Str(Bool("true")))
-true
-```
-
 ### print(x)
 写到标准输出。入队即返回，顺序由有序队列保证。
 
@@ -125,6 +88,9 @@ hi
 条件为假时中止并报 `msg`。
 
     assert(1 + 1 == 2, "math works")
+
+### panic(msg: Str)
+无条件中止，并报 `msg`。
 
 ### format(tpl: Str, args: List(Any)) -> Str
 支持 `{[index][:spec]}`：填充字符、对齐（`<`、`>`、`^`）、符号、`#`、补零、宽度、精度，以及类型 `b B o d x X a A e E f F g G s`。字面花括号写 `{{` / `}}`。格式说明符写错、缺实参或多实参都返回 `Err(Str)`（未被检查的结果会中止）。
@@ -145,14 +111,6 @@ vela> print(Str(type(42)(3.7)))
 3
 ```
 
-### type_of(x) -> Str
-值的类型名。
-
-```console
-vela> print(Str(type_of(42)))
-Int
-```
-
 ### char_code(c: Str) -> Int
 单个字符的 Unicode 码点。
 
@@ -167,6 +125,14 @@ vela> print(Str(char_code("A")))
 ```console
 vela> print(Str(char_from(65)))
 A
+```
+
+### format_value(x: Any, spec: Str) -> Str
+用单个格式说明符格式化一个值：写法与 `format` 中 `{:spec}` 的 `spec` 部分相同，不带花括号。说明符非法时返回 `Err(Str)`。
+
+```console
+vela> print(Str(format_value(42, "04d")))
+0042
 ```
 
 ---

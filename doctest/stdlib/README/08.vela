@@ -1,1 +1,1 @@
-print(Str(format("{} + {} = {}", [1, 2, 3])))
+print(Str(format_value(42, "04d")))

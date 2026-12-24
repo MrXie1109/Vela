@@ -5,8 +5,8 @@
 16.1.1 标准库分**两层**，界线只有一条：**需要从宿主取得能力的才做成内建。**
 
 a) **内建层**（由实现用宿主语言提供）：文件、网络、时钟、标准流、
-   Unicode 码点编解码、数值表示转换、以及值的内部表示（`str`、`length`、
-   `map.*`、`record.entries`、`type_of`）。
+   Unicode 码点编解码、数值表示转换、以及值的内部表示（`length`、`type`、
+   `map.*`、`set.*`、`index.set`）。
 b) **源码层**（用 Vela 自己写）：凡是能由语言自身的表达式表达的——映射、
    过滤、折叠、去空白、替换、拼接、JSON 解析与生成——都在这一层。
 
@@ -51,27 +51,62 @@ TypeError: definition of `length` is shadowed by a builtin function;
              it can never be called (builtins take priority, see 16.1.9)
 ```
 
-16.1.9a 带点的内建（`map.get`、`list.take`、`string.lower`）**不受**这条限制。
-模块的定义名不可能带点，而标准库正是用 `take = __builtins.list.take` 这种
-写法**认领**它们的——那是显式的，不算遮蔽。这些带点名是内建名，不是模块
-命名空间：源码层的函数通过 `core.take`、`core.get`、`string.lower` 调用。
+16.1.9a 带点的内建（`map.get`、`set.add`、`time.sleep_ms`）**不受**这条限制。
+模块的定义名不可能带点，而标准库正是用 `get = __builtins.map.get`、
+`sleep_ms = __builtins.time.sleep_ms` 这种写法**认领**它们的——那是显式的，
+不算遮蔽。这些带点名是内建名，不是模块命名空间：源码层的函数通过
+`core.get`、`set.add`、`time.sleep_ms` 调用。
 
 ## 16.2 内建表
 
-16.2.1 实现**必须**提供下列函数：当前内建共 **28** 个，其中 **17** 个是全局名，
-**11** 个是带点的名字（当前由 `src/runtime/builtins.cpp` 的 builtin_table 决定）。
+16.2.1 实现**必须**提供下列 **21** 个内建函数：**10** 个全局名（不需要
+`import`）和 **11** 个带点的模块函数（由 `src/runtime/builtins.cpp` 的
+`builtin_table` 决定）。「元数」是位置实参个数；「签名」是检查器使用的
+参数/返回类型；「阻塞类别」见 16.2.2；「副作用」是 `builtin_table` 的
+`effect` 标记，为「是」表示有外部副作用、调用不能任意乱序（当前是
+`print` 与 `os.exit`）。
 
-```text
-全局 (17)  length append Str Int Float Bool format format_value type print
-           assert panic type_of char_code char_from int_of_float float_of_int
-list       sort_by
-map        get set
-index      set
-set        has add remove from_list
-os         exit
-time       sleep_ms
-string     parse_float
-```
+**全局函数（10 个）**
+
+| 名称 | 元数 | 签名 | 阻塞类别 | 副作用 |
+|---|---|---:|---|---|
+| `length` | 1 | `Any -> Int` | `Fast` | 否 |
+| `append` | 2 | `Any, Any -> Any` | `Linear` | 否 |
+| `format` | 2 | `Str, List(Any) -> Str` | `Linear` | 否 |
+| `format_value` | 2 | `Any, Str -> Str` | `Linear` | 否 |
+| `type` | 1 | `Any -> Type` | `Fast` | 否 |
+| `print` | 1 | `Any -> Nil` | `Fast` | 是 |
+| `assert` | 2 | `Bool, Str -> Nil` | `Fast` | 否 |
+| `panic` | 1 | `Str -> Nil` | `Fast` | 否 |
+| `char_code` | 1 | `Str -> Int` | `Fast` | 否 |
+| `char_from` | 1 | `Int -> Str` | `Fast` | 否 |
+
+**模块函数（11 个）**
+
+带点内建通过 `__builtins.<模块>.<名称>` 取得；标准库在 `lib/std` 里认领
+它们，日常写模块导出（例如 `core.get(...)`、`time.sleep_ms(...)`）。
+
+| 模块 | 名称 | 元数 | 签名 | 阻塞类别 | 副作用 |
+|---|---|---:|---|---|---|
+| `index` | `index.set` | 3 | `List(T) \| Tuple \| Map(K, V), Int \| K, T \| V -> same` | `Linear` | 否 |
+| `list` | `list.sort_by` | 2 | `List(T), fn(T) -> Any -> List(T)` | `Slow` | 否 |
+| `map` | `map.get` | 3 | `Map(K, V), K, V -> V` | `Fast` | 否 |
+| `map` | `map.set` | 3 | `Map(K, V), K, V -> Map(K, V)` | `Linear` | 否 |
+| `os` | `os.args` | 0 | `-> List(Str)` | `Fast` | 否 |
+| `os` | `os.exit` | 1 | `Int -> Nil` | `Slow` | 是 |
+| `set` | `set.add` | 2 | `Set(T), T -> Set(T)` | `Linear` | 否 |
+| `set` | `set.from_list` | 1 | `List(T) -> Set(T)` | `Linear` | 否 |
+| `set` | `set.has` | 2 | `Set(T), T -> Bool` | `Fast` | 否 |
+| `set` | `set.remove` | 2 | `Set(T), T -> Set(T)` | `Linear` | 否 |
+| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Slow` | 否 |
+
+`Int`、`Float`、`Str`、`Bool`、`List`、`Map`、`Set`、`Tuple`、`Record`、
+`Range`、`Bytes`、`Fn`、`Type`、`Any` 是内建**类型名**（保留字），不是内建
+函数（5.3.1）；它们在值位置是 Type 值。`Int(x)`、`Float(x)`、`Str(x)`、
+`Bool(x)` 是调用 Type 值：零参给该类型的零值，单参做转换；类型值也可以由
+`type(v)` 得到并调用（`type(0)(3.7)`）。因此不再提供 `type_of(x)`（写
+`Str(type(x))`）、`int_of_float(x)`（写 `Int(x)`）和 `float_of_int(x)`（写
+`Float(x)`）。
 
 16.2.2 每个内建函数带一个**阻塞类别**，供调度器使用（13.6.1）：
 
@@ -85,7 +120,7 @@ string     parse_float
 > 这不是代价分析。用户代码快不快只由 12.5.5.1 的运行期探针决定。这个类别
 > 回答的是一个事实问题：这次调用会不会把线程攥住。
 
-## 16.3 全局函数
+## 16.3 全局函数与类型值
 
 16.3.1 `length(x)` → `Int`
 
@@ -116,9 +151,12 @@ vela> append("ab", "cd")
 
 类别：`Linear`。
 
-16.3.3 `Str(x)` → `Str`
+16.3.3 类型值调用 `Str(x)`（不是内建函数）
 
-返回值的文本形式。对 `Str` 返回其本身（不加引号）；对其他类型返回可读表示。
+`Str`、`Int`、`Float`、`Bool` 是内建类型名（5.3.1），不是内建函数；它们在
+值位置是 Type 值。`Str(x)` 调用这个 Type 值：对 `Str` 返回其本身（不加
+引号），对其他类型返回可读表示。`Int(x)`、`Float(x)`、`Bool(x)` 同理：
+零参得到该类型的零值，单参做转换。
 
 ```console
 vela> Str(42)
@@ -128,8 +166,6 @@ vela> Str([1, 2])
 vela> Str(true)
 = "true"
 ```
-
-类别：`Fast`。
 
 16.3.4 `print(x)`
 
@@ -141,7 +177,8 @@ vela> Str(true)
 
 16.3.5 `assert(cond, msg)`
 
-`cond` 为 `true` 时返回 `Nil`；否则中止程序，诊断包含 `msg`。
+`cond` 为 `true` 时返回 `Nil`；否则中止程序，诊断包含 `msg`。签名是
+`Bool, Str -> Nil`。
 
 ```console
 vela> assert(1 + 1 == 2, "arithmetic")
@@ -151,7 +188,8 @@ vela> assert(1 + 1 == 2, "arithmetic")
 
 16.3.6 `panic(msg)`
 
-无条件中止程序，诊断包含 `msg`；等价于 `assert(false, msg)`。
+无条件中止程序，诊断包含 `msg`；等价于 `assert(false, msg)`。签名是
+`Str -> Nil`（检查器据此推断）；它始终中止，不会正常返回。
 
 类别：`Fast`。
 

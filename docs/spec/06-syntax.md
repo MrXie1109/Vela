@@ -71,7 +71,7 @@ vela>   |> f
 SyntaxError: expected an expression
 ```
 
-6.5.1 A line beginning with `|>` does not continue the previous line; it is a
+6.5.1 A line beginning with `|>` or `?>` does not continue the previous line; it is a
 syntax error. Write it on one line, or split out an intermediate variable.
 
 ## 6.6 Postfix Expressions

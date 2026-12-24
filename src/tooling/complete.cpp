@@ -29,12 +29,14 @@
 
 namespace {
 
-// 语言关键字。和 lexer 的 keywords 表保持一致 —— 那边改了这边要跟着改，
-// check_repl.py 里有一条用例钉这件事。
+// 补全/着色用的关键字类词表: 小写保留字 + 15 个上下文关键字。大写内建类型名
+// 按类型着色, 不列在这里 (但仍是保留字, 见 lexer 的 kKeywords)。上下文
+// 关键字只在特定位置有意义, 这里列出来只是为了补全和着色。
 const char* const kKeywords[] = {
-    "and",   "as",    "elif",  "else",  "export", "false", "fn",    "for",
-    "if",    "import", "in",   "match", "Nil",   "not",   "or",    "true",
-    "type",  "when",  "while", "with",  "acc",   "Any",   nullptr};
+    "type",   "fn",     "if",     "match",   "for",    "while",   "break",
+    "continue", "yield", "true",  "false",   "Nil",    "then",    "else",
+    "in",     "with",   "as",     "from",    "requires", "ensures", "extern",
+    "import", "export", "retval", "this",    "slow",   "main",    nullptr};
 
 // 补全器认这些字符是一个"词"。点也算 —— `list.ma` 是一个词。
 bool is_word_char(char c) {
@@ -243,6 +245,43 @@ std::vector<int> highlight_line(const std::vector<std::string>& cells, const Env
   // 词是模块的导出, 在环境里查不到, 但它确实是个已知名字。
   std::string prev_ident;
   bool after_dot = false;
+  // 函数签名里的类型标注用蓝色 (5), 包括 `Nil` 和 `'T`; 参数名用默认色。
+  // 只做够用的轻量状态机: 行首标识符 + 括号组像签名 (含顶层 `:` 或后跟
+  // `=` / `->`) 才进入参数表模式, 不会把 `print(x)` 当成签名。
+  size_t first_nonspace = 0;
+  while (first_nonspace < n && (s[first_nonspace] == ' ' || s[first_nonspace] == '\t'))
+    ++first_nonspace;
+  int  depth = 0;
+  bool sig_pending = false;
+  bool in_params = false;
+  int  param_base = 0;
+  int  type_depth = -1;
+  bool param_name_next = false;
+  bool param_default = false;
+  bool after_params = false;
+  bool ret_type = false;
+  auto looks_like_signature = [&](size_t after_ident) -> bool {
+    size_t q = after_ident;
+    while (q < n && (s[q] == ' ' || s[q] == '\t')) ++q;
+    if (q >= n || s[q] != '(') return false;
+    int d = 0;
+    bool colon = false;
+    size_t r = q;
+    for (; r < n; ++r) {
+      if (s[r] == '(') ++d;
+      else if (s[r] == ')') {
+        if (--d == 0) break;
+      } else if (s[r] == ':' && d == 1) {
+        colon = true;
+      }
+    }
+    if (r >= n) return colon;   // 还没写完的签名 (`foo(x: `)
+    size_t z = r + 1;
+    while (z < n && (s[z] == ' ' || s[z] == '\t')) ++z;
+    if (z < n && s[z] == '=') return true;
+    if (z + 1 < n && s[z] == '-' && s[z + 1] == '>') return true;
+    return colon;
+  };
   while (i < n) {
     char c = s[i];
 
@@ -271,13 +310,32 @@ std::vector<int> highlight_line(const std::vector<std::string>& cells, const Env
       continue;
     }
 
+    // 模板参数 `'T`: 连单引号一起当作类型名着色。表达式里的 `'T` 也是 Type 值。
+    if (c == '\'') {
+      size_t j = i + 1;
+      while (j < n && ident_char(s[j])) ++j;
+      if (j > i + 1) {
+        mark(i, j, 5);
+        prev_ident.clear();
+        after_dot = false;
+        i = j;
+        continue;
+      }
+    }
+
     // 标识符 / 关键字 / 类型名
     if (ident_start(c)) {
       size_t j = i;
       while (j < n && ident_char(s[j])) ++j;
       std::string w = s.substr(i, j - i);
+      const bool is_type_ctx = type_depth >= 0 || ret_type;
+      const bool is_param_name =
+          in_params && depth == param_base && !is_type_ctx && param_name_next;
       int color = 0;
-      if (is_keyword(w)) {
+      if (is_type_ctx) {
+        // 标注位置: 包括首字母大写的类型名和 `Nil`。
+        color = 5;
+      } else if (is_keyword(w)) {
         // true / false / Nil 走内建那档绿色，别的关键字洋红
         color = (w == "true" || w == "false" || w == "Nil") ? 6 : 1;
       } else if (all_digits(w)) {
@@ -306,12 +364,83 @@ std::vector<int> highlight_line(const std::vector<std::string>& cells, const Env
           }
         }
       }
+      if (is_param_name) {
+        if (!is_keyword(w)) color = 0;
+        param_name_next = false;
+      }
       mark(i, j, color);
+      if (i == first_nonspace && depth == 0) sig_pending = looks_like_signature(j);
       prev_ident = w;
       after_dot = false;
       i = j;
       continue;
     }
+
+    if (c == '(') {
+      if (sig_pending && depth == 0) {
+        in_params = true;
+        param_base = 1;
+        param_name_next = true;
+        param_default = false;
+        sig_pending = false;
+      }
+      ++depth;
+      after_dot = false;
+      ++i;
+      continue;
+    }
+    if (c == ')') {
+      if (in_params && depth == param_base) {
+        in_params = false;
+        type_depth = -1;
+        param_default = false;
+      }
+      if (depth > 0) --depth;
+      after_dot = false;
+      ++i;
+      if (!in_params && depth == 0) {
+        size_t z = i;
+        while (z < n && (s[z] == ' ' || s[z] == '\t')) ++z;
+        if (z + 1 < n && s[z] == '-' && s[z + 1] == '>') after_params = true;
+      }
+      continue;
+    }
+    if (c == ',') {
+      if (in_params && depth == param_base) {
+        type_depth = -1;
+        param_name_next = true;
+        param_default = false;
+      }
+      after_dot = false;
+      ++i;
+      continue;
+    }
+    if (c == ':') {
+      // 参数表顶层、且不在默认值表达式里的冒号开始类型标注。
+      if (in_params && depth == param_base && !param_default) type_depth = depth;
+      after_dot = false;
+      ++i;
+      continue;
+    }
+    if (c == '=') {
+      if (in_params && depth == param_base) {
+        if (type_depth == param_base) type_depth = -1;
+        param_default = true;
+        param_name_next = false;
+      }
+      if (ret_type && depth == 0) ret_type = false;
+      after_dot = false;
+      ++i;
+      continue;
+    }
+    if (after_params && depth == 0 && c == '-' && i + 1 < n && s[i + 1] == '>') {
+      ret_type = true;
+      after_params = false;
+      after_dot = false;
+      i += 2;
+      continue;
+    }
+    if (after_params && c != ' ' && c != '\t') after_params = false;
 
     if (c == '.') { after_dot = true; ++i; continue; }
     after_dot = false;

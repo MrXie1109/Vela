@@ -155,7 +155,8 @@ a) at a call, an argument type incompatible with the parameter annotation
    (including container elements, record fields and the type arguments of a named
    type);
 b) a function body whose actual return type is incompatible with the return
-   annotation;
+   annotation (except a `Nil` return annotation: the function always returns
+   `Nil` and discards the tail value, see 12.3.6);
 c) the arms of a `match` whose types differ and cannot form a union (different branches form a union, 7.9; type difference alone is not rejected);
 d) the two branches of an `if` whose types differ and cannot form a union;
 e) a reference to an undefined name;
@@ -242,6 +243,22 @@ all signatures first), but type information is not fed back across functions
 - when the expected type is a union, **any one** branch matching is enough
 - when the argument is a union, **every** branch must be accepted by the parameter
 
+7.9.5 Type-test narrowing: in `if type(x) == T then A else B`, where `T` is a
+type name from 7.9.6 (or the corresponding type-name string), the type of `x` in
+the true branch is the intersection of its previous type with `T`, and the false
+branch drops the arm corresponding to `T`; `type(x) != T` swaps the two branches.
+The comparison may also be written reversed as `T == type(x)`. The true branches
+of `&&`, the false branches of `||`, and `!` combine narrowing logically. When
+an `if` guard on a `match` arm or `for` clause is true, narrowing applies from
+after the guard onward as for a true branch.
+
+7.9.6 Type names usable as narrowing targets are `Int`, `Float`, `Str`, `Bool`,
+`Bytes`, `List`, `Map`, `Set`, `Tuple`, `Record`, `Range`, and `Fn`. From `Any`,
+`List` / `Map` / `Set` yield a container whose element types are unknown, while
+`Tuple` / `Record` / `Range` / `Fn` stay `Any`. Narrowing affects only the static
+type of that name in the current branch scope; it does not change the runtime
+value, other names, or types outside the branch.
+
 ```console
 vela> a = { "x": 1, "y": 2 }
 a = {"y": 2, "x": 1}
@@ -269,6 +286,17 @@ a type diagnostic.
 7.10.5 Within one call or annotation check, repeated occurrences of one type
 variable MUST denote the same concrete type; a conflict MUST NOT degrade to `Any`
 (see 7.6.1k).
+7.10.6 A `'T` declared in a function signature MAY appear in value position in
+that function's body, contract conditions (`requires` / `ensures`) and default
+expressions. Evaluating it yields a Type value: the concrete type inferred for
+`'T` on this call. It is not a bindable variable name.
+7.10.7 Runtime type arguments are inferred from actual arguments and parameter
+annotations: a bare `'T` takes the argument's runtime type; `List('T)` /
+`Set('T)` use an element; `Map('K, 'V)` use a key/value pair; tuple and record
+types use their elements/fields; `Result('T)` uses the `Ok` payload. When a
+variable cannot be inferred (an empty container, a payload that does not carry
+it, a variable only in the return annotation, etc.), its value is `Any`. Runtime
+inference does not replace static checking: 7.10.3–7.10.5 still apply.
 
 ## 7.11 Map Order and Hashing
 

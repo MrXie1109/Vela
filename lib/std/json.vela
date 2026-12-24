@@ -382,12 +382,12 @@ jemit_array_at(f, d, v, i) =
 
 jemit_array(f, d, v) = "[" + jemit_array_at(f, d, v, 0) + "]"
 
-# 按 type_of 的标签分派。之前靠 Str(v) 的文本形状猜类型('{' 开头分不清
+# 按 Str(type(v)) 的标签分派。之前靠 Str(v) 的文本形状猜类型('{' 开头分不清
 # Record 和 Map), 那是脆的 —— repr 一改就静默错。
 jemit_record(f, d, v) = "{" + jemit_entries(f, d, record_entries(v), 0) + "}"
 
 jemit(d, v) =
-  t = type_of(v)
+  t = Str(type(v))
   if d > 512 then jdiag("stringify: nesting too deep (max 512)")
   else if t == "Nil" then "null"
   else if t == "Bool" then (if v then "true" else "false")
@@ -448,7 +448,7 @@ jp_array(k, d, v) =
   else "[\n" + jp_array_at(k, d, v, 0) + "\n" + jspaces(k * d) + "]"
 
 jp_emit(k, v, d) =
-  t = type_of(v)
+  t = Str(type(v))
   if d > 512 then jdiag("pretty: nesting too deep (max 512)")
   else if t == "Nil" then "null"
   else if t == "Bool" then (if v then "true" else "false")
@@ -517,7 +517,7 @@ jseq_at(v, seg) =
     if k < length(v) then (true, v[k]) else (false, Nil)
 
 jpath_step(v, seg) =
-  t = type_of(v)
+  t = Str(type(v))
   if t == "Map" then
     if core.has(v, seg) then (true, v[seg]) else (false, Nil)
   else if t == "List" then jseq_at(v, seg)
@@ -549,7 +549,7 @@ get_path(v: Any, path: Str, d: Any) -> Any =
 # "覆盖", 不是"合并"。返回新 Map, 两个入参都不动。
 
 jmerge(a, b) =
-  if type_of(a) != "Map" || type_of(b) != "Map" then b
+  if Str(type(a)) != "Map" || Str(type(b)) != "Map" then b
   else
     for (key, v) in b, acc = a =>
       acc[key] = if core.has(acc, key) then jmerge(acc[key], v) else v

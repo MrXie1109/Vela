@@ -162,6 +162,11 @@ vela> 2 ** 3 ** 2
 - for any other value, that value is **returned from the current function** and
   the following code does not run.
 
+8.3b.2 "Current function" means the nearest enclosing ordinary function or
+lambda frame, not compiler-synthesized frames for argument evaluation, binding
+right-hand sides or block bodies. Thus in `f(g()?, h())`, if `g()` yields `Err`,
+the enclosing function returns it immediately and `h()` is not evaluated.
+
 ```console
 vela> s = "中文"
 s = "中文"
@@ -427,6 +432,35 @@ of the whole `for` is the final tuple.
 8.9.5 A `for` with an accumulator gives no parallel-evaluation guarantee (see
 13.5.3).
 
+## 8.9a Comprehensions
+
+8.9a.1 `[for ... => e]` is a **list comprehension**, equivalent to
+`for ... => e` with the same header. Its result is a `List` preserving iteration
+order; the empty result is `[]`.
+
+8.9a.2 `{for ... => e}` is a **set comprehension**: `e` is evaluated for every
+iteration that passes pattern matching and guards, and the result is the `Set`
+of those values (duplicates collapse); the empty result is `{/}`.
+
+8.9a.3 `{for ... => k: v}` is a **map (dictionary) comprehension**: for each
+accepted iteration, `k` and `v` are evaluated in iteration order and `k -> v` is
+inserted into the resulting `Map`. For duplicate keys the **later** entry in
+iteration order wins. The empty result is `{}`.
+
+8.9a.4 A comprehension header is the same as a `for` expression: pattern
+destructuring, `if` guards, multiple `in` clauses (zip) and custom iterators are
+supported; accumulator clauses (`acc = ...`) are **not**. Multiple `in` clauses
+still zip; use nested comprehensions for a cartesian product.
+
+8.9a.5 A comprehension introduces its own scope: loop variables do not leak,
+outer variables are readable but MUST NOT be rebound inside the comprehension.
+A comprehension is an expression, not a statement block.
+
+8.9a.6 List comprehensions follow the map form of `for` (they MAY run in
+parallel and preserve order); set/map comprehensions are evaluated as
+accumulator forms and MUST run serially (12.5.5.4), so deduplication and
+last-key-wins are deterministic.
+
 ## 8.9b break and continue
 
 8.9b.1 `break` and `continue` MAY appear in the body of a `for` and act on the
@@ -480,6 +514,34 @@ argument.
 8.10.3 Pipe associates to the left: `x |> f |> g` is equivalent to `g(f(x))`.
 
 8.10.4 A pipe MUST NOT span lines (6.6.1).
+
+8.10.5 `?>` is the error-propagating pipe (a bind). For `x ?> f(a)`:
+
+- when `x` is `Ok(v)`, call `f(v, a)` with `v` as the first argument;
+- when `x` is `Err(e)`, the whole `?>` chain results in `Err(e)` and `f` is not
+  called;
+- otherwise `f(x, a)` is called with the ordinary value.
+
+The right-hand call's result is the result of the step and is **not** unwrapped.
+`?>` associates to the left, so `foo(42) ?> bar ?> xzy("hi")` binds twice and
+its result is a `Result`. When every step returns `Result`, its semantics are
+equivalent to `xzy(bar(foo(42)?)?, "hi")`; the inner `?` denotes bind
+unwrapping/short-circuiting, not a postfix `?`.
+
+8.10.6 A `?>` chain may end with one `?`, which applies to the **whole chain**:
+`foo(42) ?> bar ?> xzy("hi")?` is equivalent to
+`(foo(42) ?> bar ?> xzy("hi"))?`. It evaluates to the success value, or returns
+from the current function when the chain result is `Err`. Intermediate steps
+must not carry their own `?`; `?>` already propagates and short-circuits between
+them.
+
+8.10.7 After a plain `|>`, `?` is the ordinary postfix try and applies to the
+pipe call of that step: `x |> f? |> g` is `g(f(x)?)`, `x |> f |> g?` is
+`g(f(x))?`, and `x? |> f |> g` is `g(f(x?))`. Hence `x |> f(a)?` is equivalent
+to `(x |> f(a))?` and is valid. Note that `x |> f |> g?` applies `?` only to
+the final step: the `Err` from `f(x)` is passed as an ordinary argument to `g`
+and does not terminate the chain early. Chained error propagation MUST use
+`?>` (8.10.5, 8.10.6).
 
 ## 8.11 Calls
 
@@ -537,3 +599,25 @@ non-zero exit status (1.3.2).
 
 8.13.3 A join (`*`) does **not** handle `Err` automatically: it only waits (9.3.3),
 and whether an error aborts is decided by `match`.
+
+## 8.14 Contracts
+
+8.14.1 At the beginning of a function body there MAY be zero or more
+`requires expr` clauses and at most one `ensures expr` clause. They sit at the
+same indentation level as the body and must precede every executable binding or
+expression; `requires` / `ensures` anywhere else is a syntax error.
+
+8.14.2 `requires expr` is a precondition, evaluated in source order before
+entering the body; the condition MUST be `Bool`. If any precondition is false,
+the body does not run and the program terminates with `ContractError`.
+
+8.14.3 `ensures expr` is a postcondition. After the body normally produces a
+value `r`, `r` is bound to the fixed name `retval` and the condition is evaluated;
+if true the function returns `r`, and if false the program terminates with
+`ContractError`. `retval` is not a user-declared parameter; it is not in scope in
+`requires` or in the body, and callers do not supply it.
+
+8.14.4 `ContractError` is an uncatchable runtime abort like `panic`: the program
+exits non-zero, and the diagnostic names the function and whether its
+precondition or postcondition failed, with a source location pointing at the
+failing clause and a call stack.

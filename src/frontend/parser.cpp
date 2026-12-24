@@ -63,9 +63,32 @@ static bool continuation_op(const Token& x) {
   if (x.kind != Token::K::Op) return false;
   static const char* const ops[] = {
       "+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>",
-      "==", "!=", "<", "<=", ">", ">=", "&&", "||", "|>"};
+      "==", "!=", "<", "<=", ">", ">=", "&&", "||", "|>", "?>"};
   for (const char* op : ops)
     if (x.text == op) return true;
+  return false;
+}
+
+// 上下文关键字: 只在特定位置是关键字, 其它位置仍是普通标识符。续行判断
+// 不能把行尾的 `else` / `in` 之类误当成一个普通表达式操作数, 否则下一行
+// 以 `-` 等运算符开头的缩进体就会被拼成一行。
+static bool contextual_keyword(const std::string& s) {
+  static const char* const words[] = {
+      "then", "else", "in", "with", "as", "from", "requires", "ensures",
+      "extern", "import", "export"};
+  for (const char* w : words)
+    if (s == w) return true;
+  return false;
+}
+
+// 内建类型名: 词法上走保留字, 但它们是类型/类型值, 不是控制流。parser 在
+// 表达式和类型标注里要放行它们。
+static bool builtin_type_name(const std::string& s) {
+  static const char* const names[] = {
+      "Int", "Float", "Str", "Bool", "Bytes", "Nil", "List", "Tuple",
+      "Record", "Range", "Map", "Set", "Fn", "Type", "Any"};
+  for (const char* n : names)
+    if (s == n) return true;
   return false;
 }
 
@@ -92,14 +115,16 @@ static std::vector<Token> normalize_continuations(const std::vector<Token>& in) 
       bool prev_expr = false;
       if (j > 0) {
         const Token& q = out[j - 1];
-        prev_expr = q.kind == Token::K::Int || q.kind == Token::K::Float ||
-                    q.kind == Token::K::Str || q.kind == Token::K::Bytes ||
-                    q.kind == Token::K::Ident || q.kind == Token::K::TypeName ||
-                    q.kind == Token::K::TypeVar ||
-                    (q.kind == Token::K::Op && (q.text == ")" || q.text == "]" ||
-                                                 q.text == "}" || q.text == "?")) ||
-                    (q.kind == Token::K::Kw && (q.text == "Nil" ||
-                                                q.text == "true" || q.text == "false"));
+        prev_expr =
+            q.kind == Token::K::Int || q.kind == Token::K::Float ||
+            q.kind == Token::K::Str || q.kind == Token::K::Bytes ||
+            (q.kind == Token::K::Ident && !contextual_keyword(q.text)) ||
+            q.kind == Token::K::TypeName || q.kind == Token::K::TypeVar ||
+            (q.kind == Token::K::Op &&
+             (q.text == ")" || q.text == "]" || q.text == "}" || q.text == "?")) ||
+            (q.kind == Token::K::Kw &&
+             (q.text == "true" || q.text == "false" ||
+              builtin_type_name(q.text)));
       }
       size_t k = i + 1;
       int nind = 0;
@@ -195,6 +220,12 @@ struct Parser {
     const Token& x = tok();
     return x.kind == Token::K::Kw && x.text == s;
   }
+  // 上下文关键字按文本识别: 词法阶段它们是 Ident, 只有 parser 在特定位置
+  // 才把它们当关键字。保留字也走这个辅助函数, 避免两类词的调用点分裂。
+  bool is_word(const char* s) {
+    const Token& x = tok();
+    return (x.kind == Token::K::Kw || x.kind == Token::K::Ident) && x.text == s;
+  }
   bool match_op(const char* s) {
     if (!is_op(s)) return false;
     adv();
@@ -204,6 +235,31 @@ struct Parser {
     if (!is_kw(s)) return false;
     adv();
     return true;
+  }
+  bool match_word(const char* s) {
+    if (!is_word(s)) return false;
+    adv();
+    return true;
+  }
+
+  // 当前位置是函数体开头的契约子句吗? `requires = ...` / `requires: T = ...`
+  // 是以上下文关键字命名的普通绑定; `requires + 1` 这类以二元运算符开头的
+  // 也是普通表达式。只有后面能开始一个表达式时才按契约子句读。
+  bool at_contract_clause() {
+    const Token& x = tok();
+    if (!((x.kind == Token::K::Kw || x.kind == Token::K::Ident) &&
+          (x.text == "requires" || x.text == "ensures")))
+      return false;
+    const Token& n = peek(1);
+    if (n.kind == Token::K::Ident || n.kind == Token::K::TypeName ||
+        n.kind == Token::K::Int || n.kind == Token::K::Float ||
+        n.kind == Token::K::Str || n.kind == Token::K::Bytes ||
+        n.kind == Token::K::TypeVar ||
+        n.kind == Token::K::Kw)
+      return true;
+    if (n.kind != Token::K::Op) return false;
+    return n.text == "-" || n.text == "!" || n.text == "*" || n.text == "(" ||
+           n.text == "[" || n.text == "{";
   }
   void expect_op(const char* s, const char* what) {
     if (!is_op(s)) err(std::string("expected ") + what);
@@ -337,17 +393,66 @@ struct Parser {
     return e;
   }
 
+  // `__builtins.<mod>.<name>` 的取值表达式，推导式脱糖后调用内建原语用。
+  ExprPtr builtin_field(int line, const std::string& mod, const std::string& name) {
+    ExprPtr base = mk(NK::Var, line);
+    base->s = "__builtins";
+    ExprPtr f1 = mk(NK::Field, line);
+    f1->lhs = base;
+    f1->s = mod;
+    ExprPtr f2 = mk(NK::Field, line);
+    f2->lhs = f1;
+    f2->s = name;
+    return f2;
+  }
+
   // ---------- 表达式 ----------
 
   ExprPtr parse_expr() { return parse_pipe(); }
 
-  // 管道: a |> f(b) 展开成 Call(f, [a, b]), 被管道化的值插到第 0 个实参。
+  // 管道: a |> f(b) 展开成 Call(f, [a, b])，只做调用插入，不做 bind。
+  // `?` 是普通后缀 try，写在哪一步就作用于那一步的管道调用：
+  //   x |> f? |> g   == g(f(x)?)
+  //   x |> f |> g?   == g(f(x))?
+  // 因此 `x |> f |> g?` 不会在 f 返回 Err 时提前终止（Err 会作为普通实参
+  // 传给 g）；需要链式错误传播时写 `?>`。
+  // `?>` 是带错误传播的 bind 管道:
+  //   a ?> f(b): a=Ok(x) -> f(x,b); a=Err(e) -> Err(e) (短路);
+  //               a=普通值 -> f(a,b)。整个链的结果是 Result。
+  // 链末尾写一个 `?` 时作用于整条链: `foo(42) ?> bar ?> xzy(5)?` 等于
+  // `(foo(42) ?> bar ?> xzy(5))?`。
   ExprPtr parse_pipe() {
     ExprPtr e = parse_or();
-    while (is_op("|>")) {
+    bool bind_chain = false;
+    while (is_op("|>") || is_op("?>")) {
+      const bool bind = is_op("?>");
       int ln = tok().line;
       adv();
-      ExprPtr rhs = parse_postfix();
+      // 管道右边先不要吃掉末尾的 `?`：先把管道化的值塞进右边的调用，
+      // 再让后缀（包括 `?`）接到这个管道调用上，于是 `x |> f?` 是
+      // `(x |> f)?`，而不是 `x |> (f?)`。
+      ExprPtr rhs = parse_postfix_tail(parse_primary(), false);
+      if (bind) {
+        // 右侧调用先留一个占位实参, 由 PipeBind 在运行时把左侧的
+        // Ok 载荷（或普通值）填进来；不能先把左侧整个塞进去。
+        ExprPtr hole = mk(NK::PipeHole, ln);
+        ExprPtr call;
+        if (rhs->kind == NK::Call) {
+          rhs->args.insert(rhs->args.begin(), hole);
+          rhs->line = ln;
+          call = rhs;
+        } else {
+          call = mk(NK::Call, ln);
+          call->lhs = rhs;
+          call->args.push_back(hole);
+        }
+        ExprPtr pb = mk(NK::PipeBind, ln);
+        pb->lhs = e;
+        pb->rhs = call;
+        e = pb;
+        bind_chain = true;
+        continue;
+      }
       if (rhs->kind == NK::Call) {
         rhs->args.insert(rhs->args.begin(), e);
         rhs->line = ln;
@@ -358,6 +463,15 @@ struct Parser {
         c->args.push_back(e);
         e = c;
       }
+      e = parse_postfix_tail(e, true);
+    }
+    if (bind_chain && is_op("?")) {
+      // `?>` 链的结果是 Result；链末尾的 `?` 作用在整条链上，等价于加括号。
+      int ln = tok().line;
+      adv();
+      ExprPtr t = mk(NK::Try, ln);
+      t->lhs = std::move(e);
+      e = std::move(t);
     }
     return e;
   }
@@ -511,8 +625,11 @@ struct Parser {
     return parse_postfix();
   }
 
-  ExprPtr parse_postfix() {
-    ExprPtr e = parse_primary();
+  ExprPtr parse_postfix() { return parse_postfix_tail(parse_primary(), true); }
+
+  // allow_try 为 false 时在 `?` 前停下, 留给管道的调用插入之后再消费。
+  // 其余后缀（调用/字段/下标）照常解析, 保持原优先级。
+  ExprPtr parse_postfix_tail(ExprPtr e, bool allow_try) {
     for (;;) {
       const Token& x = tok();
       if (x.kind != Token::K::Op) return e;
@@ -555,6 +672,7 @@ struct Parser {
         c->dstar_arg = std::move(dstar_arg);
         e = c;
       } else if (x.text == "?") {
+        if (!allow_try) return e;
         // e?: 失败就把这个值从当前函数返回。放在 postfix 里, 所以
         // `f(x)?.y` 这种能连着写。
         int ln = x.line;
@@ -585,6 +703,36 @@ struct Parser {
         return e;
       }
     }
+  }
+
+  // extern "lib" ["symbol"] [slow] —— 外部函数值。`extern` 是上下文关键字:
+  // 只有后面紧跟字符串字面量时才按 extern 读; `extern(x)` / `extern` 变量
+  // 仍是普通标识符和调用。
+  ExprPtr parse_extern_expr() {
+    Token x = tok();
+    adv();  // extern
+    if (tok().kind != Token::K::Str) err("extern requires a library path");
+    ExprPtr e = mk(NK::Extern, x.line);
+    e->s = tok().text;      // 库路径
+    adv();
+    // 可选的符号名: 有些符号在进程里被别的库占了(典型是 libm 的 sin),
+    // dlsym 会串到那个上面。这时就把 C 侧的符号改成别的名字:
+    //     sin(x: Float) -> Float = extern "libx.so" "vela_sin"
+    if (tok().kind == Token::K::Str) {
+      ExprPtr sym = mk(NK::Str, tok().line);
+      sym->s = tok().text;
+      e->args.push_back(std::move(sym));
+      adv();
+    }
+    // `slow` 说这个调用会阻塞 (sleep / 读盘 / 网络)。标了它就放到 worker
+    // 线程跑, 调度器能切走 —— 不标的话它同步占住整个时间片, 隐式并行直接失效。
+    if (tok().kind == Token::K::Ident && tok().text == "slow") {
+      ExprPtr slow = mk(NK::Bool, tok().line);
+      slow->b = true;
+      e->args.push_back(std::move(slow));
+      adv();
+    }
+    return e;
   }
 
   ExprPtr parse_primary() {
@@ -622,8 +770,19 @@ struct Parser {
         e->s = x.text;
         return e;
       }
+      case Token::K::TypeVar: {
+        // `'T` 在表达式位置读取模板参数: 运行时是本次调用推出来的 Type 值。
+        // 词法把前导单引号去掉了, AST/环境里用带引号的名字, 和变量名区分开。
+        adv();
+        ExprPtr e = mk(NK::Var, x.line);
+        e->s = "'" + x.text;
+        return e;
+      }
       case Token::K::Ident:
       case Token::K::TypeName: {
+        if (x.kind == Token::K::Ident && x.text == "extern" &&
+            peek(1).kind == Token::K::Str)
+          return parse_extern_expr();
         // 构造器 Ok(x) 就是普通call Call(Var("Ok"), [x])
         adv();
         ExprPtr e = mk(NK::Var, x.line);
@@ -641,6 +800,14 @@ struct Parser {
           adv();
           return mk(NK::Nil, x.line);
         }
+        // 内建类型名出现在值位置时是类型值 (Int / List / Fn ...)。它们不是
+        // 普通函数; `Int(3.7)` 的调用由运行时 TypeVal 分支处理。
+        if (builtin_type_name(x.text)) {
+          adv();
+          ExprPtr e = mk(NK::Var, x.line);
+          e->s = x.text;
+          return e;
+        }
         if (x.text == "if") return parse_if();
         if (x.text == "match") return parse_match();
         if (x.text == "for") return parse_for();
@@ -650,35 +817,6 @@ struct Parser {
         // 表达式里的 type(...) 是类型查询; 顶层那个 type 定义在 parse_program
         // 就分走了, 到不了这里。
         if (x.text == "type") return parse_typeof();
-        // extern "libfoo.so" —— 外部函数的值。符号名不写在这里, 取的是这个
-        // 定义自己的名字: 名字是 Vela 侧的事, 符号是 C 侧的事, 两边对齐靠
-        // "定义叫什么, 符号就叫什么"。
-        if (x.text == "extern") {
-          adv();
-          if (tok().kind != Token::K::Str) err("extern requires a library path");
-          ExprPtr e = mk(NK::Extern, x.line);
-          e->s = tok().text;      // 库路径
-          adv();
-          // 可选的符号名: 有些符号在进程里被别的库占了(典型是 libm 的 sin),
-          // dlsym 会串到那个上面。这时就把 C 侧的符号改成别的名字:
-          //     sin(x: Float) -> Float = extern "libx.so" "vela_sin"
-          if (tok().kind == Token::K::Str) {
-            ExprPtr sym = mk(NK::Str, tok().line);
-            sym->s = tok().text;
-            e->args.push_back(std::move(sym));
-            adv();
-          }
-          // `slow` 说这个调用会阻塞 (sleep / 读盘 / 网络)。标了它就放到
-          // worker 线程跑, 调度器能切走 —— 不标的话它同步占住整个时间片,
-          // 隐式并行直接失效。
-          if (tok().kind == Token::K::Ident && tok().text == "slow") {
-            ExprPtr slow = mk(NK::Bool, tok().line);
-            slow->b = true;
-            e->args.push_back(std::move(slow));
-            adv();
-          }
-          return e;
-        }
         // break / continue 是**表达式**, 但永远不产生值 —— 所以它们能出现在
         // `if c then break` 这种位置, 检查器给 Any(join 时被另一边吸收),
         // 编译器直接跳走。不需要 never 类型。
@@ -732,7 +870,7 @@ struct Parser {
     }
     ExprPtr first = parse_expr();
     // ( r with ... ) —— 表达式后面跟 with, 是不可变更新
-    if (is_kw("with")) {
+    if (is_word("with")) {
       adv();
       ExprPtr e = mk(NK::Update, ln);
       e->lhs = first;
@@ -766,6 +904,15 @@ struct Parser {
       adv();
       paren -= 1;
       return mk(NK::List, ln);
+    }
+    // [for ... => expr]：列表推导式；头的子句语法与 for 完全一致。
+    if (tok().kind == Token::K::Kw && tok().text == "for") {
+      ExprPtr f = parse_for();
+      for (const ForClause& c : f->clauses)
+        if (c.is_from) err("comprehension does not support accumulator clauses");
+      expect_op("]", "]");
+      paren -= 1;
+      return f;
     }
     no_range += 1;
     ExprPtr first = parse_expr();
@@ -809,6 +956,44 @@ struct Parser {
       adv();
       paren -= 1;
       return mk(NK::MapLit, ln);   // {} 仍然是空 Map
+    }
+    // {for ... => expr} 是集合推导式；{for ... => key: value} 是字典推导式。
+    // 两者都脱糖成带一个内部累加器的 for（串行、按迭代顺序合并），分别用
+    // set.add / index.set 累积；这样去重和重复键的“后者覆盖”都是确定的。
+    if (tok().kind == Token::K::Kw && tok().text == "for") {
+      ExprPtr f = parse_for();
+      for (const ForClause& c : f->clauses)
+        if (c.is_from) err("comprehension does not support accumulator clauses");
+      std::string aname = "$comp_acc$" + std::to_string(++gensym);
+      ExprPtr accv = mk(NK::Var, ln);
+      accv->s = aname;
+      ForClause ac;
+      ac.pat.k = Pattern::K::Var;
+      ac.pat.name = aname;
+      ac.is_from = true;
+      ExprPtr call = mk(NK::Call, ln);
+      if (is_op(":")) {
+        adv();                                  // :
+        ExprPtr key = f->third;
+        ExprPtr val = parse_expr();
+        expect_op("}", "}");
+        paren -= 1;
+        ac.src = mk(NK::MapLit, ln);
+        call->lhs = builtin_field(ln, "index", "set");
+        call->args.push_back(accv);
+        call->args.push_back(key);
+        call->args.push_back(val);
+      } else {
+        expect_op("}", "}");
+        paren -= 1;
+        ac.src = mk(NK::SetLit, ln);
+        call->lhs = builtin_field(ln, "set", "add");
+        call->args.push_back(accv);
+        call->args.push_back(f->third);
+      }
+      f->clauses.push_back(std::move(ac));
+      f->third = call;
+      return f;
     }
     ExprPtr first = parse_expr();
     if (is_op(":")) {
@@ -862,17 +1047,29 @@ struct Parser {
     adv();
     ExprPtr e = mk(NK::If, ln);
     e->lhs = parse_expr();
-    if (!match_kw("then")) err("if requires `then`");
+    if (!match_word("then")) err("if requires `then`");
     e->rhs = parse_body();
     // then 体是块时, 它的 Dedent 后面紧跟的就是 else 行; 单行体则可能先有一个
     // Newline。两种都把中间的空行吃掉, 但只在下一个有效 token 是 else 时才吃。
+    // `else = ...` / `else: T = ...` 是名为 else 的普通绑定, 不是 else 分支。
     if (paren == 0) {
       while (t[p].kind == Token::K::Newline && p + 1 < t.size() &&
-             t[p + 1].kind == Token::K::Kw && t[p + 1].text == "else") {
+             (t[p + 1].kind == Token::K::Kw || t[p + 1].kind == Token::K::Ident) &&
+             t[p + 1].text == "else" &&
+             !(p + 2 < t.size() && t[p + 2].kind == Token::K::Op &&
+               (t[p + 2].text == "=" || t[p + 2].text == ":"))) {
         adv();
       }
     }
-    if (!match_kw("else")) {
+    // 缩进块之后如果紧跟 `else = ...` / `else: T = ...`, 那是名为 else 的
+    // 普通绑定, 不是 else 分支; 不吞掉它, 让外层块把它当绑定。
+    bool else_binding = is_word("else") && peek(1).kind == Token::K::Op &&
+                        (peek(1).text == "=" || peek(1).text == ":");
+    if (else_binding) {
+      e->third = mk(NK::Nil, ln);
+      return e;
+    }
+    if (!match_word("else")) {
       // 兼容期: 缺 else 就补一个 Nil 字面量节点, 不再报错。
       // 只在这条 if 确实到此为止时补 —— then 体后面直接是行尾 / 块结束 /
       // 外层括号 / 分隔符, 说明没有 else 分支; 别的 token 仍然算语法错,
@@ -959,7 +1156,8 @@ struct Parser {
       bool is_acc = tok().kind == Token::K::Ident &&
                     peek(1).kind == Token::K::Op && peek(1).text == "=";
       // `acc from init` 已经移除, 只认 `acc = init`。
-      if (tok().kind == Token::K::Ident && peek(1).kind == Token::K::Kw &&
+      if (tok().kind == Token::K::Ident &&
+          (peek(1).kind == Token::K::Kw || peek(1).kind == Token::K::Ident) &&
           peek(1).text == "from")
         err("`acc from init` is gone; write `acc = init`");
       if (is_acc) {
@@ -971,11 +1169,11 @@ struct Parser {
         c.is_from = true;
       } else {
         c.pat = parse_pattern();
-        if (!match_kw("in")) err("for clause requires `in`");
+        if (!match_word("in")) err("for clause requires `in`");
         c.src = parse_expr();
         // for 的守卫和 match 分支的守卫用同一个关键字 `if`。`when` 不再占用
         // —— 一个语言里"过滤条件"只有一种写法, 不用记哪个位置用哪个词。
-        if (match_kw("if")) c.guard = parse_expr();
+        if (match_word("if")) c.guard = parse_expr();
       }
       e->clauses.push_back(c);
       if (!match_op(",")) break;
@@ -1198,6 +1396,24 @@ struct Parser {
     return parse_expr();
   }
 
+  // 函数体: 和 parse_body 一样读一个缩进块, 但额外收集块开头的契约子句。
+  // 契约只属于函数, 且必须写在真正的函数体之前:
+  //   f(x) =
+  //     requires x > 0
+  //     ensures retval > 0
+  //     x + 1
+  ExprPtr parse_contract_body(Definition& d) {
+    if (paren != 0 || tok().kind != Token::K::Newline)
+      err("contract clauses require an indented function body");
+    adv();
+    if (tok().kind != Token::K::Indent) err("expected an indented block");
+    adv();
+    ExprPtr b = parse_block(&d.requires_exprs, &d.ensures_expr);
+    if (tok().kind != Token::K::Dedent) err("unterminated block");
+    adv();
+    return b;
+  }
+
   struct Stmt {
     bool    is_bind = false;
     bool    is_join = false;
@@ -1207,9 +1423,12 @@ struct Parser {
   };
 
   // 已经吃掉了 Indent, 解析到 Dedent 之前
-  ExprPtr parse_block() {
+  ExprPtr parse_block(std::vector<ExprPtr>* reqs = nullptr,
+                      ExprPtr* ensures = nullptr) {
     int ln = tok().line;
     std::vector<Stmt> items;
+    const bool contract_mode = reqs != nullptr || ensures != nullptr;
+    bool seen_body = false;
     for (;;) {
       Token::K k = tok().kind;
       if (k == Token::K::Dedent || k == Token::K::Eof) break;
@@ -1217,6 +1436,47 @@ struct Parser {
         adv();
         continue;
       }
+      if (contract_mode && at_contract_clause()) {
+        if (seen_body)
+          err("`" + tok().text + "` must appear before the function body");
+        if (tok().text == "requires") {
+          if (!reqs) err("`requires` is only allowed on a function");
+          adv();
+          reqs->push_back(parse_expr());
+        } else {
+          if (!ensures) err("`ensures` is only allowed on a function");
+          if (*ensures) err("a function can have only one `ensures` clause");
+          adv();
+          // 后置条件的返回值固定叫 retval。主写法是 `ensures retval >= 0`;
+          // 为了平滑旧写法, 也接受 `(retval) => ...` / `retval => ...`,
+          // 但参数名必须是 retval, 由用户另起名字会被拒绝。
+          bool arrow_with_paren =
+              is_op("(") && peek(1).kind == Token::K::Ident &&
+              peek(2).kind == Token::K::Op && peek(2).text == ")" &&
+              peek(3).kind == Token::K::Op && peek(3).text == "=>";
+          bool arrow_bare = tok().kind == Token::K::Ident && tok().text == "retval" &&
+                            peek(1).kind == Token::K::Op && peek(1).text == "=>";
+          if (arrow_with_paren) {
+            if (peek(1).text != "retval")
+              err("ensures parameter is fixed to `retval`; write `ensures retval >= 0`");
+            for (int k = 0; k < 4; ++k) adv();   // ( retval ) =>
+            *ensures = parse_expr();
+          } else if (arrow_bare) {
+            adv();  // retval
+            adv();  // =>
+            *ensures = parse_expr();
+          } else {
+            *ensures = parse_expr();
+          }
+        }
+        if (tok().kind == Token::K::Newline) {
+          adv();
+        } else if (tok().kind != Token::K::Dedent && tok().kind != Token::K::Eof) {
+          err("contract clause must end at a newline");
+        }
+        continue;
+      }
+      seen_body = true;
       Stmt s;
       // `a[i] = v` 是重绑定糖: 展开成 `a = __builtins.index.set(a, i, v)`。
       // Map 走持久化 set, List/Tuple 复制后替换元素; 改的是名字 a 指向的
@@ -1350,7 +1610,9 @@ struct Parser {
       items.push_back(std::move(s));
       if (tok().kind == Token::K::Newline) adv();
     }
-    if (items.empty()) err("empty block: needs at least one binding or an expression");
+    if (items.empty())
+      err(contract_mode ? "function body requires an expression after contract clauses"
+                        : "empty block: needs at least one binding or an expression");
     auto blk = std::make_shared<Block>();
     for (size_t k = 0; k < items.size(); ++k) {
       bool last = k + 1 == items.size();
@@ -1809,7 +2071,8 @@ struct Parser {
       t->name = x.text;
       return t;
     }
-    if (x.kind == Token::K::TypeName || x.kind == Token::K::Ident) {
+    if (x.kind == Token::K::TypeName || x.kind == Token::K::Ident ||
+        (x.kind == Token::K::Kw && builtin_type_name(x.text))) {
       std::string name = x.text;
       adv();
       bool had_paren = false;
@@ -1894,7 +2157,7 @@ struct Parser {
         d.module += expect_name("module name");
       }
     }
-    if (match_kw("as")) {
+    if (match_word("as")) {
       d.alias = expect_name("alias");
     } else if (match_op("(")) {
       paren += 1;
@@ -2110,7 +2373,13 @@ struct Parser {
       return d;
     }
     if (!match_op("=")) err("definition requires =");
-    d.body = parse_body();
+    if (d.is_fn && paren == 0 && tok().kind == Token::K::Newline) {
+      d.body = parse_contract_body(d);
+    } else {
+      if (d.is_fn && at_contract_clause())
+        err("contract clauses require an indented function body");
+      d.body = parse_body();
+    }
     return d;
   }
 
@@ -2179,9 +2448,16 @@ struct Parser {
       while (tok().kind == Token::K::Newline) adv();
       const Token& x = tok();
       if (x.kind == Token::K::Eof) break;
-      if (x.kind == Token::K::Kw && x.text == "import") {
-        prog.imports.push_back(parse_import());
-        continue;
+      // import / export 是上下文关键字: 只有后面确实跟着模块路径 / 导出名时
+      // 才是声明; `import = 1`、`export(x) = x` 仍是普通定义, 裸表达式里的
+      // `import` / `export` 仍是普通名字。
+      if (is_word("import")) {
+        const Token& n = peek(1);
+        if (n.kind == Token::K::Str || n.kind == Token::K::Ident ||
+            n.kind == Token::K::TypeName) {
+          prog.imports.push_back(parse_import());
+          continue;
+        }
       }
       if (x.kind == Token::K::Kw && x.text == "type") {
         // 顶层 type 的消歧: 类型定义的名字必须是类型名(大写开头) ——
@@ -2198,9 +2474,12 @@ struct Parser {
         prog.types.push_back(parse_type_def());
         continue;
       }
-      if (x.kind == Token::K::Kw && x.text == "export") {
-        parse_export(prog.exports, prog.export_lines);
-        continue;
+      if (is_word("export")) {
+        const Token& n = peek(1);
+        if (n.kind == Token::K::Ident || n.kind == Token::K::TypeName) {
+          parse_export(prog.exports, prog.export_lines);
+          continue;
+        }
       }
       if (looks_like_definition()) prog.defs.push_back(parse_definition());
       else                        prog.defs.push_back(parse_expr_stmt());

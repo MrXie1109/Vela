@@ -51,7 +51,7 @@ extern int bc_run_file(const std::string& path) VELA_WEAK;
 
 namespace {
 
-const char* const kVersion = "vela 0.3.0";
+const char* const kVersion = "vela 0.4.0";
 
 const char* const kUsage =
     "usage:\n"

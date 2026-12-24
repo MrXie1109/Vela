@@ -1,2 +1,1 @@
-print(Str(Bool(0)))
-print(Str(Bool("true")))
+print(Str(char_code("A")))

@@ -1,0 +1,7 @@
+# 95 type_narrowing_bad
+# 收窄后假分支的 x 是 Str; x + 1 因此是 Str, 不再是无法判断的 Any。
+
+bad(x: Int | Str) -> Int =
+  if type(x) == Int then x else x + 1
+
+main() = print(Str(bad(1)))

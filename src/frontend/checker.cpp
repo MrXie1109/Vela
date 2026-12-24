@@ -584,6 +584,8 @@ struct Checker {
   // 说不出一律返回什么类型, 所以返回类型在这里再登记一份。
   std::map<std::string, TP> conv_ret;
   std::vector<std::map<std::string, TP>> scopes;
+  // `?>` 右侧调用第一个实参的占位类型: 左侧是 Result(T) 时是 T, 否则是左侧类型。
+  std::vector<TP> pipe_holes;
   // 带标注的变量: 同名再次绑定(没有新标注)时必须还能被这个类型收下；
   // 显式重新标注 `a: Str = ...` 则允许换类型。未标注的变量不进这里, 视为 Any。
   std::vector<std::map<std::string, TP>> declared;
@@ -1234,6 +1236,7 @@ struct Checker {
   TP infer_var(const ExprPtr& e);
   TP infer_call(const ExprPtr& e);
   TP infer_bin(const ExprPtr& e);
+  TP infer_if(const ExprPtr& e);
   TP infer_block(const std::shared_ptr<Block>& b, const TP& want = nullptr);
   TP infer_for(const ExprPtr& e);
   TP infer_match(const ExprPtr& e);
@@ -1241,6 +1244,31 @@ struct Checker {
   TP infer_field(const ExprPtr& e);
   TP infer_record(const ExprPtr& e);
   TP infer_update(const ExprPtr& e);
+
+  // ---- 条件里的类型收窄 ----
+  //
+  // `if type(x) == T then ... else ...`: 运行时的 type() 检查让 x 在真分支
+  // 就是 T、在假分支不再含 T。这里把判断翻译成两个分支各自的作用域覆盖,
+  // 只对能静态说清的类型名 (内置类型 / List / Map / Set / Tuple / Record /
+  // Range / Fn) 生效; 推不出来的类型仍按 Any 放行。
+  struct Narrowing {
+    std::map<std::string, TP> yes;   // true 分支
+    std::map<std::string, TP> no;    // false 分支
+  };
+  TP local_type(const std::string& n) {
+    if (TP t = find_local(n)) return t;
+    auto it = top_vals.find(n);
+    return it == top_vals.end() ? nullptr : it->second;
+  }
+  bool matches_runtime_type(const TP& t, const std::string& n);
+  TP narrow_yes(const TP& cur, const std::string& name);
+  TP narrow_no(const TP& cur, const std::string& name);
+  TP intersect_narrow(const TP& a, const TP& b);
+  bool type_query_var(const ExprPtr& e, std::string& var);
+  bool runtime_type_expr(const ExprPtr& e, std::string& name);
+  Narrowing condition_narrow(const ExprPtr& e);
+  void apply_narrowing(const std::map<std::string, TP>& nw);
+  TP infer_narrowed(const ExprPtr& body, const std::map<std::string, TP>& nw);
 
   // 把被导入文件读进来, 记下 export 名单和全部顶层定义名。失败就返回, 不报错。
   void read_imported_module(const std::string& spec, const std::string& alias);
@@ -1520,8 +1548,23 @@ struct Checker {
     }
     if (!d.vararg.empty()) scopes.back()[d.vararg] = t_list(t_any());
     if (!d.kwarg.empty()) scopes.back()[d.kwarg] = t_map(t_base("Str"), t_any());
+    // 模板参数在函数体/契约里可读，值是 Type。名字带前导单引号，和普通变量
+    // 不冲突；实参推出来的具体类型由运行时绑定。
+    std::set<std::string> tnames;
+    for (const auto& r : d.param_type_refs) ref_vars(r, tnames);
+    ref_vars(d.return_ref, tnames);
+    for (const std::string& n : tnames) scopes.back()["'" + n] = t_base("Type");
     for (size_t k = 0; k < d.param_defaults.size(); ++k)
       if (d.param_defaults[k]) infer(d.param_defaults[k]);
+    // 前置条件在函数体之前求值: 作用域里只有形参和默认值, 看不到函数体的
+    // 局部绑定。条件必须是 Bool (推不出来的 Any 放行, 不误报)。
+    for (const ExprPtr& cond : d.requires_exprs) {
+      reject_control(cond, "a contract condition", cond ? cond->line : d.line);
+      TP ct = infer(cond);
+      if (!is_any(ct) && !(ct->k == Ty::K::Base && ct->name == "Bool"))
+        report(cond ? cond->line : d.line,
+               "requires condition of " + d.name + " must be Bool, got " + ty_str(ct));
+    }
     auto it = sigs.find(d.name);
     // 重载: 找**这一条**定义对应的签名。用 sigs[name] 那个(重载集的头)会拿
     // 别的重载的返回类型来检查这条的体 —— 第二个 `g(a,b) -> Str` 会被按
@@ -1529,8 +1572,15 @@ struct Checker {
     const Sig* self = ptr_of_own_sig(it, d);
     bool has_ret = self && self->has_ret;
     // 返回标注同时是体的期望类型: 体是 [] 时才知道要 List(T)。
-    TP got = infer(d.body, has_ret ? self->ret : nullptr);
-    if (has_ret) {
+    // `-> Nil` 的函数不取尾表达式的值: 尾表达式仍求值(副作用照跑), 但结果
+    // 被丢掉, 函数总返回 Nil。所以不能拿 Nil 去要求体, 也不做兼容检查。
+    const TP got = infer(d.body, (has_ret && !(self->ret->k == Ty::K::Base &&
+                                               self->ret->name == "Nil"))
+                                     ? self->ret
+                                     : nullptr);
+    const bool nil_ret = has_ret && self->ret->k == Ty::K::Base &&
+                         self->ret->name == "Nil";
+    if (has_ret && !nil_ret) {
       const TP& want = self->ret;
       std::string why;
       if (!compat(want, got, &why)) {
@@ -1540,6 +1590,17 @@ struct Checker {
         if (!why.empty()) os << " (" << why << ")";
         report(d.line, os.str());
       }
+    }
+    // 后置条件在函数体之后求值。返回值固定绑定为 `retval`; 没写返回标注时
+    // 用函数体推出来的类型, 推不出来就是 Any (照常放行)。
+    if (d.ensures_expr) {
+      reject_control(d.ensures_expr, "a contract condition", d.ensures_expr->line);
+      TP rv = (has_ret && self) ? self->ret : got;
+      scopes.back()["retval"] = rv;
+      TP ct = infer(d.ensures_expr);
+      if (!is_any(ct) && !(ct->k == Ty::K::Base && ct->name == "Bool"))
+        report(d.ensures_expr->line,
+               "ensures condition of " + d.name + " must be Bool, got " + ty_str(ct));
     }
     scopes.clear();
     declared.clear();
@@ -1968,7 +2029,11 @@ TP Checker::infer_for(const ExprPtr& e) {
       elem = src->args[0];
     }
     bind_in_current(c.pat, elem);
-    if (c.guard) infer(c.guard);
+    if (c.guard) {
+      infer(c.guard);
+      // 守卫为真才进入这一轮和后面的子句: 和 if 的真分支一样收窄。
+      apply_narrowing(condition_narrow(c.guard).yes);
+    }
   }
   TP body = infer(e->third);
   pop();
@@ -1997,7 +2062,11 @@ TP Checker::infer_match(const ExprPtr& e) {
     }
     push();
     bind_in_current(arm.pat, scrut);
-    if (arm.guard) infer(arm.guard);
+    if (arm.guard) {
+      infer(arm.guard);
+      // guard 为真才执行这一支: 类型测试同样收窄该分支的变量。
+      apply_narrowing(condition_narrow(arm.guard).yes);
+    }
     TP bt = infer(arm.body);
     pop();
     if (!acc) {
@@ -2089,6 +2158,191 @@ TP Checker::infer_update(const ExprPtr& e) {
   return t_any();
 }
 
+// ---------------- 条件里的类型收窄 ----------------
+
+bool Checker::matches_runtime_type(const TP& t, const std::string& n) {
+  if (!t) return false;
+  if (t->k == Ty::K::Union) {
+    for (const auto& b : t->args)
+      if (matches_runtime_type(b, n)) return true;
+    return false;
+  }
+  if (n == "Int" || n == "Float" || n == "Str" || n == "Bytes" || n == "Bool" ||
+      n == "Nil")
+    return t->k == Ty::K::Base && t->name == n;
+  if (n == "List") return t->k == Ty::K::List;
+  if (n == "Map") return t->k == Ty::K::Map;
+  if (n == "Set") return t->k == Ty::K::Set;
+  if (n == "Tuple") return t->k == Ty::K::Tup;
+  if (n == "Record")
+    return t->k == Ty::K::Rec ||
+           (t->k == Ty::K::Named && rec_fields(t) != nullptr);
+  if (n == "Range") return t->k == Ty::K::Named && t->name == "Range";
+  if (n == "Fn") return t->k == Ty::K::Fn;
+  return t->k == Ty::K::Named && t->name == n;
+}
+
+TP Checker::narrow_yes(const TP& cur, const std::string& name) {
+  if (!cur) return cur;
+  if (cur->k == Ty::K::Union) {
+    std::vector<TP> bs;
+    for (const auto& b : cur->args)
+      if (matches_runtime_type(b, name)) bs.push_back(b);
+    // 这是不可达分支: 保持原类型, 不凭空造一个可能误导的类型。
+    if (bs.empty()) return cur;
+    return t_union(bs);
+  }
+  if (is_any(cur)) {
+    if (is_builtin_type_name(name)) return t_base(name);
+    if (name == "List") return t_list(t_any());
+    if (name == "Map") return t_map(t_any(), t_any());
+    if (name == "Set") return t_set(t_any());
+    // Tuple / Record / Range / Fn 只能从已有的具体类型里收窄; 从 Any 推不出
+    // 元素或字段, 保持 Any 更诚实。
+    return cur;
+  }
+  return cur;
+}
+
+TP Checker::narrow_no(const TP& cur, const std::string& name) {
+  if (!cur) return cur;
+  if (cur->k == Ty::K::Union) {
+    std::vector<TP> bs;
+    for (const auto& b : cur->args)
+      if (!matches_runtime_type(b, name)) bs.push_back(b);
+    // 把所有分支都排除了 = 这个 else 不可达。保持原类型, 避免空联合。
+    if (bs.empty()) return cur;
+    return t_union(bs);
+  }
+  return cur;
+}
+
+TP Checker::intersect_narrow(const TP& a, const TP& b) {
+  if (!a) return b;
+  if (!b) return a;
+  if (is_any(a)) return b;
+  if (is_any(b)) return a;
+  if (same_type(a, b)) return a;
+  if (a->k == Ty::K::Union) {
+    std::vector<TP> bs;
+    for (const auto& x : a->args) {
+      TP m = intersect_narrow(x, b);
+      if (m) bs.push_back(m);
+    }
+    return bs.empty() ? b : t_union(bs);
+  }
+  if (b->k == Ty::K::Union) return intersect_narrow(b, a);
+  if (compat(a, b, nullptr)) return a;
+  if (compat(b, a, nullptr)) return b;
+  return a;
+}
+
+bool Checker::type_query_var(const ExprPtr& e, std::string& var) {
+  if (!e || e->kind != NK::TypeOf || !e->lhs || e->lhs->kind != NK::Var) return false;
+  var = e->lhs->s;
+  return true;
+}
+
+bool Checker::runtime_type_expr(const ExprPtr& e, std::string& name) {
+  if (!e) return false;
+  // 类型值可以和类型名比较 (`type(x) == Int`), 也可以和同名类型字符串
+  // 比较 (`type(x) == "Int"`, 见规范 8.3 的兼容比较)。
+  if (e->kind == NK::Var) {
+    const std::string& n = e->s;
+    // 类型名在值位置可以被同名局部变量遮住; 这时它不是一个类型值。
+    if (find_local(n)) return false;
+  } else if (e->kind != NK::Str) {
+    return false;
+  }
+  const std::string& n = e->s;
+  if (is_builtin_type_name(n) || n == "List" || n == "Map" || n == "Set" ||
+      n == "Tuple" || n == "Record" || n == "Range" || n == "Fn") {
+    name = n;
+    return true;
+  }
+  return false;
+}
+
+Checker::Narrowing Checker::condition_narrow(const ExprPtr& e) {
+  Narrowing out;
+  if (!e) return out;
+  if (e->kind == NK::Un && e->s == "!") {
+    Narrowing in = condition_narrow(e->lhs);
+    out.yes = std::move(in.no);
+    out.no = std::move(in.yes);
+    return out;
+  }
+  if (e->kind != NK::Bin) return out;
+  if (e->s == "&&" || e->s == "||") {
+    Narrowing a = condition_narrow(e->lhs);
+    Narrowing b = condition_narrow(e->rhs);
+    // 合取: 真分支同时满足两边, 可以取交集; 假分支不知道是哪一边假, 不收窄。
+    // 析取: 假分支同时不满足两边, 取交集; 真分支不知道是哪一边真, 不收窄。
+    const std::map<std::string, TP>& x = (e->s == "&&") ? a.yes : a.no;
+    const std::map<std::string, TP>& y = (e->s == "&&") ? b.yes : b.no;
+    std::map<std::string, TP> merged = x;
+    for (const auto& kv : y) {
+      auto it = merged.find(kv.first);
+      if (it == merged.end()) merged[kv.first] = kv.second;
+      else it->second = intersect_narrow(it->second, kv.second);
+    }
+    if (e->s == "&&") out.yes = std::move(merged);
+    else out.no = std::move(merged);
+    return out;
+  }
+  if (e->s != "==" && e->s != "!=") return out;
+  std::string var, name;
+  if (!((type_query_var(e->lhs, var) && runtime_type_expr(e->rhs, name)) ||
+        (type_query_var(e->rhs, var) && runtime_type_expr(e->lhs, name))))
+    return out;
+  TP cur = local_type(var);
+  if (!cur) return out;
+  if (e->s == "==") {
+    out.yes[var] = narrow_yes(cur, name);
+    out.no[var] = narrow_no(cur, name);
+  } else {
+    out.yes[var] = narrow_no(cur, name);
+    out.no[var] = narrow_yes(cur, name);
+  }
+  return out;
+}
+
+TP Checker::infer_narrowed(const ExprPtr& body,
+                           const std::map<std::string, TP>& nw) {
+  if (!body) return t_base("Nil");
+  if (nw.empty()) return infer(body);
+  push();
+  apply_narrowing(nw);
+  TP r = infer(body);
+  pop();
+  return r;
+}
+
+void Checker::apply_narrowing(const std::map<std::string, TP>& nw) {
+  for (const auto& kv : nw) {
+    if (!local_type(kv.first)) continue;
+    scopes.back()[kv.first] = kv.second;
+    // 带标注的变量在收窄分支里再赋值时, 应以收窄后的类型为准; 否则
+    // `n = n + 1` 会把 n 又写回宽联合类型, 白白失去收窄。没有标注的
+    // 变量仍按原规则可重新绑定成别的类型, 不为收窄额外加限制。
+    if (find_declared(kv.first)) declared.back()[kv.first] = kv.second;
+  }
+}
+
+TP Checker::infer_if(const ExprPtr& e) {
+  infer(e->lhs);
+  Narrowing nw = condition_narrow(e->lhs);
+  TP a = infer_narrowed(e->rhs, nw.yes);
+  TP b = infer_narrowed(e->third, nw.no);
+  // 能合并的合并 (Int/Float 推 Float, 同类型就是它本身), 合不了就是
+  // 联合类型: `if c then 1 else "s"` 的类型是 Int | Str, 不是错误。
+  // 缺 else 时 parser 补的是 Nil, 所以 `if c then 1` 就是 Int | Nil ——
+  // Nil 不特殊, 走同一条路。
+  TP j = join(a, b);
+  if (j) return j;
+  return t_union(std::vector<TP>{a, b});
+}
+
 TP Checker::infer(const ExprPtr& e, const TP& want) {
   if (!e) return t_base("Nil");
   switch (e->kind) {
@@ -2097,6 +2351,21 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     case NK::Float: return t_base("Float");
     case NK::Str:   return t_base("Str");
     case NK::Bytes: return t_base("Bytes");
+    case NK::PipeHole:
+      return pipe_holes.empty() ? t_any() : pipe_holes.back();
+    case NK::PipeBind: {
+      // `a ?> f(b)`: f 收到的是 a 的 Ok 载荷（或普通值）；整个 bind 的结果
+      // 是右侧调用的结果（通常是 Result），不会在这里自动展开/返回。
+      TP lt = infer(e->lhs);
+      TP inner = lt ? lt : t_any();
+      if (lt && lt->k == Ty::K::Named && lt->name == "Result" &&
+          !lt->args.empty())
+        inner = lt->args[0];
+      pipe_holes.push_back(inner);
+      TP rt = infer(e->rhs);
+      pipe_holes.pop_back();
+      return rt;
+    }
     case NK::Bool:  return t_base("Bool");
     case NK::Var:   return infer_var(e);
     case NK::Call:  return infer_call(e);
@@ -2109,18 +2378,7 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     case NK::Lambda: return infer_lambda(e, want);
     case NK::Match:  return infer_match(e);
     case NK::For:    return infer_for(e);
-    case NK::If: {
-      infer(e->lhs);
-      TP a = e->rhs ? infer(e->rhs) : t_base("Nil");
-      TP b = e->third ? infer(e->third) : t_base("Nil");
-      // 能合并的合并 (Int/Float 推 Float, 同类型就是它本身), 合不了就是
-      // 联合类型: `if c then 1 else "s"` 的类型是 Int | Str, 不是错误。
-      // 缺 else 时 parser 补的是 Nil, 所以 `if c then 1` 就是 Int | Nil ——
-      // Nil 不特殊, 走同一条路。
-      TP j = join(a, b);
-      if (j) return j;
-      return t_union(std::vector<TP>{a, b});
-    }
+    case NK::If: return infer_if(e);
     case NK::List: {
       // 空字面量 [] 的类型由上下文决定: 期望是 List(T) 就给它 List(T),
       // 没有上下文才是 List(Any)。这是给"空列表能传给 f(xs: List(Int))"
@@ -2208,8 +2466,11 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     // 这里只是占位, 让 -Wswitch 闭嘴并且不崩。别当定论。
     case NK::Try: {
       // `e?` 的值是 e 里包着的那个: Result(T) 给 T, 别的给 Any。
+      // 只有 Result 会被运行时解包; 其它带类型实参的命名类型不能拿第一个
+      // 实参冒充"包着的值"。
       TP inner = infer(e->lhs, want);
-      if (inner && inner->k == Ty::K::Named && !inner->args.empty())
+      if (inner && inner->k == Ty::K::Named && inner->name == "Result" &&
+          !inner->args.empty())
         return inner->args[0];
       return t_any();
     }

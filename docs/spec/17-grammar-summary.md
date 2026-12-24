@@ -43,20 +43,25 @@ parameters are names; there is no separate declaration for them.
 ## 17.4 Definitions
 
 ```ebnf
-definition  = ident "(" [ params ] ")" [ "->" type ] "=" body
+definition  = ident "(" [ params ] ")" [ "->" type ] "=" [ contract { contract } ] body
             | ident ":" type "=" expr
             | ident "=" expr ;
+contract    = "requires" expr | "ensures" expr ;
 params      = param { "," param } [ "*" ident ] [ "..." ident ]
             | "*" ident [ "..." ident ]
             | "..." ident ;
 param       = ident [ ":" type ] [ "=" expr ] ;
 ```
 
+17.4.1 Contract clauses appear only at the start of an indented function body,
+before any binding or expression; there is at most one `ensures`, and `retval`
+is its fixed return-value name (8.14).
+
 ## 17.5 Expressions
 
 ```ebnf
 expr        = pipe ;
-pipe        = or { "|>" postfix } ;
+pipe        = or { ( "|>" | "?>" ) postfix } [ "?" ] ;
 or          = and { "||" and } ;
 and         = cmp { "&&" cmp } ;
 cmp         = bor { ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bor } ;
@@ -75,6 +80,7 @@ call        = "(" [ expr { "," expr } ] ")" ;
 primary     = literal
             | ident
             | TypeName
+            | TypeVar
             | "(" expr ")"
             | "(" expr "," expr { "," expr } ")"
             | "(" field-init { "," field-init } ")"
@@ -86,6 +92,9 @@ primary     = literal
             | "{" expr ":" expr { "," expr ":" expr } "}"
             | "{" expr { "," expr } "}"
             | lambda | match-expr | for-expr | while-expr | if-expr
+            | "[" "for" for-clauses "=>" expr "]"
+            | "{" "for" for-clauses "=>" expr "}"
+            | "{" "for" for-clauses "=>" expr ":" expr "}"
             | typeof-expr | break-expr | continue-expr | block ;
 
 field-init  = ident ":" expr ;
@@ -122,6 +131,26 @@ literal.
 17.5.6 `e?` is the postfix try operator: if `e` is an `Err`, that value is
 returned from the enclosing function. It chains like any other postfix operator,
 so `f(x)?.y` parses.
+
+17.5.7 `?>` is a bind pipe: `x ?> f(a)` calls `f(v, a)` when `x=Ok(v)`,
+short-circuits to `Err(e)` when `x=Err(e)`, and passes an ordinary value to
+`f(x, a)`; the chain's result is a `Result` (8.10.5). `?>` associates to the
+left; when every step returns `Result`, `foo(42) ?> bar ?> xyz("hi")` is
+conceptually `xyz(bar(foo(42)?)?, "hi")`. A `?` after the whole `?>` chain
+applies to that whole chain: `foo(42) ?> bar ?> xyz("hi")?` is
+`(foo(42) ?> bar ?> xyz("hi"))?` (8.10.6); intermediate steps do not take `?`.
+After a plain `|>`, `?` is the ordinary postfix try: `x |> f(a)?` is
+`(x |> f(a))?`; in `x |> f |> g?` the `?` applies only to the final step, and
+an `Err` from `f(x)` is passed as an ordinary argument to `g` (8.10.7).
+
+17.5.8 A type variable declared by a function signature may be written as `'T`
+in value position in its body, contracts and default expressions (7.10.6,
+7.10.7); it evaluates to the concrete Type value for that call.
+
+17.5.9 Comprehensions: `[for ... => e]` is a list, `{for ... => e}` is a set,
+and `{for ... => k: v}` is a map (8.9a). The `for` header is the same as in a
+`for` expression; accumulator clauses are not allowed. Set/map comprehensions
+accumulate in iteration order, with later duplicate keys winning.
 
 ## 17.6 Lambda and control flow
 
@@ -283,6 +312,6 @@ references and no lifetimes.
 values.
 
 17.11.7 **A pipe does not cross lines** (6.6.1): a `NEWLINE` ends a `pipe`, so
-`|>` on the next line is a syntax error.
+`|>` or `?>` on the next line is a syntax error.
 
 17.11.8 **`if` is the guard keyword for both `for` and `match`** (6.8.2, 6.8.6).

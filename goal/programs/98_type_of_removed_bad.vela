@@ -1,0 +1,4 @@
+# 98 type_of_removed_bad
+# type_of(x) 已移除：类型名用 Str(type(x)) 得到。
+
+main() = print(Str(type_of(42)))

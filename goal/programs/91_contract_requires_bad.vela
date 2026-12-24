@@ -1,0 +1,10 @@
+# 91 contract_requires_bad
+# 前置条件不成立: ContractError, 不再执行函数体。
+
+first_n(n: Int) -> List(Int) =
+  requires n >= 0
+  ensures length(retval) == n
+  [1..n]
+
+main() =
+  print(Str(first_n(-1)))

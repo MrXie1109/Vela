@@ -127,11 +127,31 @@ vela> make() -> 'T = 1
 TypeError: type parameter 'T of make is not determined by any argument
 ```
 
+Template parameters can also be read in the body, contracts and default
+expressions: `'T` is a Type value inferred for this call from the arguments.
+Nested annotations such as `List('T)` infer from the elements; when nothing can
+be inferred (for example an empty container), the value is `Any`.
+
+[//]: # (language/type_params_read.vela)
+```console
+vela> describe(n: 'T) = print('T)
+describe = fn('T) -> Any
+vela> describe(42)
+Int
+vela> describe("hi")
+Str
+vela> head_type(xs: List('T)) = print('T)
+head_type = fn(List('T)) -> Any
+vela> head_type([1, 2])
+Int
+```
+
 ### Types are first-class
 
-A type name like `Int` is a **value**, so it can be passed and called. With no
-arguments it gives that type's zero value; with one argument it converts. Because
-a type is an ordinary value, a parameter can decide the return type:
+A built-in type name like `Int` is a **reserved word** and a Type value (not a
+built-in function): it can be passed and called. With no arguments it gives that
+type's zero value; with one argument it converts. Because a type is an ordinary
+value, a parameter can decide the return type:
 
 [//]: # (language/07.vela)
 ```console
@@ -175,6 +195,9 @@ rather than erased to `Any`.
 
 Zero values are the obvious ones: `Int()` is `0`, `Str()` is `""`, `List()` is
 `[]`, `Map()` is `{}`, `Set()` is `{/}`. Records and ADTs have no obvious zero, so those error.
+One argument converts: `Int(3.7)` is `3`, `Float(2)` is `2.0`, `Str(42)` is
+`"42"`, and `Bool(1)` is `true`. These are Type-value calls, not builtin
+functions.
 
 ### String interpolation
 
@@ -298,7 +321,26 @@ hypot = fn(Any, Any) -> Any
 ```
 
 A multi-step body is an indented block; the last expression is the result.
-Lambdas are the same shape with a leading `fn`:
+
+If a function declares `-> Nil`, its last expression is still evaluated for side
+effects, but its value is discarded and the function returns `Nil`; there is no
+need to append an extra `Nil`. A function without a return annotation still
+returns its tail expression's value.
+
+[//]: # (language/nil_return.vela)
+```console
+vela> show() -> Nil =
+  ...   print("hi")
+  ...   42
+show = fn() -> Nil
+vela> show()
+hi
+vela> type(show())
+hi
+= Nil
+```
+
+Lambda bodies are the same shape with a leading `fn`:
 
 [//]: # (language/14.vela)
 ```console
@@ -344,6 +386,35 @@ positional and keyword arguments).
 
 Tail calls are optimized, and deep non-tail recursion is fine too — execution
 state lives on the heap, not the C stack.
+
+### Contracts
+
+A function body may begin with contracts: `requires` is a precondition and
+`ensures` is a postcondition. The return value in a postcondition is always
+named `retval`; the user does not choose a parameter name for it:
+
+```vela
+import std.math
+
+abs(n: Float) -> Float =
+  requires !math.is_nan(n)
+  ensures retval >= 0
+  if n >= 0 then n else -n
+
+first_n(n: Int) -> List(Int) =
+  requires n >= 0
+  ensures length(retval) == n
+  [1..n]
+```
+
+`requires` is evaluated before entering the body; `ensures` is evaluated after
+the body has produced its result, which is bound to `retval`. Conditions must
+be `Bool`. If a precondition or postcondition fails, the program terminates
+with `ContractError`, printing a call stack and a diagnostic pointing at the
+failing clause; the body does not continue, and no catchable exception value is
+produced. A function may have several `requires` clauses and at most one
+`ensures`; they sit at the body's indentation level and must precede every
+binding or expression of the body.
 
 **Functions may reference each other regardless of order**; **values may not**.
 `a = b + 1` with `b` defined later is an error, and a function cannot see a value
@@ -463,7 +534,8 @@ vela> type(Ok("s"))
 = Ok
 ```
 
-Type parameters exist only for the checker; nothing is instantiated at runtime.
+Type parameters are not instantiated at runtime: they serve the checker and can
+be read as the Type value inferred for the current call (see "Type parameters").
 
 ### List and Range
 
@@ -610,6 +682,24 @@ vela> if c > 0 then 1 else "s"
 A missing `else` means `else Nil`, so the type is `Int | Nil`. Branches of
 different types are legal — the result is a **union**.
 
+Inside an `if` condition, `type(x) == T` (or `type(x) == "T"`, `type(x) != T`,
+or the reversed comparison) **narrows** `x`: the true branch drops union arms
+that cannot be `T`, and the false branch drops `T`. The following therefore
+passes the type checker (`length` also accepts `List`):
+
+```vela
+bar(n: Int | List) -> Int =
+  if type(n) == Int then n else length(n)
+```
+
+The type names usable for narrowing are `Int`, `Float`, `Str`, `Bool`, `Bytes`,
+`List`, `Map`, `Set`, `Tuple`, `Record`, `Range`, and `Fn`. The true branches
+of `&&`, the false branches of `||`, and `!` combine the narrowing accordingly;
+conditions without a type test do not change types. An `if` guard on a `match`
+arm or `for` clause narrows for the remainder of that arm/clause when it is
+true. Narrowing only changes the static type of that name inside the current
+branch scope, never the runtime value.
+
 ### match
 
 [//]: # (language/23.vela)
@@ -652,6 +742,39 @@ Four shapes: map, filter (an `if` guard), accumulate (`acc =`), and zip (several
 tuple and so does the whole loop. A custom lazy iterator can zip with a List:
 each source yields one element per round and custom iterators stay serial. For a
 cartesian product, nest the loops.
+
+### Comprehensions
+
+Lists, sets and maps can be built with a `for` header inside brackets:
+
+[//]: # (language/comprehensions.vela)
+```console
+vela> [for x in 1..5 => x * x]
+= [1, 4, 9, 16, 25]
+vela> [for x in 1..8 if x % 2 == 0 => x]
+= [2, 4, 6, 8]
+vela> {for x in [1, 2, 2, 3] => x % 3}
+= {0, 1, 2}
+vela> {for i in 1..4 => Str(i): i * i}
+= {"1": 1, "4": 16, "2": 4, "3": 9}
+```
+
+- `[for ... => e]` is a list comprehension, equivalent to `for ... => e` with
+  the same header; it preserves iteration order. The empty result is `[]`.
+- `{for ... => e}` is a set comprehension; duplicates are removed and the empty
+  result is `{/}`.
+- `{for ... => k: v}` is a map (dictionary) comprehension; for duplicate keys
+  the **later** entry in iteration order wins. The empty result is `{}`.
+
+The clauses are exactly those of `for`: pattern destructuring, `if` guards,
+multiple `in` clauses (zip) and custom iterators. Accumulator clauses are not
+allowed (use `for ... , acc = ...` to fold). Several `in` clauses still zip;
+use nested comprehensions for a cartesian product.
+
+A comprehension has its own scope; loop variables do not leak and outer
+variables are read-only. List comprehensions use the same implicit parallelism
+as `for`; set/map comprehensions run serially as accumulator forms so
+deduplication and last-key-wins are deterministic.
 
 ### break and continue
 
@@ -727,6 +850,37 @@ vela> [1, 2, 3, 4] |> core.filter(fn(x) = x % 2 == 0) |> core.map(fn(x) = x * x)
 
 `a |> f(b)` is `f(a, b)`. A pipe line continues while `|>` sits at the end of the
 line.
+
+`?` is the ordinary postfix try and applies to the pipe call of the step where it
+is written:
+
+- `x |> f? |> g` is `g(f(x)?)`;
+- `x |> f |> g?` is `g(f(x))?`;
+- `x? |> f |> g` is `g(f(x?))`.
+
+The single-step `x |> f(a)?` is `(x |> f(a))?` and is valid. Note that
+`x |> f |> g?` applies `?` only to the final step: if `f(x)` returns `Err`, the
+chain does not stop early; `Err` is passed as the ordinary first argument to
+`g`, which normally gives a checker `TypeError` or a runtime `RuntimeError`.
+Use `?>` for chained error propagation.
+
+`?>` is the **error-propagating pipe** (a bind): for `a ?> f(b)`,
+
+- if `a` is `Ok(x)`, call `f(x, b)`;
+- if `a` is `Err(e)`, the whole `?>` chain short-circuits to `Err(e)` and the
+  right-hand call does not run;
+- otherwise `a` is an ordinary value and `f(a, b)` is called.
+
+The right-hand call's result is the result of the step (normally a `Result`); it
+is not unwrapped automatically. Thus `foo(42) ?> bar ?> xyz("hi")` yields a
+`Result`; when every step returns `Result`, it is conceptually
+`xyz(bar(foo(42)?)?, "hi")`.
+
+To get the success value directly (and return from the current function on
+failure), put one `?` after the whole chain: `foo(42) ?> bar ?> xyz("hi")?`,
+which is `(foo(42) ?> bar ?> xyz("hi"))?`. That `?` applies to the **whole
+chain**, not just the final `xyz("hi")`; `?>` itself handles the intermediate
+propagation and short-circuiting.
 
 ---
 
@@ -909,7 +1063,7 @@ argument.
 
 | Module | Contents |
 |---|---|
-| global | `length` `append` `Str` `print` `assert` `format` `char_code` `char_from` |
+| global builtins | `length` `append` `format` `format_value` `type` `print` `assert` `panic` `char_code` `char_from` |
 | `string` | `split` `join` `trim` `upper` `lower` `replace` `starts_with` `ends_with` `contains` `chars` `parse_int` `parse_float` |
 | `math` | `abs` `min` `max` `floor` `ceil` `round` `sqrt` `pow` |
 | `json` | `parse` `stringify` `pretty` `get_path` `merge` |
@@ -938,6 +1092,13 @@ argument.
 | `cli` | `parser` `flag` `option` `parse` `parse_args` `parse_argv` `parse_env` `help_text` `format_help` `get_flag` `get_option` `positionals` `wants_help` `parsed_flag` `parsed_option` |
 | `log` | `logger` `debug` `info` `warn` `error` `log` `render` `enabled` `level_name` `parse_level` `should_log` `target_for` `format_line` `render_line` `set_level` `set_target` `set_time` `set_clock` `set_template` `emit` |
 | `process` | `run` `run_argv` `shell` `run_raw` `is_success` `require_ok`; `ProcessResult` methods `success` `check` |
+
+The table above is a quick index of module exports. The complete host-builtin
+table (including dotted builtins such as `list.sort_by`, `map.get` and
+`time.sleep_ms`, with arity, blocking class and side effects) is in the
+specification, [16.2 The builtin table](spec/16-stdlib.md#162-the-builtin-table).
+`Int`, `Str`, `List` and the other built-in types are Type values, not builtin
+functions; `Int(x)` and friends are calls of a Type value.
 
 The collection is always the first argument: `core.map(xs, f)`, `core.has(m, k)`,
 `string.split(s, sep)`. An operation that cannot fail returns `T`; one that can
@@ -1015,6 +1176,7 @@ TypeError: call to add: argument 1 expects Int, got Str
 | `SyntaxError` | the line could not be parsed |
 | `TypeError` | a type mismatch (call, return, field) |
 | `RuntimeError` | something failed while running (divide by zero, out of range, no `match` arm) |
+| `ContractError` | a `requires` / `ensures` contract failed (with call stack and failing clause) |
 
 An error raised inside the standard library points at the library's own file, for
 example `lib/std/string.vela`. Common messages are at the end of section 15.
@@ -1111,6 +1273,11 @@ for a in xs, b in ys => (a, b)            # zip
 for x in xs => if x > 9 then break else x # early exit
 for x in xs => if odd(x) then continue else x
 
+# comprehensions
+[for x in xs if p(x) => f(x)]             # list -> List
+{for x in xs if p(x) => f(x)}             # set -> Set (deduplicated)
+{for (k, v) in m if v > 0 => k: f(v)}     # map -> Map (later duplicate key wins)
+
 i = 0
 i = while i < 10, i = 0 => i += 1
 while has_more() => step()
@@ -1130,6 +1297,14 @@ a & b    a | b    a ^ b    a << n    a >> n
 
 # pipes
 x |> f(y)                                  # f(x, y)
+x ?> f(y)                                  # bind: unwrap x's Ok payload; result is a Result
+x ?> f(y) ?> g(z)?                         # trailing ? unwraps the whole chain / returns on failure
+
+# contracts
+f(x: Int) -> Int =
+  requires x >= 0
+  ensures retval >= 0
+  x
 
 # modules
 import std.core
@@ -1147,11 +1322,13 @@ f"literal {{braces}}"            # {{ }} escape
 # type queries and conversions
 type(a) == Int          # scalars and containers give a type name
 type(Ok(1)) == Ok       # ADTs give the constructor name
+if type(a) == Int then a else 0    # a narrows to Int in the true branch
 Str(42)   Int(3.7)   Float(2)   Bool(1)
 type(0)(3.7)            # a type value is itself callable
 
 # type parameters: leading single quote, inferred, no declaration
 id(x: 'T) -> 'T = x
+describe(n: 'T) = print('T)   # read a template parameter in the body (this call's Type value)
 
 # error propagation
 text = fs.read_file(p)?     # Err returns from the current function
@@ -1165,6 +1342,43 @@ __add__(this: T, o: T) -> (T, T) = (this, ...)
 __iter__(this: T) -> (T, I) = (this, it)
 __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 ```
+
+### Keywords
+
+The 26 reserved words cannot be used as identifiers:
+
+| Category | Reserved words |
+|---|---|
+| Declarations and types | `type` |
+| Functions | `fn` |
+| Control flow | `if` `match` `for` `while` `break` `continue` `yield` |
+| Literals | `true` `false` `Nil` |
+| Built-in types | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
+
+`Nil` is both a literal and a type; built-in type names are Type values, not
+builtin functions.
+
+The 15 contextual keywords have a special meaning only in the listed context
+and remain ordinary names elsewhere:
+
+| Word | Context | Meaning |
+|---|---|---|
+| `then` / `else` | after an `if` condition / before the false branch | start markers for the true and false branches |
+| `in` | between the pattern and source of a `for` clause | separates an iteration clause |
+| `with` | `( base-expression with field: value, ... )` | immutable record update |
+| `as` | `import ... as alias` | import alias |
+| `from` | only in the `acc from init` migration diagnostic | no longer legal; only a rewrite hint |
+| `requires` / `ensures` | start of an indented function body, before bindings/expressions | precondition / postcondition |
+| `extern` | expression position immediately followed by a string literal | external function value |
+| `import` / `export` | top level followed by a module path / exported names | import / export declaration |
+| `retval` | an `ensures` condition | the fixed implicit binding for the function result |
+| `this` | first parameter name + a named `Record` / ADT annotation from the same file | receiver parameter of that method / special method |
+| `slow` | end of an `extern "path" ["symbol"]` declaration | marks the external call as possibly blocking |
+| `main` | top-level definition name | program entry; zero-argument `main` runs after the top-level code |
+
+`_` is a wildcard token valid only in patterns, not a keyword; special method
+names such as `__iter__` and the `test_` test naming convention are covered in
+spec 5.3.
 
 ### Common errors
 

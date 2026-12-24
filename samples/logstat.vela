@@ -49,7 +49,7 @@ main() =
   print(core.unwrap(string.pad_end("code", 8, " ")) + core.unwrap(string.pad_end("count", 8, " ")) + "pct")
   for c in codes =>
     n = if core.has(by_code, c) then by_code[c] else 0
-    pct = float_of_int(n) * 100.0 / float_of_int(total)
+    pct = Float(n) * 100.0 / Float(total)
     # 拆成中间变量: 跨行拼接时运算符必须在行尾, 分行写反而更清楚
     col1 = core.unwrap(string.pad_end(c, 8, " "))
     col2 = core.unwrap(string.pad_end(Str(n), 8, " "))

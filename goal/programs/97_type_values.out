@@ -1,0 +1,9 @@
+Type,Type,Type
+true,3
+3,2.0
+42,true
+0,,[]
+0,0.0
+Int,Type
+Point
+Nil

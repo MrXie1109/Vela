@@ -90,6 +90,7 @@ segments and evaluating the segments independently.
 3.10.1 A **diagnostic** is the text an implementation writes to report an error to
 the user.
 
-3.10.2 There are three kinds of diagnostic: **syntax diagnostics** (lexical or
-grammar errors), **type diagnostics** (inconsistencies found by static checking)
-and **runtime diagnostics** (aborts that happen during evaluation).
+3.10.2 There are four kinds of diagnostic: **syntax diagnostics** (lexical or
+grammar errors), **type diagnostics** (inconsistencies found by static checking),
+**runtime diagnostics** (aborts that happen during evaluation), and **contract
+diagnostics** (a `requires` / `ensures` condition is false).

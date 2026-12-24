@@ -1,1 +1,1 @@
-print("hi")
+print(Str(char_from(65)))

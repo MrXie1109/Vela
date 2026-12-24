@@ -40,16 +40,21 @@ bool is_ident_cont(unsigned char c) {
   return is_ident_start(c) || is_digit(static_cast<char>(c));
 }
 
-// 关键字表。按用途分组, 组内按引入顺序排, 改的时候顺手别打乱。
-// 注意 Int / Float / Str / Bool / Any 不在这里: 它们是类型名(大写开头,
-// 词法上走 TypeName), 可以在作用域里被遮蔽, 当成关键字就锁死了。
+// 保留字表。只放真正需要词法层锁死的词: 它们出现在表达式开头, 或作为
+// 字面量/控制流/内建类型名, 不锁就会和普通标识符、函数调用分不清。
+// 只作语法标记的词 (then/else/in/with/as/from/requires/ensures/extern/
+// import/export) 是上下文关键字, 由 parser 在相应位置按 Ident 文本识别,
+// 在其它位置仍可作普通名字; 它们的清单见 docs/spec/05-lexical。
+// 内建类型名 (Int / Str / List / ...) 在这里: 它们是语言预定义的类型值,
+// 不是可被用户重定义或当变量使用的普通 TypeName。
 const char* const kKeywords[] = {
-    // 声明
-    "type", "export", "import", "as", "from", "break", "continue", "extern", "yield",
+    // 声明与类型
+    "type", "Int", "Float", "Str", "Bool", "Bytes", "List", "Tuple",
+    "Record", "Range", "Map", "Set", "Fn", "Type", "Any",
     // 控制流
-    "if", "then", "else", "match", "for", "in", "while",
+    "if", "match", "for", "while", "break", "continue", "yield",
     // 函数
-    "fn", "with",
+    "fn",
     // 字面量
     "true", "false", "Nil",
 };
@@ -67,7 +72,7 @@ bool is_keyword(const std::string& s) {
 
 // 最长匹配, 两字符运算符优先。
 const char* const kTwoCharOps[] = {
-    "<-", "==", "!=", "<=", ">=", "..", "->", "=>", "|>", "&&", "||",
+    "<-", "==", "!=", "<=", ">=", "..", "->", "=>", "?>", "|>", "&&", "||",
     // ** 是幂。必须排在单个 * 前面被匹配 —— 最长匹配的表就是这个顺序。
     "**",
     // 增量绑定: `acc += i` 是 `acc = acc + i` 的糖。循环用绑定推进时写这个,

@@ -42,9 +42,10 @@ environment. A frame is only a coordinate.
 directly as the value of the current function, with no other operation in
 between.
 
-12.3.2 Tail positions are: the last expression of a function body, the last
-expression of each `if` branch, the last expression of each `match` arm body,
-and the last expression of a block with no trailing binding.
+12.3.2 Tail positions are: the last expression of a function body whose return
+annotation is not `Nil`, the last expression of each `if` branch, the last
+expression of each `match` arm body, and the last expression of a block with no
+trailing binding.
 
 12.3.3 A call in tail position **MUST** reuse the current frame and **MUST NOT**
 push a new one.
@@ -59,6 +60,12 @@ back to the baseline of the **original** function.
 > from growing on every iteration.
 
 12.3.5 Tail recursion therefore **MUST** use O(1) stack space.
+
+12.3.6 A function annotated `-> Nil` does **not** take the value of its last
+expression: that expression is still evaluated (its side effects are kept), but
+the value is discarded and the function returns `Nil`; appending an extra `Nil`
+is unnecessary. The last expression is therefore not a tail position, and a
+call in it MUST NOT reuse the current frame as a tail call.
 
 In the REPL, which runs one definition or expression per line:
 
@@ -184,7 +191,9 @@ or out-of-range bounds.
 each round fetches the next element from several sources at once, and the shard
 boundaries cannot be aligned.
 
-12.5.5.4 A `for` with an accumulator (`acc =`) is **not** sharded.
+12.5.5.4 A `for` with an accumulator (`acc =`) is **not** sharded; set/map
+comprehensions are evaluated as accumulator forms (8.9a.6) and are **not**
+sharded either.
 
 ### 12.5.6 Giving up the slice early: `yield`
 

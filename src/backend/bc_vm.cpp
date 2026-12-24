@@ -395,6 +395,20 @@ static VP call_special(const VP& recv, const std::string& name,
   return call_special_pair(recv, name, extra, found, why, nullptr);
 }
 
+// `Str(x)` / `print(x)` / `__str__` 共用: 用户类型定义了 __str__ / __repr__
+// 时用它，否则返回 nullptr 走普通的文本表示。
+static VP special_str_value(const VP& v) {
+  bool found = false;
+  std::string why;
+  VP s = call_special(v, "__str__", {}, &found, &why);
+  if (!found) s = call_special(v, "__repr__", {}, &found);
+  if (!found) return nullptr;
+  s = force(s);
+  if (!s || s->tag != Tag::Str)
+    fail("__str__/__repr__ must return Str, got " + type_name_s(s));
+  return s;
+}
+
 VP bin_op(const std::string& op, const VP& l, const VP& r, int line) {
   g_src_line = line;
 
@@ -769,6 +783,9 @@ struct Frame {
   int      hook_b = 0;
   std::string hook_tag;   // MethodDone: 期望的 record 类型 tag
   bool     is_block = false;  // 词法块帧: 方法调用的接收者重绑定落在这里
+  // 真正的用户函数帧（含 lambda/方法）。`?` 必须返回到这一帧的调用者，
+  // 不能停在参数求值/块/绑定这些合成帧上。
+  bool     is_fn_frame = false;
   // --explain 依赖图的现场。子帧跑的时候 g_dep_* 被换成本帧的绑定名, 返回时
   // 按这里存的现场还原 —— 递归版是靠 bind_sync 自己栈上的局部变量存这两个值。
   // dep_name 放堆上 (shared_ptr): g_dep_cur 是个裸指针, 它必须活过 frames 扩容。
@@ -1171,6 +1188,7 @@ void VM::push_bind(int name_idx, int code, bool is_join) {
 // 现在这套够用且好解释。
 int type_match_score(const VP& v, const std::string& want) {
   if (want.empty() || want == "Any") return 1;
+  if (!want.empty() && want[0] == '\'') return 1;
   if (!v) return want == "Nil" ? 2 : -1;
   std::string got;
   if (v->tag == Tag::Adt && !v->s.empty()) got = v->s;
@@ -1203,6 +1221,231 @@ int type_match_score(const VP& v, const std::string& want) {
   // 数字类型之间放宽: Int 的标注收 Float 也说得过去(反过来才是错的)
   if (want == "Float" && v->tag == Tag::Int) return 1;
   return -1;
+}
+
+// ---------------- 运行时模板参数 ----------------
+//
+// `'T` 在函数体里是本次调用推出来的 Type 值。类型实参不在调用 ABI 里单独传，
+// 而是从实参和形参标注反推：`f(x: 'T)` 取 x 的运行期类型，`List('T)` 取首元素
+// 的类型，Map/Set/Tuple/Record/Result 递归拆开。推不出来的（空容器、只出现在
+// 返回标注里等）退成 `Any`，读到 `'T` 时不会变成未定义名字。
+
+static std::vector<std::string> ann_split_top(const std::string& s, char sep) {
+  std::vector<std::string> out;
+  std::string cur;
+  int depth = 0;
+  for (char c : s) {
+    if (c == '(') ++depth;
+    else if (c == ')') --depth;
+    if (c == sep && depth == 0) {
+      out.push_back(ann_trim(cur));
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  out.push_back(ann_trim(cur));
+  return out;
+}
+
+static bool ann_has_top(const std::string& s, char op) {
+  int depth = 0;
+  for (char c : s) {
+    if (c == '(') ++depth;
+    else if (c == ')') --depth;
+    else if (c == op && depth == 0) return true;
+  }
+  return false;
+}
+
+static size_t ann_top_pos(const std::string& s, char op) {
+  int depth = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    char c = s[i];
+    if (c == '(') ++depth;
+    else if (c == ')') --depth;
+    else if (c == op && depth == 0) return i;
+  }
+  return std::string::npos;
+}
+
+static size_t ann_top_lparen(const std::string& s) {
+  int depth = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] == '(') {
+      if (depth == 0) return i;
+      ++depth;
+    } else if (s[i] == ')') {
+      --depth;
+    }
+  }
+  return std::string::npos;
+}
+
+static size_t ann_matching_paren(const std::string& s, size_t open) {
+  int depth = 0;
+  for (size_t i = open; i < s.size(); ++i) {
+    if (s[i] == '(') ++depth;
+    else if (s[i] == ')') {
+      if (--depth == 0) return i;
+    }
+  }
+  return std::string::npos;
+}
+
+static bool ann_var_char(unsigned char c) {
+  return c == '_' || std::isalnum(c) || c >= 0x80u;
+}
+
+static void ann_collect_vars(const std::string& s, std::set<std::string>& out) {
+  for (size_t i = 0; i < s.size(); ++i) {
+    if (s[i] != '\'') continue;
+    size_t j = i + 1;
+    while (j < s.size() && ann_var_char((unsigned char)s[j])) ++j;
+    if (j > i + 1) out.insert(s.substr(i + 1, j - i - 1));
+    i = j - 1;
+  }
+}
+
+static bool ann_matches_value(const std::string& ann0, const VP& v) {
+  std::string ann = ann_trim(ann0);
+  if (ann.empty() || ann == "Any" || ann[0] == '\'') return true;
+  if (ann[0] == '(') {
+    if (ann_matching_paren(ann, 0) != ann.size() - 1) return false;
+    std::string inner = ann.substr(1, ann.size() - 2);
+    if (ann_has_top(inner, ':')) return v && v->tag == Tag::Record;
+    return v && v->tag == Tag::Tuple;
+  }
+  size_t op = ann_top_lparen(ann);
+  std::string head = ann_trim(op == std::string::npos ? ann : ann.substr(0, op));
+  if (head == "List") return v && v->tag == Tag::List;
+  if (head == "Map") return v && v->tag == Tag::Map;
+  if (head == "Set") return v && v->tag == Tag::Set;
+  if (head == "Tuple") return v && v->tag == Tag::Tuple;
+  if (head == "Record") return v && v->tag == Tag::Record;
+  if (head == "Range") return v && v->tag == Tag::Range;
+  if (head == "Fn") return v && v->tag == Tag::Fn;
+  if (head == "Result")
+    return v && v->tag == Tag::Adt && (v->s == "Ok" || v->s == "Err");
+  if (v && v->tag == Tag::Adt) return !v->s.empty() && v->s == head;
+  if (v && v->tag == Tag::Record && !v->s.empty())
+    return type_short_name(v->s) == head;
+  return v && head == tag_type_name(v->tag);
+}
+
+static void bind_type_arg(std::map<std::string, std::string>& binds,
+                          std::set<std::string>& conflicts,
+                          const std::string& name, const VP& v) {
+  if (conflicts.count(name)) return;
+  VP tv = type_value_of(force(v));
+  std::string tn = tv ? tv->s : "Any";
+  auto it = binds.find(name);
+  if (it == binds.end()) {
+    binds[name] = tn;
+  } else if (it->second != tn) {
+    it->second = "Any";
+    conflicts.insert(name);
+  }
+}
+
+static void infer_type_args(const std::string& ann0, const VP& v,
+                            std::map<std::string, std::string>& binds,
+                            std::set<std::string>& conflicts) {
+  if (!v) return;
+  std::string ann = ann_trim(ann0);
+  if (ann.empty() || ann == "Any") return;
+  if (ann[0] == '\'') {
+    bind_type_arg(binds, conflicts, ann.substr(1), v);
+    return;
+  }
+  std::vector<std::string> branches = ann_split_top(ann, '|');
+  if (branches.size() > 1) {
+    for (const std::string& b : branches)
+      if (ann_matches_value(b, v)) infer_type_args(b, v, binds, conflicts);
+    return;
+  }
+  if (ann[0] == '(') {
+    if (ann_matching_paren(ann, 0) != ann.size() - 1) return;
+    std::string inner = ann_trim(ann.substr(1, ann.size() - 2));
+    if (inner.empty()) return;
+    std::vector<std::string> parts = ann_split_top(inner, ',');
+    if (ann_has_top(inner, ':')) {
+      if (v->tag != Tag::Record) return;
+      for (const std::string& part : parts) {
+        size_t colon = ann_top_pos(part, ':');
+        if (colon == std::string::npos) continue;
+        std::string fname = ann_trim(part.substr(0, colon));
+        VP fv = field_of(v, fname);
+        if (fv) infer_type_args(part.substr(colon + 1), fv, binds, conflicts);
+      }
+    } else if (v->tag == Tag::Tuple) {
+      if (parts.size() != v->items.size()) return;
+      for (size_t k = 0; k < parts.size(); ++k)
+        infer_type_args(parts[k], v->items[k], binds, conflicts);
+    } else if (parts.size() == 1) {
+      infer_type_args(parts[0], v, binds, conflicts);
+    }
+    return;
+  }
+  size_t op = ann_top_lparen(ann);
+  if (op == std::string::npos) return;
+  size_t close = ann_matching_paren(ann, op);
+  // `Fn('T) -> 'U` 这类有箭头/后缀的函数类型不在这里反推；'T 会退成 Any。
+  if (close != ann.size() - 1) return;
+  std::string name = ann_trim(ann.substr(0, op));
+  std::string inside = ann.substr(op + 1, close - op - 1);
+  std::vector<std::string> args;
+  if (!ann_trim(inside).empty()) args = ann_split_top(inside, ',');
+  if (name == "List") {
+    if (v->tag == Tag::List && !v->items.empty() && !args.empty())
+      infer_type_args(args[0], v->items[0], binds, conflicts);
+  } else if (name == "Set") {
+    if (v->tag == Tag::Set && !args.empty()) {
+      const auto& es = map_entries(v);
+      if (!es.empty()) infer_type_args(args[0], es[0].first, binds, conflicts);
+    }
+  } else if (name == "Map") {
+    if (v->tag == Tag::Map && args.size() >= 2) {
+      const auto& es = map_entries(v);
+      if (!es.empty()) {
+        infer_type_args(args[0], es[0].first, binds, conflicts);
+        infer_type_args(args[1], es[0].second, binds, conflicts);
+      }
+    }
+  } else if (name == "Result") {
+    if (v->tag == Tag::Adt && v->s == "Ok" && !v->items.empty() && !args.empty())
+      infer_type_args(args[0], v->items[0], binds, conflicts);
+  }
+}
+
+// 进入函数时把 `'T` 绑定到环境里；没有模板参数的普通函数直接原样返回。
+static EnvP bind_type_parameters(const Fn& f, EnvP env,
+                                 const std::vector<char>* bound = nullptr) {
+  bool has_var = f.ret_type.find('\'') != std::string::npos;
+  for (const std::string& s : f.param_types)
+    if (s.find('\'') != std::string::npos) has_var = true;
+  if (!has_var) return env;
+
+  std::set<std::string> all;
+  for (const std::string& s : f.param_types) ann_collect_vars(s, all);
+  ann_collect_vars(f.ret_type, all);
+  if (all.empty()) return env;
+
+  std::map<std::string, std::string> binds;
+  std::set<std::string> conflicts;
+  for (size_t k = 0; k < f.params.size() && k < f.param_types.size(); ++k) {
+    if (bound && (k >= bound->size() || !(*bound)[k])) continue;
+    VP v = env_lookup(env, f.params[k]);
+    if (v) infer_type_args(f.param_types[k], v, binds, conflicts);
+  }
+  for (const std::string& name : all) {
+    auto it = binds.find(name);
+    if (it == binds.end()) binds[name] = "Any";
+    else if (conflicts.count(name)) it->second = "Any";
+  }
+  for (const auto& kv : binds)
+    env = env_extend(env, "'" + kv.first, mk_typeval(kv.second));
+  return env;
 }
 
 // 从重载集里挑一个。挑不出来就报错, 消息里把候选的签名列出来 ——
@@ -1428,11 +1671,35 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
       }
     }
   }
-  // 类型值可调用: Int / Str / Float / Bool 的 builtin_id 指回对应的转换内建。
-  // 其余类型值 (Nil / List / ...) 的 builtin_id 是 -1, 调用它们是错误。
+  // 类型值可调用: 零参给出该类型的零值, 单参时 Int/Float/Str/Bool 做转换。
+  // 这些能力属于 Type 值本身, 不是 builtin_table 里的内建函数。
   if (fn->tag == Tag::TypeVal) {
-    if (fn->builtin_id < 0) fail(fn->s + " is a type, not a function");
-    fn = mk_builtin(fn->builtin_id);
+    if (!kw.empty()) fail("type constructors do not accept keyword arguments");
+    // 转换要读实参内容: 和普通内建一样, Pending 必须先 force。
+    for (auto& x : args)
+      if (x && x->tag == Tag::Pending) x = force(x);
+    if (args.empty()) {
+      if (VP z = type_default(fn)) {
+        if (tail) do_return(std::move(z));
+        else stack.push_back(std::move(z));
+        return;
+      }
+      fail(fn->s + " is a type, not a function");
+    }
+    if (fn->s == "Str" && args.size() == 1) {
+      if (VP s = special_str_value(args[0])) {
+        if (tail) do_return(std::move(s));
+        else stack.push_back(std::move(s));
+        return;
+      }
+    }
+    if (fn->s == "Int" || fn->s == "Float" || fn->s == "Str" || fn->s == "Bool") {
+      VP r = type_construct(fn->s, args);
+      if (tail) do_return(std::move(r));
+      else stack.push_back(std::move(r));
+      return;
+    }
+    fail(fn->s + " is a type, not a function");
   }
   // 外部函数: 体是 extern "path", 没有字节码可跑, 直接调过去。
   //
@@ -1492,17 +1759,6 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
            " arguments, got " + std::to_string(args.size()));
     VP r;
     const std::string bn = e.name;
-    auto special_str = [&](const VP& v) -> VP {
-      std::string why;
-      bool found = false;
-      VP s = call_special(v, "__str__", {}, &found, &why);
-      if (!found) s = call_special(v, "__repr__", {}, &found);
-      if (!found) return nullptr;
-      s = force(s);
-      if (!s || s->tag != Tag::Str)
-        fail("__str__/__repr__ must return Str, got " + type_name_s(s));
-      return s;
-    };
     if (bn == "length" && args.size() == 1) {
       bool found = false;
       VP got = call_special(args[0], "__len__", {}, &found);
@@ -1514,13 +1770,10 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
       } else {
         r = e.fn(args);
       }
-    } else if ((bn == "Str" || bn == "print") && args.size() == 1) {
-      if (VP s = special_str(args[0])) {
-        if (bn == "Str") r = std::move(s);
-        else {
-          args[0] = std::move(s);
-          r = e.fn(args);
-        }
+    } else if (bn == "print" && args.size() == 1) {
+      if (VP s = special_str_value(args[0])) {
+        args[0] = std::move(s);
+        r = e.fn(args);
       } else {
         r = e.fn(args);
       }
@@ -1599,12 +1852,16 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
       env = f->env;
       if (!f->name.empty()) env = env_extend(env, f->name, fn);
       for (size_t k = 0; k < np; ++k) {
-        if (has[k]) {
-          std::string ann = k < f->param_types.size() ? f->param_types[k] : "";
-          VP av = convert_param_record(bound[k], ann, f->src_file);
-          env = env_extend(env, f->params[k], std::move(av));
-          continue;
-        }
+        if (!has[k]) continue;
+        std::string ann = k < f->param_types.size() ? f->param_types[k] : "";
+        VP av = convert_param_record(bound[k], ann, f->src_file);
+        env = env_extend(env, f->params[k], std::move(av));
+      }
+      // 默认值里也可能读 `'T`（如 `f(x: 'T, t: Type = 'T)`）：先把已给实参
+      // 推出来的类型参数绑好，再求值默认值。
+      env = bind_type_parameters(*f, std::move(env), &has);
+      for (size_t k = 0; k < np; ++k) {
+        if (has[k]) continue;
         int d = k < f->param_defaults.size() ? f->param_defaults[k] : -1;
         if (d < 0)
           fail("missing argument '" + f->params[k] + "' for function " +
@@ -1620,6 +1877,10 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
         env = env_extend(env, f->kwarg, mk_map(std::move(kw_extra)));
     }
 
+    // 模板参数在形参绑定之后、函数体/契约执行之前进入环境：`'T` 是本次
+    // 调用从实参反推出来的 Type 值。
+    env = bind_type_parameters(*f, std::move(env));
+
     if (tail) {
       // 真尾调用: 覆盖当前帧的代码/环境/ip, 栈不涨。hook / sp_base / fors
       // 属于外层, 原样留着 —— 复用的是"在跑什么", 不是"跑完返回给谁"。
@@ -1630,10 +1891,12 @@ void VM::start_call(VP fn, std::vector<VP> args, bool tail,
       fr.pat_env.reset();
       fr.saved.clear();
       fr.is_block = true;   // 尾调用复用帧后, 这一帧是新的函数体作用域
+      fr.is_fn_frame = true;
       return;
     }
     push_code(code, std::move(env), stack.size(), hk, ha, hb, true);
     frames.back().is_block = true;
+    frames.back().is_fn_frame = true;
     if (!htag.empty()) frames.back().hook_tag = std::move(htag);
     return;
   }
@@ -3630,11 +3893,16 @@ void VM::step() {
         stack.push_back(v->items[0]);
         break;
       }
-      // 要找的是**函数**那一帧, 不是最近的一帧: `a = f()?` 的右值编译成
-      // 独立子帧, 在它里面 do_return 只会回到绑定, 值就丢了。Hook::Push
-      // 恰好只在两个地方出现 —— exec 的顶层帧和 start_call 的函数帧。
+      // 要找的是**函数**那一帧, 不是最近的一帧: 绑定右值、块体和多实参
+      // 调用的参数都可能编译成独立子帧, 在它里面 do_return 只会回到绑定/
+      // ArgFork, 错误值就被当成普通实参传下去了。is_fn_frame 只在
+      // start_call 的函数帧 (含 lambda/方法) 上为真。
       size_t target = frames.size();
-      while (target > 0 && frames[target - 1].hook != Hook::Push) --target;
+      // 方法帧 (MethodDone) 不能直接返回 Err: 方法协议要求返回二元组。让 `?`
+      // 穿过方法调用，从调用方函数返回 (与引入 is_fn_frame 之前一致)。
+      while (target > 0 && (!frames[target - 1].is_fn_frame ||
+                            frames[target - 1].hook == Hook::MethodDone))
+        --target;
       if (target == 0) fail("`?` used outside a function body");
       while (frames.size() > target) {
         Frame& f = frames.back();
@@ -3645,6 +3913,31 @@ void VM::step() {
       stack.resize(frames.back().sp_base);
       do_return(std::move(v));
       return;   // 帧没了, 这条指令之后不该再执行
+    }
+
+    case Op::PipeBranch: {
+      // `?>`: 看左侧结果是 Ok / Err / 普通值，分别走绑定载荷、短路、原样传递。
+      // a=Ok 载荷名下标, b=Err 目标, c=普通值目标。
+      VP v = force(stack.back());
+      stack.pop_back();
+      if (v && v->tag == Tag::Adt && v->s == "Ok" && v->items.size() == 1) {
+        frames[fi].env = env_extend(frames[fi].env, b->names[(size_t)in.a],
+                                    v->items[0]);
+      } else if (v && v->tag == Tag::Adt && (v->s == "Err" || v->s == "Ok")) {
+        frames[fi].ip = (size_t)in.b;
+      } else {
+        frames[fi].ip = (size_t)in.c;
+      }
+      break;
+    }
+
+    case Op::Contract: {
+      // 契约条件不成立: 以 ContractError 终止程序。位置取这条指令的行号,
+      // 也就是 requires / ensures 子句那一行。
+      VP v = stack.back();
+      stack.pop_back();
+      if (!truthy(v)) fail_contract(b->names[(size_t)in.a]);
+      break;
     }
   }
 }

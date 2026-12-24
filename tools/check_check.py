@@ -139,6 +139,23 @@ def main():
         check("语法错退出 1", p.returncode == 1, str(p.returncode))
         check("人读诊断是 SyntaxError", "SyntaxError" in p.stderr, p.stderr)
 
+        # `|>` 后的 `?` 是普通后缀 try: `x |> f?` 等价于 `(x |> f)?`，合法。
+        f = os.path.join(tmp, "pipe_try.vela")
+        write(f, "f(x: Int) -> Int = x + 1\n\nmain() = print(Str(1 |> f?))\n")
+        p = run(["check", f], tmp)
+        check("|> 后的 ? 是普通后缀 try", p.returncode == 0, p.stderr)
+
+        # 多级 `|>` 只在末尾写 `?` 不会提前终止: Err 作为普通实参传给 g。
+        f = os.path.join(tmp, "pipe_try_trap.vela")
+        write(f,
+              "type Result('T) = Ok('T) | Err(Str)\n"
+              "f(x: Int) -> Result(Int) = if x == 0 then Err(\"bad\") else Ok(x)\n"
+              "g(x: Int) -> Int = x + 1\n\n"
+              "main() = print(Str(0 |> f |> g?))\n")
+        p = run(["check", f], tmp)
+        check("多级 |> 末尾 ? 不提前终止 (TypeError)", p.returncode == 1 and
+              "TypeError" in p.stderr and "expects Int" in p.stderr, p.stderr)
+
         # 5. --json: stdout 只有 JSON, 字段齐全
         f = os.path.join(tmp, "bad_type.vela")
         p = run(["check", "--json", f], tmp)

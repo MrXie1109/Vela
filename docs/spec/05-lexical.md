@@ -45,18 +45,59 @@ MUST NOT affect ASCII identifiers.
 
 ## 5.3 Keywords
 
-5.3.1 The following 21 words are **reserved** and MUST NOT be used as identifiers:
+5.3.1 The following 26 words are **reserved** and MUST NOT be used as identifiers.
+They can start an expression, or are literals / control flow / built-in type
+names; without reserving them they would be indistinguishable from ordinary
+names and calls:
 
-```
-type  export  import  as    from   break  continue
-if    then    else    match for    in     while
-fn    with    true    false Nil
-extern yield
-```
+| Category | Reserved words |
+|---|---|
+| Declarations and types | `type` |
+| Functions | `fn` |
+| Control flow | `if` `match` `for` `while` `break` `continue` `yield` |
+| Literals | `true` `false` `Nil` |
+| Built-in types | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
 
-5.3.2 Reserved words are ASCII lower case, with `Nil` the exception (initial
-capital). Full-width look-alikes are **not** reserved words and are diagnosed per
-5.8.
+5.3.2 Reserved words are mostly ASCII lower case; `Nil` and the built-in type
+names above start with an upper-case letter. `Nil` is both a literal and a type.
+Built-in type names are predefined type values: they cannot be redefined as
+user types, variables or functions, but as Type values they remain callable
+(7.x, 16.2). Full-width look-alikes are **not** reserved words and are diagnosed
+per 5.8.
+
+5.3.3 The following words are **contextual keywords**: they are keywords only
+in the listed context and remain ordinary identifiers elsewhere — usable as
+variables, parameters, function names or record fields:
+
+| Contextual keyword | Context | Meaning |
+|---|---|---|
+| `then` | in an `if` expression, between the condition and the true branch | starts the true branch |
+| `else` | before the false branch of an `if` expression (may start a line at the same indentation) | starts the false branch; followed by `=` / `:` it is a binding named `else` |
+| `in` | in a `for` clause, between the pattern and the source | separates an iteration clause |
+| `with` | `( base-expression with field: value, ... )` | immutable record update |
+| `as` | `import ... as alias` | import alias |
+| `from` | only in the removed `acc from init` migration diagnostic | no longer legal syntax; only prints a rewrite hint |
+| `requires` | at the start of an indented function body, before any binding/expression | precondition (8.14) |
+| `ensures` | at the start of an indented function body, before any binding/expression | postcondition (8.14) |
+| `extern` | in expression position, immediately followed by a string literal | external function value (`extern "path" ["symbol"] [slow]`, see `../ffi.md`) |
+| `import` | at top level, followed by a module path (string or module name) | import declaration (9.1) |
+| `export` | at top level, followed by exported names | export declaration (11.6) |
+| `retval` | the condition expression of an `ensures` clause | the fixed implicit binding for the function's return value; supplied by `ensures`, never by the caller (8.14.3) |
+| `this` | the first parameter name of a top-level function, annotated with a named `Record` / ADT type declared in the same file | makes the function a method or special method; `this` is the receiver parameter (8.6.3a, 8.6.3c) |
+| `slow` | at the end of an `extern "path" ["symbol"]` declaration | marks the external call as possibly blocking, so the scheduler runs it on a worker thread (see `../ffi.md`) |
+| `main` | a top-level definition name, when a file is run | program entry: zero-argument `main` is called after the top-level code (6.12.3) |
+
+5.3.4 The following are not keywords either; they are separate tokens or naming
+conventions:
+
+- `_`: lexed as its own wildcard token, valid only in pattern position; it
+  cannot be used as an identifier or expression (6.10, 10.1).
+- `__iter__`, `__next__`, `__add__`, etc.: special method names (8.6.3c,
+  8.9.2).
+- A top-level zero-argument function whose name starts with `test_`: the test
+  naming convention of `vela test` (18.11.6).
+- `__builtins`: the implementation-internal namespace exposing standard-library
+  primitives; it is not a user API.
 
 ## 5.4 Operators and Delimiters
 
@@ -64,7 +105,7 @@ capital). Full-width look-alikes are **not** reserved words and are diagnosed pe
 longest match first:
 
 ```
-==  !=  <=  >=  ..  ->  =>  |>  &&  ||  **  <<  >>
+==  !=  <=  >=  ..  ->  =>  ?>  |>  &&  ||  **  <<  >>
 +=  -=  *=  /=  %=  ^=  &=  |=  <-
 ```
 

@@ -24,6 +24,17 @@ CASES = [
     ("for 累积", "for x in [1, 2, 3], acc = 0 => acc + x\n", ["= 6"]),
     ("while", "i = 0\ni = while i < 3, i = 0 => i += 1\ni\n", ["= 3"]),
     ("type 定义", "type P = ( px: Int )\nq = (px: 7)\nq.px\n", ["= 7"]),
+    # import 是上下文关键字: 点名导入不能被当成表达式; 前面有历史行时也一样。
+    ("点名导入 std.core (Result)",
+     "x = 1\ny = 2\nimport std.core (Result)\ntype(Ok(1))\n", ["= Ok"]),
+    ("传播管道 ?>",
+     "import std.core (Result)\ninc(n: Int) -> Result(Int) = Ok(n + 1)\n1 ?> inc\n1 ?> inc?\n",
+     ["= Ok(2)", "= 2"]),
+    ("推导式",
+     "xs = [for x in 1..5 => x * x]\nxs\n"
+     "s = {for x in [1, 2, 2, 3] => x % 3}\nlength(s)\n"
+     "m = {for i in 1..3 => Str(i): i * i}\nm[\"2\"]\n",
+     ["= [1, 4, 9, 16, 25]", "= 3", "= 4"]),
     ("元命令 :env", "z = 1\n:env\n", ["z", "Int"]),
     # :type 删了 —— type(x) 是普通表达式, 直接敲
     (":type 已删除", ":type 1 + 1\n", ["`:type` is gone"]),

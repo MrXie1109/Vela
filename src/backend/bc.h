@@ -78,7 +78,7 @@
 //   - 词法/语法规则
 //   - 检查器的任何判定或诊断
 //   - 运行时的可观察行为
-constexpr unsigned kCompilerVersion = 21;
+constexpr unsigned kCompilerVersion = 24;
 
 // ---------------- 指令 ----------------
 
@@ -144,7 +144,9 @@ enum class Op : uint8_t {
   TailCallConstKw,
   MethodCall,     // [recv, args...] -> [v]  a=argc b=成员名 c=接收者变量名(-1)
   MkSet0,         // [] -> [Set]
-  MkSet           // [v1..vn] -> [Set]       a=n
+  MkSet,          // [v1..vn] -> [Set]       a=n
+  Contract,       // [cond] -> []            a=失败消息 (names); 假则抛 ContractError
+  PipeBranch      // [v] -> []              a=Ok 载荷绑定名 b=Err 目标 c=普通值目标
 };
 
 /// 单条指令。int32 操作数都在池里, int64 留给内联整数常量。

@@ -245,7 +245,7 @@ size_t scan_plain_string(const std::string& s, size_t quote) {
 
 std::vector<Tok> scan_code(const std::string& line, size_t& comment_pos) {
   static const std::vector<std::string> ops = {
-      "...", "<<=", ">>=", "==", "!=", "<=", ">=", "..", "->", "=>", "|>", "&&", "||",
+      "...", "<<=", ">>=", "==", "!=", "<=", ">=", "..", "->", "=>", "?>", "|>", "&&", "||",
       "**", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "<-",
       "(", ")", "[", "]", "{", "}", ",", ":", ".", "=", "+", "-", "*", "/", "%", "^", "|",
       "&", "<", ">", "!", "@", "?"};
@@ -336,7 +336,7 @@ bool is_open(const std::string& t) { return t == "(" || t == "[" || t == "{"; }
 bool is_close(const std::string& t) { return t == ")" || t == "]" || t == "}"; }
 bool is_binary_op(const std::string& t) {
   static const std::vector<std::string> b = {
-      "=", "=>", "->", "|>", "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">",
+      "=", "=>", "->", "?>", "|>", "+", "-", "*", "/", "%", "**", "==", "!=", "<", "<=", ">",
       ">=", "&&", "||", "|", "^", "&", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "^=",
       "&=", "|=", "<-"};
   return std::find(b.begin(), b.end(), t) != b.end();
@@ -380,7 +380,15 @@ std::string format_tokens(const std::vector<Tok>& input, const FmtConfig& cfg, b
     else if (cur.k == TK::Op && (t == "," || t == ":" || t == "." || t == ".." || t == "..." ||
                                  t == "?" || is_close(t)))
       space = false;
-    else if (cur.k == TK::Op && (t == "(" || t == "[")) space = import_line && t == "(";
+    else if (cur.k == TK::Op && (t == "(" || t == "[")) {
+      // 关键字后面跟分组/列表要有空格: `for (k, v) in m`、`in [1, 2]`；
+      // 函数名/普通标识符后面保持紧贴，`print(...)` 不变。
+      bool prev_kw = i > 0 && ts[i - 1].k == TK::Word &&
+                     (ts[i - 1].t == "for" || ts[i - 1].t == "in" ||
+                      ts[i - 1].t == "if" || ts[i - 1].t == "while" ||
+                      ts[i - 1].t == "match");
+      space = prev_kw || (import_line && t == "(");
+    }
     else if (cur.k == TK::Op && t == "{") space = prev_atom;
     else if (binary) space = true;
     else if (unary) space = prev_atom || (t == "*" && prev_unary);
@@ -623,7 +631,7 @@ std::string format_source(const std::string& src, const FmtConfig& cfg) {
     std::vector<Tok> toks = comment_only ? std::vector<Tok>() : scan_code(raw, comment_pos);
     const int base_depth = (int)stack.size() - 1;
     int depth = base_depth;
-    bool starts_pipe = !toks.empty() && toks[0].t == "|>";
+    bool starts_pipe = !toks.empty() && (toks[0].t == "|>" || toks[0].t == "?>");
     if (bracket == 0) {
       if (continuation || starts_pipe) {
         depth = base_depth + 2;
@@ -739,7 +747,7 @@ std::string format_source(const std::string& src, const FmtConfig& cfg) {
     if (bracket == 0 && !toks.empty()) {
       const std::string& last = toks.back().t;
       if (last == "+" || last == "-" || last == "*" || last == "/" || last == "%" ||
-          last == "&&" || last == "||" || last == "|>" || last == "|" || last == "^" ||
+          last == "&&" || last == "||" || last == "|>" || last == "?>" || last == "|" || last == "^" ||
           last == "&" || last == "==" || last == "!=" || last == "<" || last == ">" ||
           last == "<=" || last == ">=" || last == "<<" || last == ">>")
         continuation = true;

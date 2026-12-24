@@ -48,13 +48,15 @@ Chinese version: [README.zh.md](README.zh.md)
 
 28 modules, **411 exported names** (counted from `export` declarations in
 `lib/std/*.vela`, including types and constructors); host builtins are listed
-under Globals below and in the language reference.
+under Globals below. The complete inventory (including dotted builtins, arity
+and blocking classes) is in the specification's
+[16.2 The builtin table](../spec/16-stdlib.md#162-the-builtin-table).
 
 ---
 
 ## Globals
 
-These need no import.
+These need no import. There are 10 global builtin functions; built-in type values such as `Int`, `Str` and `List` are types, not builtin functions (see the language guide).
 
 ### length(x) -> Int
 Length of a `List`, `Tuple`, `Map`, `Set`, `Str`, `Bytes` or `Range`. A `Str` counts code points.
@@ -76,46 +78,6 @@ vela> print(Str(append("ab", "cd")))
 abcd
 ```
 
-### Str(x) -> Str
-Converts to a string. A `Float` uses the shortest round-trip form.
-
-```console
-vela> print(Str(Str(42)))
-42
-vela> print(Str(Str(1.5)))
-1.5
-```
-
-### Int(x) -> Int
-Converts to an integer. A `Float` truncates toward zero; a `Str` must be a valid
-decimal.
-
-```console
-vela> print(Str(Int(3.7)))
-3
-vela> print(Str(Int(-3.7)))
--3
-```
-
-### Float(x) -> Float
-Converts to a float.
-
-```console
-vela> print(Str(Float(2)))
-2.0
-```
-
-### Bool(x) -> Bool
-Converts to a bool. An `Int` gives `false` only for 0; a `Str` must be `"true"`
-or `"false"`.
-
-```console
-vela> print(Str(Bool(0)))
-false
-vela> print(Str(Bool("true")))
-true
-```
-
 ### print(x)
 Writes to standard output. Returns as soon as the write is queued; the ordered
 queue keeps the order.
@@ -129,6 +91,9 @@ hi
 Stops with `msg` when `cond` is false.
 
     assert(1 + 1 == 2, "math works")
+
+### panic(msg: Str)
+Aborts unconditionally with `msg`.
 
 ### format(tpl: Str, args: List(Any)) -> Str
 Replaces each `{[index][:spec]}` with the matching argument. Supports fill,
@@ -153,14 +118,6 @@ vela> print(Str(type(42)(3.7)))
 3
 ```
 
-### type_of(x) -> Str
-Name of the type of a value.
-
-```console
-vela> print(Str(type_of(42)))
-Int
-```
-
 ### char_code(c: Str) -> Int
 Unicode code point of a single character.
 
@@ -175,6 +132,16 @@ Character for a code point.
 ```console
 vela> print(Str(char_from(65)))
 A
+```
+
+### format_value(x: Any, spec: Str) -> Str
+Formats one value with a single format specifier: the same syntax as the
+`spec` in `format`'s `{:spec}`, without braces. A malformed spec returns
+`Err(Str)`.
+
+```console
+vela> print(Str(format_value(42, "04d")))
+0042
 ```
 
 ---

@@ -1,0 +1,50 @@
+# 94 type_narrowing
+# if type(x) == T 让 x 在真分支确定是 T, 在假分支不再包含 T。
+
+bar(n: Int | List) -> Int =
+  if type(n) == Int then n else length(n)
+
+pick(x: Int | Str) -> Int =
+  if type(x) != Int then length(x) else x
+
+label(x: Int | Str | List) -> Str =
+  if type(x) == Int then "int"
+  else if type(x) == Str then "str"
+  else "list"
+
+both(x: Int | Str | List) -> Int =
+  if type(x) == Int && x > 0 then x
+  else length(x)
+
+reversed(x: Int | Str) -> Int =
+  if Int == type(x) then x else length(x)
+
+pick_match(x: Int | Str) -> Int =
+  match x
+    v if type(v) == Int => v
+    v => length(v)
+
+ints(xs: List(Int | Str)) -> List(Int) =
+  for x in xs if type(x) == Int => x
+
+rebind(n: Int | List) -> Int =
+  if type(n) == Int then
+    n = n + 1
+    n
+  else length(n)
+
+main() =
+  print(Str(bar(3)))
+  print(Str(bar([1, 2])))
+  print(Str(pick("abcd")))
+  print(Str(pick(9)))
+  print(label(1) + "," + label("s") + "," + label([1]))
+  print(Str(both(7)))
+  print(Str(both("abc")))
+  print(Str(reversed(5)))
+  print(Str(reversed("xyz")))
+  print(Str(pick_match(4)))
+  print(Str(pick_match("abcd")))
+  print(Str(ints([1, "ab", 3])))
+  print(Str(rebind(4)))
+  print(Str(rebind([1, 2])))

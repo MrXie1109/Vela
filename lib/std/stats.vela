@@ -73,7 +73,7 @@ max_f(xs: List(Float)) -> Result(Float) =
 
 mean_f(xs: List(Float)) -> Result(Float) =
   if length(xs) == 0 then Err("stats.mean: empty list")
-  else Ok(sum_f(xs) / float_of_int(length(xs)))
+  else Ok(sum_f(xs) / Float(length(xs)))
 
 median_f(xs: List(Float)) -> Result(Float) =
   if length(xs) == 0 then Err("stats.median: empty list")
@@ -105,9 +105,9 @@ variance_f(xs: List(Float)) -> Result(Float) =
   if length(xs) == 0 then Err("stats.variance: empty list")
   else
     n = length(xs)
-    m = sum_f(xs) / float_of_int(n)
+    m = sum_f(xs) / Float(n)
     sq = for x in xs, acc = 0.0 => acc + (x - m) * (x - m)
-    Ok(sq / float_of_int(n))
+    Ok(sq / Float(n))
 
 stddev_f(xs: List(Float)) -> Result(Float) =
   match variance_f(xs)
@@ -122,9 +122,9 @@ percentile_f(xs: List(Float), p: Float) -> Result(Float) =
   else
     s = sorted_copy(xs)
     n = length(s)
-    rank = p / 100.0 * float_of_int(n - 1)
-    lo = int_of_float(rank)
-    frac = rank - float_of_int(lo)
+    rank = p / 100.0 * Float(n - 1)
+    lo = Int(rank)
+    frac = rank - Float(lo)
     hi = if lo + 1 < n then lo + 1 else n - 1
     Ok(s[lo] + (s[hi] - s[lo]) * frac)
 
@@ -141,7 +141,7 @@ summary_f(xs: List(Float)) -> Result(Summary) =
     lo = min_f(xs)?
     hi = max_f(xs)?
     tot = sum_f(xs)
-    m = tot / float_of_int(length(xs))
+    m = tot / Float(length(xs))
     Ok(( count: length(xs), sum: tot, mean: m, min: lo, max: hi ))
 
 # ---------------- 模块函数 ----------------

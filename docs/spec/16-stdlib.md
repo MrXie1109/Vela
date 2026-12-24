@@ -8,7 +8,7 @@ exactly one rule: **anything that needs a capability from the host is built in.*
 a) The **builtin layer** (provided by the implementation in the host language):
    files, network, clock, standard streams, Unicode code point conversion,
    numeric representation conversion, and the internal representation of values
-   (`str`, `length`, `map.*`, `record.entries`, `type_of`).
+   (`length`, `type`, `map.*`, `set.*`, `index.set`).
 b) The **source layer** (written in Vela): everything expressible with the
    language's own expressions — mapping, filtering, folding, trimming,
    replacing, joining, JSON parsing and generation — lives here.
@@ -64,30 +64,67 @@ TypeError: definition of `length` is shadowed by a builtin function;
              it can never be called (builtins take priority, see 16.1.9)
 ```
 
-16.1.9a Dotted builtins (`map.get`, `list.take`, `string.lower`) are **not**
+16.1.9a Dotted builtins (`map.get`, `set.add`, `time.sleep_ms`) are **not**
 covered by that rule. A module definition name cannot contain a dot, and the
 standard library **claims** these entities with definitions such as
-`take = __builtins.list.take` — that is explicit and does not count as
-shadowing. These dotted names are builtin names, not module namespaces: the
-source-layer functions are reached as `core.take`, `core.get`, `string.lower`.
+`get = __builtins.map.get` and `sleep_ms = __builtins.time.sleep_ms` — that is
+explicit and does not count as shadowing. These dotted names are builtin names,
+not module namespaces: the source-layer functions are reached as `core.get`,
+`set.add`, `time.sleep_ms`.
 
 ## 16.2 The builtin table
 
-16.2.1 An implementation **MUST** provide the following functions: the current
-builtin table has **28** builtins, of which **17** are global names and **11**
-are dotted names (defined by `builtin_table` in `src/runtime/builtins.cpp`).
+16.2.1 An implementation **MUST** provide the following **21** builtin functions:
+**10** global names (needing no `import`) and **11** dotted module functions
+(defined by `builtin_table` in `src/runtime/builtins.cpp`). "Arity" is the
+number of positional arguments; "Signature" is the parameter/return type used by
+the checker; "Blocking class" is defined in 16.2.2; "Side effect" is the
+`effect` flag of `builtin_table`: Yes means the call has external side effects
+and must not be reordered (currently `print` and `os.exit`).
 
-```text
-global (17)  length append Str Int Float Bool format format_value type print
-             assert panic type_of char_code char_from int_of_float float_of_int
-list         sort_by
-map          get set
-index        set
-set          has add remove from_list
-os           exit
-time         sleep_ms
-string       parse_float
-```
+**Global functions (10)**
+
+| Name | Arity | Signature | Blocking class | Side effect |
+|---|---|---:|---|---|
+| `length` | 1 | `Any -> Int` | `Fast` | No |
+| `append` | 2 | `Any, Any -> Any` | `Linear` | No |
+| `format` | 2 | `Str, List(Any) -> Str` | `Linear` | No |
+| `format_value` | 2 | `Any, Str -> Str` | `Linear` | No |
+| `type` | 1 | `Any -> Type` | `Fast` | No |
+| `print` | 1 | `Any -> Nil` | `Fast` | Yes |
+| `assert` | 2 | `Bool, Str -> Nil` | `Fast` | No |
+| `panic` | 1 | `Str -> Nil` | `Fast` | No |
+| `char_code` | 1 | `Str -> Int` | `Fast` | No |
+| `char_from` | 1 | `Int -> Str` | `Fast` | No |
+
+**Module functions (11)**
+
+Dotted builtins are obtained through `__builtins.<module>.<name>`; the standard
+library claims them in `lib/std`, and users normally call the module export
+(for example `core.get(...)` or `time.sleep_ms(...)`).
+
+| Module | Name | Arity | Signature | Blocking class | Side effect |
+|---|---|---:|---|---|---|
+| `index` | `index.set` | 3 | `List(T) \| Tuple \| Map(K, V), Int \| K, T \| V -> same` | `Linear` | No |
+| `list` | `list.sort_by` | 2 | `List(T), fn(T) -> Any -> List(T)` | `Slow` | No |
+| `map` | `map.get` | 3 | `Map(K, V), K, V -> V` | `Fast` | No |
+| `map` | `map.set` | 3 | `Map(K, V), K, V -> Map(K, V)` | `Linear` | No |
+| `os` | `os.args` | 0 | `-> List(Str)` | `Fast` | No |
+| `os` | `os.exit` | 1 | `Int -> Nil` | `Slow` | Yes |
+| `set` | `set.add` | 2 | `Set(T), T -> Set(T)` | `Linear` | No |
+| `set` | `set.from_list` | 1 | `List(T) -> Set(T)` | `Linear` | No |
+| `set` | `set.has` | 2 | `Set(T), T -> Bool` | `Fast` | No |
+| `set` | `set.remove` | 2 | `Set(T), T -> Set(T)` | `Linear` | No |
+| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Slow` | No |
+
+`Int`, `Float`, `Str`, `Bool`, `List`, `Map`, `Set`, `Tuple`, `Record`, `Range`,
+`Bytes`, `Fn`, `Type` and `Any` are built-in **type names** (reserved words),
+not builtin functions (5.3.1); in value position they are Type values.
+`Int(x)`, `Float(x)`, `Str(x)` and `Bool(x)` call a Type value: with no
+arguments they give that type's zero value, with one argument they convert; a
+type value can also come from `type(v)` and be called (`type(0)(3.7)`). Hence
+`type_of(x)` is gone (write `Str(type(x))`), as are `int_of_float(x)` (write
+`Int(x)`) and `float_of_int(x)` (write `Float(x)`).
 
 16.2.2 Every builtin carries a **blocking class**, used by the scheduler
 (13.6.1):
@@ -103,7 +140,7 @@ string       parse_float
 > runtime probe of 12.5.5.1. The class answers a factual question about the C++
 > implementation: will this call hold the thread.
 
-## 16.3 Global functions
+## 16.3 Global functions and type values
 
 16.3.1 `length(x)` → `Int`
 
@@ -138,10 +175,14 @@ vela> append("ab", "cd")
 
 Class: `Linear`.
 
-16.3.3 `Str(x)` → `Str`
+16.3.3 Type-value call `Str(x)` (not a builtin function)
 
-Returns the textual form of a value. For a `Str` it returns the string itself
-(with no quotes); for any other type it returns a readable representation.
+`Str`, `Int`, `Float` and `Bool` are built-in type names (5.3.1), not builtin
+functions; in value position they are Type values. `Str(x)` calls that Type
+value: for a `Str` it returns the string itself (with no quotes), for any other
+type it returns a readable representation. `Int(x)`, `Float(x)` and `Bool(x)`
+work the same way: no arguments give the type's zero value, one argument
+converts.
 
 ```console
 vela> Str(42)
@@ -151,8 +192,6 @@ vela> Str([1, 2])
 vela> Str(true)
 = "true"
 ```
-
-Class: `Fast`.
 
 16.3.4 `print(x)`
 
@@ -166,7 +205,7 @@ Class: `Fast` (the commit itself).
 16.3.5 `assert(cond, msg)`
 
 Returns `Nil` when `cond` is `true`; otherwise aborts the program with a
-diagnostic that contains `msg`.
+diagnostic that contains `msg`. Its signature is `Bool, Str -> Nil`.
 
 ```console
 vela> assert(1 + 1 == 2, "arithmetic")
@@ -177,7 +216,8 @@ Class: `Fast`.
 16.3.6 `panic(msg)`
 
 Aborts the program unconditionally with a diagnostic containing `msg`;
-equivalent to `assert(false, msg)`.
+equivalent to `assert(false, msg)`. Its signature is `Str -> Nil` (the
+checker uses that); it always aborts and never returns normally.
 
 Class: `Fast`.
 

@@ -1,0 +1,87 @@
+# pipe_try: `?>` 是 bind 管道。左侧 Ok(x) 解包后当第一个实参传给右侧；
+# Err 直接成为整个链的结果并短路；普通值原样传递。链返回 Result，
+# 链末尾的 `?` 作用于整条链（等价于加括号后 `?`）。
+
+type Result('T) = Ok('T) | Err(Str)
+
+inc(n: Int) -> Result(Int) = Ok(n + 1)
+double(n: Int) -> Result(Int) =
+  print("double " + Str(n))
+  Ok(n * 2)
+add(a: Int, b: Int) -> Result(Int) = Ok(a + b)
+
+log(v: Int, msg: Str) -> Result(Int) =
+  print("log " + msg)
+  if v < 0 then Err("neg " + Str(v)) else Ok(v)
+
+parse(s: Str) -> Result(Int) =
+  if s == "ok" then Ok(42) else Err("bad " + s)
+
+half(n: Int) -> Result(Int) =
+  if n % 2 == 0 then Ok(n / 2) else Err("odd " + Str(n))
+
+idr(r: Result(Int)) -> Result(Int) = r
+
+# 普通 |>: 只插入调用，不做 bind。
+plain_chain(n: Int) -> Result(Int) = n |> inc |> idr
+
+# x? |> f |> g: 先对 x 用 ?，再做普通管道。
+from_result(x: Result(Int)) -> Result(Int) = x? |> inc |> idr
+
+# x |> f? |> g: ? 作用于 half(x)，Err 提前返回，成功值继续管道。
+per_step(n: Int) -> Result(Int) = n |> half? |> inc
+
+# x |> f(a)?: 单步管道后普通 ?。
+single_step(n: Int) -> Any = n |> half?
+
+pipeline(n: Int) -> Result(Int) = n ?> inc ?> double ?> add(10)
+
+chain(n: Int) -> Result(Int) =
+  n ?> inc
+    ?> double
+
+stop(n: Int) -> Result(Int) = n ?> log("a") ?> log("b")
+
+run(s: Str) -> Any = (parse(s) ?> double)?
+run2(s: Str) -> Any = parse(s) ?> double?
+
+main() =
+  print(Str(pipeline(1)))
+  print(Str(chain(2)))
+  print(Str(stop(1)))
+  print(Str(stop(-1)))
+  print(Str(run("ok")))
+  print(Str(run("no")))
+  print(Str(run2("ok")))
+  print(Str(run2("no")))
+  print(Str(plain_chain(5)))
+  print(Str(from_result(Ok(5))))
+  print(Str(from_result(Err("e"))))
+  print(Str(per_step(4)))
+  print(Str(per_step(3)))
+  print(Str(single_step(4)))
+  print(Str(single_step(3)))
+
+# --- 期望输出 ---
+# double 2
+# Ok(14)
+# double 3
+# Ok(6)
+# log a
+# log b
+# Ok(1)
+# log a
+# Err("neg -1")
+# double 42
+# 84
+# Err("bad no")
+# double 42
+# 84
+# Err("bad no")
+# Ok(6)
+# Ok(6)
+# Err("e")
+# Ok(3)
+# Err("odd 3")
+# 2
+# Err("odd 3")

@@ -635,12 +635,15 @@
    * 1. 语言数据（关键字、内建、标准库导出）
    * ===================================================================== */
 
-  const KEYWORDS = ['type', 'export', 'import', 'as', 'from', 'break', 'continue', 'extern', 'yield',
-    'if', 'then', 'else', 'match', 'for', 'in', 'while', 'fn', 'with', 'true', 'false', 'Nil'];
+  // 小写保留字 + 上下文关键字（仅用于着色/补全；上下文关键字在其它位置可作普通名字）。
+  // 大写内建类型名由 scanIdent 按 type 着色，并由 BUILTIN_TYPES 补全。
+  const KEYWORDS = ['type', 'fn', 'if', 'match', 'for', 'while', 'break', 'continue', 'yield',
+    'true', 'false', 'Nil', 'then', 'else', 'in', 'with', 'as', 'from', 'requires', 'ensures',
+    'extern', 'import', 'export', 'retval', 'this', 'slow', 'main'];
   const KEYWORD_SET = new Set(KEYWORDS);
 
-  const BUILTINS = ['length', 'append', 'Str', 'Int', 'Float', 'Bool', 'format', 'format_value', 'type',
-    'type_of', 'print', 'assert', 'panic', 'char_code', 'char_from', 'int_of_float', 'float_of_int', 'str'];
+  const BUILTINS = ['length', 'append', 'format', 'format_value', 'type', 'print', 'assert', 'panic',
+    'char_code', 'char_from'];
   const BUILTIN_SET = new Set(BUILTINS);
 
   const BUILTIN_TYPES = ['Int', 'Float', 'Str', 'Bool', 'Bytes', 'List', 'Tuple', 'Record', 'Map', 'Set',
@@ -716,15 +719,15 @@
   const STD_MODULE_NAMES = Object.keys(STD_MODULES);
   const STD_MODULE_SET = new Set(STD_MODULE_NAMES);
 
-  const MULTI_OPS = ['...', '**', '<<', '>>', '==', '!=', '<=', '>=', '->', '=>', '|>', '&&', '||',
+  const MULTI_OPS = ['...', '**', '<<', '>>', '==', '!=', '<=', '>=', '->', '=>', '?>', '|>', '&&', '||',
     '+=', '-=', '*=', '/=', '%=', '^=', '&=', '|=', '<-', '..'];
   const SINGLE_OPS = '=<>+-*/%^|&.:,()[]{}!@?';
   const PUNCT_SET = new Set(['(', ')', '[', ']', '{', '}', ',', '.', ':']);
   const OPEN_TO_CLOSE = { '(': ')', '[': ']', '{': '}' };
   // 可以出现在行尾并让表达式续到下一行的二元运算符（与 parser 的 continuation_op 一致）
-  const CONT_OPS = new Set(['+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '==', '!=', '<', '<=', '>', '>=', '&&', '||', '|>']);
+  const CONT_OPS = new Set(['+', '-', '*', '/', '%', '**', '&', '|', '^', '<<', '>>', '==', '!=', '<', '<=', '>', '>=', '&&', '||', '|>', '?>']);
   const ASSIGN_OPS = new Set(['+=', '-=', '*=', '/=', '%=', '^=', '&=', '|=']);
-  const EXPR_START_OPS = new Set(['=', '=>', '(', '[', '{', ',', ':', '|>', '&&', '||', '!', '+', '-', '*', '/', '%', '**',
+  const EXPR_START_OPS = new Set(['=', '=>', '(', '[', '{', ',', ':', '|>', '?>', '&&', '||', '!', '+', '-', '*', '/', '%', '**',
     '<', '>', '<=', '>=', '==', '!=', '&', '|', '^', '<<', '>>']);
 
   const SAMPLE_ZH = [

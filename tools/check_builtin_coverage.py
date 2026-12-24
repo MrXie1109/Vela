@@ -1,6 +1,6 @@
 """内建函数有没有被用例碰到。
 
-内建只有 40 个, 但它们是"宿主能力 + 值内部表示"那部分, 出问题最不容易发现 ——
+内建只有 21 个, 但它们是"宿主能力 + 值内部表示"那部分, 出问题最不容易发现 ——
 比如 map.has 曾经因为缺一个 import 而从来没法调用, 却没有任何用例碰过它。
 
 统计口径是"名字在 goal/programs 或 lib/std 的源码里出现过"。标准库会调用
@@ -22,8 +22,13 @@ os.chdir(ROOT)
 
 def builtin_names():
     src = io.open("src/runtime/builtins.cpp", encoding="utf-8").read()
-    # 表里的条目形如 {"name", arity, fn, cost, variadic}
-    return sorted(set(re.findall(r'\{"([A-Za-z_.][A-Za-z0-9_.]*)"\s*,', src)))
+    # 只认 builtin_table 的表体: 文件其它位置也有 {"...", ...} 形状的字面量
+    # (后缀 "th"、类型名列表等), 扫全文会把它们误算成内建。
+    m = re.search(r"static const std::vector<BuiltinEntry> table = \{(.*?)\n  \};",
+                  src, re.S)
+    body = m.group(1) if m else src
+    # 表里的条目形如 {"name", arity, fn, cost, effect, sig}
+    return sorted(set(re.findall(r'\{"([A-Za-z_.][A-Za-z0-9_.]*)"\s*,\s*-?\d+\s*,', body)))
 
 
 def main():

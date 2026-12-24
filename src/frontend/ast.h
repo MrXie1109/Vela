@@ -48,7 +48,9 @@ enum class NK {
   Extern,      // extern "libfoo.so" —— 外部函数, 符号名取定义名
   Yield,       // yield —— 提前交还本时间片的剩余部分
   Break, Continue,  // 只对 for 有意义; 不产生值
-  Bytes             // b"..." 字节串字面量; s 里是原始字节
+  Bytes,            // b"..." 字节串字面量; s 里是原始字节
+  PipeBind,    // lhs ?> rhsCall: lhs 为 Ok 时解包传给 rhs；Err 短路；普通值原样传
+  PipeHole     // rhsCall 的第一个实参占位; 由 PipeBind 填入解包后的值
 };
 
 struct ForClause {
@@ -144,6 +146,10 @@ struct Definition {
   // 和 REPL 的 "__repl_expr" 是同一种东西, 只是那个还要把值显示出来。
   bool    is_expr_stmt = false;
   ExprPtr body;
+  // 函数契约。requires 在函数体之前求值, 不成立时抛 ContractError;
+  // ensures 在函数体算出结果之后求值, 结果值绑定为 `retval`。
+  std::vector<ExprPtr> requires_exprs;
+  ExprPtr ensures_expr;
   int line = 0;
 };
 

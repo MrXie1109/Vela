@@ -1,2 +1,1 @@
-print(Str(Int(3.7)))
-print(Str(Int(-3.7)))
+print(Str(format("{} + {} = {}", [1, 2, 3])))

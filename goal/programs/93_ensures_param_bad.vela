@@ -1,0 +1,8 @@
+# 93 ensures_param_bad
+# ensures 的参数名固定是 retval, 旧的 (rv) => ... 写法不再接受。
+
+f(n: Int) -> Int =
+  ensures (rv) => rv >= 0
+  n
+
+main() = print(Str(f(1)))

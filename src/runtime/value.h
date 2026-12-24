@@ -213,7 +213,7 @@ int  ffi_should_yield();
 VP mk_builtin(int id);
 
 /// 类型值。conv 是转换内建的 id (没有就是 -1, 调用时报"不是函数")。
-VP mk_typeval(const std::string& name, int conv = -1);
+VP mk_typeval(const std::string& name);
 
 /// ---- 取值 ----
 
@@ -350,6 +350,9 @@ struct VelaError : std::runtime_error {
 };
 
 [[noreturn]] void fail(const std::string& msg);
+/// 契约违反。和 fail 一样带当前源码位置, 但异常分类是 "contract",
+/// 顶层诊断显示为 ContractError。
+[[noreturn]] void fail_contract(const std::string& msg);
 
 /// 把 Pending 解析成真值(递归解到底)。非 Pending 原样返回。
 VP force(const VP& v);

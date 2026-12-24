@@ -11,15 +11,15 @@ n = 200000
 
 # 造一批"有点结构"的伪随机数据: 不用 random 模块, 免得把它的状态也搅进来。
 mk_data(n) =
-  for i in [0..n - 1] => float_of_int((i * 2654435761) % 1000) / 1000.0
+  for i in [0..n - 1] => Float((i * 2654435761) % 1000) / 1000.0
 
-mean(xs) = fold(xs, 0.0, fn(a, x) = a + x) / float_of_int(length(xs))
+mean(xs) = fold(xs, 0.0, fn(a, x) = a + x) / Float(length(xs))
 
 # 标准差: 先算均值, 再把偏差平方和折起来。两趟 O(n), 但第二趟完全可并行。
 stddev(xs) =
   m = mean(xs)
   v = fold(xs, 0.0, fn(a, x) = a + (x - m) * (x - m) * (x - m) * 0.0 + (x - m) * (x - m))
-  math.sqrt(v / float_of_int(length(xs)))
+  math.sqrt(v / Float(length(xs)))
 
 main() =
   t0 = time.monotonic_ms()

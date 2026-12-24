@@ -1,0 +1,18 @@
+# 97 type_values
+# Int / Float / Str / Bool / List 等是 Type 值，不是内建函数。
+# 零参调用给零值，单参调用做转换；type(0) 造出的 Type 值和源码里的 Int 相同。
+
+type Point = ( x: Int, y: Int )
+
+from_type(t: Type) -> Any = t()
+
+main() =
+  print(Str(type(Int)) + "," + Str(type(Str)) + "," + Str(type(List)))
+  print(Str(type(0) == Int) + "," + Str(type(0)(3.7)))
+  print(Str(Int(3.7)) + "," + Str(Float(2)))
+  print(Str(Str(42)) + "," + Str(Bool(1)))
+  print(Str(Int()) + "," + Str(Str()) + "," + Str(List()))
+  print(Str(from_type(Int)) + "," + Str(from_type(Float)))
+  print(Str(type(42)) + "," + Str(type(Int)))
+  print(Str(type(Point(1, 2))))
+  print(Str(assert(true, "ok")))

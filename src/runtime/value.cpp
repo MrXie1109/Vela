@@ -207,9 +207,9 @@ VP mk_builtin(int id) {
   auto v = mk_value(); v->tag = Tag::Builtin; v->builtin_id = id; return v;
 }
 
-VP mk_typeval(const std::string& name, int conv) {
+VP mk_typeval(const std::string& name) {
   auto v = mk_value();
-  v->tag = Tag::TypeVal; v->s = name; v->builtin_id = conv;
+  v->tag = Tag::TypeVal; v->s = name;
   return v;
 }
 
@@ -372,33 +372,18 @@ bool equal(const VP& a, const VP& b) {
   }
 }
 
-// 名字 -> 内建下标。type(v) 每次都要问一次, 而内建表是一张几百项的表;
-// 结果只有七种可能 (Int/Float/Bool/Str 有, 其余 -1), 缓存一次够一辈子。
-static int conv_id(const char* name) {
-  static std::map<std::string, int> cache;
-  std::string key(name);
-  auto it = cache.find(key);
-  if (it != cache.end()) return it->second;
-  int id = builtin_id_by_name(key);
-  cache.emplace(std::move(key), id);
-  return id;
-}
-
 VP type_value_of(const VP& v) {
   if (!v) return mk_typeval("Nil");
   switch (v->tag) {
     case Tag::Nil:     return mk_typeval("Nil");
-    // Int / Float / Bool / Str 这四个类型值同时是转换函数: 写在源码里的
-    // `Int(3.7)` 靠 globals 里那份 TypeVal 的 builtin_id 指到转换内建。
-    // type(v) 造出来的必须是**一样的东西**, 否则 `type(0)(3.7)` 和
-    // `Int(3.7)` 一个能跑一个报"不是函数", 而它们明明是同一个类型。
-    // 名字翻下标要问内建表, 这里只是一次线性查找, 有 cache。
-    case Tag::Int:     return mk_typeval("Int", conv_id("Int"));
+    // 类型值是**一等值**: `type(0)` 和写在源码里的 `Int` 是同一个 TypeVal。
+    // 可调用性由 TypeVal 本身决定 (bc_vm.cpp start_call), 不靠内建表。
+    case Tag::Int:     return mk_typeval("Int");
     // 大整数在类型上就是 Int, 用户看不见这个 tag
     case Tag::BigInt:  return mk_typeval("Int");
-    case Tag::Float:   return mk_typeval("Float", conv_id("Float"));
-    case Tag::Bool:    return mk_typeval("Bool", conv_id("Bool"));
-    case Tag::Str:     return mk_typeval("Str", conv_id("Str"));
+    case Tag::Float:   return mk_typeval("Float");
+    case Tag::Bool:    return mk_typeval("Bool");
+    case Tag::Str:     return mk_typeval("Str");
     case Tag::Bytes:   return mk_typeval("Bytes");
     case Tag::Set:     return mk_typeval("Set");
     case Tag::List:    return mk_typeval("List");
@@ -857,6 +842,13 @@ void fail(const std::string& msg) {
   if (!f.empty() && g_src_line > 0)
     throw VelaError(f + ":" + std::to_string(g_src_line) + ": " + msg);
   throw VelaError("vela: " + msg);
+}
+
+void fail_contract(const std::string& msg) {
+  const std::string& f = (t_src_file && !t_src_file->empty()) ? *t_src_file : g_src_file;
+  if (!f.empty() && g_src_line > 0)
+    throw VelaError(f + ":" + std::to_string(g_src_line) + ": " + msg, "contract");
+  throw VelaError("vela: " + msg, "contract");
 }
 
 // ---------------- 迭代协议 ----------------

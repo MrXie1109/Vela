@@ -1,2 +1,0 @@
-print(Str(type(42) == Int))
-print(Str(type(42)(3.7)))

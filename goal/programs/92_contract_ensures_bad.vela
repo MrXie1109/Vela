@@ -1,0 +1,9 @@
+# 92 contract_ensures_bad
+# 后置条件不成立: ContractError。retval 是函数实际的返回值。
+
+bad(n: Int) -> Int =
+  ensures retval > n
+  n
+
+main() =
+  print(Str(bad(3)))

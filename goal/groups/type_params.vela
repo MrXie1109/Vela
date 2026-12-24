@@ -1,0 +1,53 @@
+# type_params: `'T` 在函数体/契约里可读，值是本次调用从实参推出来的 Type。
+
+import std.core (Result, Ok, Err)
+
+describe(n: 'T) = print('T)
+head_type(xs: List('T)) = print('T)
+pair_type(a: 'A, b: 'B) = print(Str('A) + "," + Str('B))
+result_type(r: Result('T)) = print('T)
+record_type(p: ( x: 'A, y: 'B )) = print(Str('A) + "," + Str('B))
+tuple_type(t: ('A, 'B)) = print(Str('A) + "," + Str('B))
+map_type(m: Map('K, 'V)) = print(Str('K) + "," + Str('V))
+set_type(s: Set('T)) = print('T)
+make_describer(t: 'T) = fn() = print(Str('T))
+tparam_is_type(n: 'T) = type('T) == Type
+
+only_int(n: 'T) =
+  requires 'T == Int
+  n
+
+main() =
+  describe(42)
+  describe("hi")
+  head_type([1, 2])
+  head_type(["a"])
+  head_type([])
+  pair_type(1, "x")
+  result_type(Ok(3))
+  result_type(Err("e"))
+  record_type(( x: 1, y: "s" ))
+  tuple_type((1, "t"))
+  map_type({"a": 1})
+  set_type({1, 2})
+  f = make_describer(3.5)
+  f()
+  assert(tparam_is_type(1), "'T is a Type value")
+  assert(only_int(5) == 5, "requires can read 'T")
+  print("  type_params")
+
+# --- 期望输出 ---
+# Int
+# Str
+# Int
+# Str
+# Any
+# Int,Str
+# Int
+# Any
+# Int,Str
+# Int,Str
+# Str,Int
+# Int
+# Float
+#   type_params

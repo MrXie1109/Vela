@@ -43,6 +43,9 @@ struct Compiler {
   std::string cur_fn_name;
   size_t instrs = 0;
   int    first_func = 0;
+  // `?>` 生成的临时环境名与占位实参的绑定名栈。
+  int    pipe_gen = 0;
+  std::vector<std::string> pipe_holes;
 
   // --- 池 ---
   std::unordered_map<std::string, int> name_ix;
@@ -181,9 +184,29 @@ struct Compiler {
 
   // ---------------- 块 ----------------
 
-  void compile_block(const Block& blk, int fidx) {
+  // contract 非空时, 在块的开头注入 requires、在尾部注入 ensures 检查。
+  // ensures 里的 `retval` 是函数结果: 先把原尾部结果同步绑定为 retval,
+  // 再求值后置条件; 条件通过后把 retval 作为函数返回值。
+  void compile_block(const Block& blk, int fidx, const Definition* contract = nullptr) {
     int save = cur;
     cur = fidx;
+    // `-> Nil` 的函数不取尾表达式的值: 尾表达式照常求值(副作用保留)，结果丢弃，
+    // 函数返回 Nil。这样 `f() -> Nil = ...; print(...)` 不再要求在末尾补 Nil。
+    const bool nil_ret = contract && contract->return_type == "Nil";
+    auto discard_tail = [&]() {
+      if (!blk.tail) return;
+      int tsub = subexpr(blk.tail, blk.tail->line);
+      emit(Op::Discard, tsub);
+    };
+    if (contract) {
+      for (size_t k = 0; k < contract->requires_exprs.size(); ++k) {
+        const ExprPtr& cond = contract->requires_exprs[k];
+        compile_expr(cond, false);
+        cur_line = cond ? cond->line : contract->line;
+        emit(Op::Contract,
+             add_name("precondition of " + contract->name + " failed"));
+      }
+    }
     for (size_t k = 0; k < blk.binds.size(); ++k) {
       const BindItem& item = blk.binds[k];
       int sub = subexpr(item.ex, item.ex ? item.ex->line : 0);
@@ -203,8 +226,43 @@ struct Compiler {
         emit(Op::PatBind, p, sub);
       }
     }
-    if (blk.tail) compile_expr(blk.tail, true);
-    else emit(Op::Nil);
+    if (contract && contract->ensures_expr) {
+      int sub;
+      if (nil_ret) {
+        discard_tail();
+        // retval 是 Nil: 尾表达式的值已经丢弃，后置条件看到的是 Nil。
+        sub = new_func("", {}, nullptr, contract->line);
+        int save2 = cur;
+        cur = sub;
+        emit(Op::Nil);
+        emit(Op::Ret);
+        cur = save2;
+      } else if (blk.tail) {
+        sub = subexpr(blk.tail, blk.tail->line);
+      } else {
+        sub = new_func("", {}, nullptr, contract->line);
+        int save2 = cur;
+        cur = sub;
+        emit(Op::Nil);
+        emit(Op::Ret);
+        cur = save2;
+      }
+      emit(Op::SyncBind, add_name("retval"), sub);
+      compile_expr(contract->ensures_expr, false);
+      cur_line = contract->ensures_expr->line;
+      emit(Op::Contract,
+           add_name("postcondition of " + contract->name + " failed"));
+      emit(Op::Load, add_name("retval"));
+    } else if (blk.tail) {
+      if (nil_ret) {
+        discard_tail();
+        emit(Op::Nil);
+      } else {
+        compile_expr(blk.tail, true);
+      }
+    } else {
+      emit(Op::Nil);
+    }
     emit(Op::Ret);
     cur = save;
   }
@@ -629,6 +687,47 @@ struct Compiler {
         break;
       }
 
+      case NK::PipeBind: {
+        // `lhs ?> rhsCall`:
+        //   lhs = Ok(x) -> 绑定临时 x, 编译 rhsCall 的占位实参加载 x
+        //   lhs = Err(e) -> 直接以原 Err 值结束整个 bind (短路, 不调 rhs)
+        //   lhs = 普通值 -> 绑定原值, rhsCall 直接用普通值
+        std::string lhs_nm = "$pipe_lhs$" + std::to_string(++pipe_gen);
+        std::string ok_nm = "$pipe_ok$" + std::to_string(pipe_gen);
+        int lhs_idx = add_name(lhs_nm);
+        int ok_idx = add_name(ok_nm);
+        int sub = subexpr(e->lhs, e->lhs ? e->lhs->line : e->line);
+        emit(Op::SyncBind, lhs_idx, sub);
+        emit(Op::Load, lhs_idx);
+        int br = emit(Op::PipeBranch, ok_idx, 0, 0);
+        // Ok 路径
+        pipe_holes.push_back(ok_nm);
+        compile_expr(e->rhs, false);
+        pipe_holes.pop_back();
+        int jok = emit(Op::Jmp, 0);
+        // 普通值路径
+        int raw_target = here();
+        b->funcs[(size_t)cur].code[(size_t)br].c = raw_target;
+        pipe_holes.push_back(lhs_nm);
+        compile_expr(e->rhs, false);
+        pipe_holes.pop_back();
+        int jraw = emit(Op::Jmp, 0);
+        // Err 路径: 原样返回原 Err 值, 后续 `?>` 继续短路或最终结束链。
+        int err_target = here();
+        b->funcs[(size_t)cur].code[(size_t)br].b = err_target;
+        emit(Op::Load, lhs_idx);
+        int end = here();
+        patch(jok, end);
+        patch(jraw, end);
+        break;
+      }
+
+      case NK::PipeHole: {
+        if (pipe_holes.empty()) fail("internal: pipe hole outside `?>`");
+        emit(Op::Load, add_name(pipe_holes.back()));
+        break;
+      }
+
       case NK::TypeOf: {
         // type(v): 被查询的表达式照常求值, 值的类型在运行时才定
         // (静态推出来的可能比值的真相粗)。
@@ -673,6 +772,8 @@ struct Compiler {
           extern_body->body->tail->kind == NK::Extern)
         extern_body = extern_body->body->tail;
       if (def.is_fn && extern_body && extern_body->kind == NK::Extern) {
+        if (!def.requires_exprs.empty() || def.ensures_expr)
+          fail("extern functions cannot have contracts: " + def.name);
         int f = new_func(def.name, def.params, nullptr, def.line, def.param_types,
                          def.return_type);
         b->funcs[f].extern_path = extern_body->s;
@@ -697,7 +798,7 @@ struct Compiler {
                          def.return_type);
         set_params_meta(f, def.param_defaults, def.vararg, def.kwarg);
         cur_fn_name = def.name;
-        compile_block(*blk, f);
+        compile_block(*blk, f, &def);
         cur_fn_name.clear();
         td.func = f;
       } else {
@@ -862,6 +963,8 @@ const char* op_name(Op op) {
     case Op::TailCallKw: return "TAILCALLKW";
     case Op::CallConstKw: return "CALLCONSTKW";
     case Op::TailCallConstKw: return "TAILCALLCONSTKW";
+    case Op::Contract: return "CONTRACT";
+    case Op::PipeBranch: return "PIPEBRANCH";
   }
   // 走到这里说明 Op 加了新成员而这里没跟着加。别返回 '?' 就完事 ——
   // 反汇编是排查字节码的唯一窗口, 名字对不上等于看不见那条指令。
