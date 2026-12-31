@@ -288,7 +288,7 @@ jvalue(self, s, i, d) =
     else if c == "\"" then jstring(s, j)
     else if c == "t" then jliteral(s, j, "true", true)
     else if c == "f" then jliteral(s, j, "false", false)
-    else if c == "n" then jliteral(s, j, "null", Nil)
+    else if c == "n" then jliteral(s, j, "null", nil)
     else if c == "-" then jnumber(s, j)
     else if jis_digit(c) then jnumber(s, j)
     else jerr(s, j, "unexpected character '" + c + "'")
@@ -511,24 +511,24 @@ jidx_walk(t, i, acc) =
 jidx(t) = jidx_walk(t, 0, 0)
 
 jseq_at(v, seg) =
-  if !jall_digits(seg) then (false, Nil)
+  if !jall_digits(seg) then (false, nil)
   else
     k = jidx(seg)
-    if k < length(v) then (true, v[k]) else (false, Nil)
+    if k < length(v) then (true, v[k]) else (false, nil)
 
 jpath_step(v, seg) =
   t = Str(type(v))
   if t == "Map" then
-    if core.has(v, seg) then (true, v[seg]) else (false, Nil)
+    if core.has(v, seg) then (true, v[seg]) else (false, nil)
   else if t == "List" then jseq_at(v, seg)
   else if t == "Tuple" then jseq_at(v, seg)
-  else (false, Nil)
+  else (false, nil)
 
 jpath_lookup(v, segs, i) =
   if i >= length(segs) then (true, v)
   else
     (ok, next) = jpath_step(v, segs[i])
-    if ok then jpath_lookup(next, segs, i + 1) else (false, Nil)
+    if ok then jpath_lookup(next, segs, i + 1) else (false, nil)
 
 # 按点分路径从嵌套的 Map、List 或 Tuple 中取值。
 # ====================

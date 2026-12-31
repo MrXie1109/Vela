@@ -1,0 +1,17 @@
+# syncwall: 全局屏障。此前的 navis/异步任务和 IO 必须全部完成, 后面的代码才继续。
+
+import std.time
+
+slow(tag: Str, ms: Int) =
+  *time.sleep_ms(ms)
+  print(tag)
+
+main() =
+  a = slow("async-done", 60)
+  syncwall
+  assert(type(syncwall) == Nil, "syncwall evaluates to nil")
+  print("after-wall")
+
+# --- 期望输出 ---
+# async-done
+# after-wall

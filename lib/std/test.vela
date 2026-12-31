@@ -36,10 +36,10 @@ say(msg: Str, tail: Str) -> Str =
 # return: Nil -- 相等时无副作用；不等时触发断言失败，消息含期望值、实际值及非空前缀。
 eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
   if actual == expected then
-    Nil
+    nil
   else
     assert(false, say(msg, "expected " + show(expected) + ", got " + show(actual)))
-    Nil
+    nil
 
 # 断言两个值用 `!=` 比较不相等。
 # ====================
@@ -49,10 +49,10 @@ eq(actual: Any, expected: Any, msg: Str = "") -> Nil =
 # return: Nil -- 不相等时无副作用；相等时触发断言失败，消息含期望之外的值及非空前缀。
 neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
   if actual != expected then
-    Nil
+    nil
   else
     assert(false, say(msg, "expected anything but " + show(expected)))
-    Nil
+    nil
 
 # 断言数值近似相等，允许误差为 eps。
 # ====================
@@ -63,10 +63,10 @@ neq(actual: Any, expected: Any, msg: Str = "") -> Nil =
 # return: Nil -- 当 `|actual - expected| <= eps` 时通过，否则触发断言失败并报告期望值、误差与实际值。
 approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
   if math.abs(actual - expected) <= eps then
-    Nil
+    nil
   else
     assert(false, say(msg, "expected " + show(expected) + " +- " + Str(eps) + ", got " + show(actual)))
-    Nil
+    nil
 
 # 断言条件为真。
 # ====================
@@ -75,10 +75,10 @@ approx(actual: Any, expected: Any, eps: Float, msg: Str = "") -> Nil =
 # return: Nil -- cond 为 true 时通过，否则触发断言失败并报告 `expected true, got false`。
 is_true(cond: Bool, msg: Str = "") -> Nil =
   if cond then
-    Nil
+    nil
   else
     assert(false, say(msg, "expected true, got false"))
-    Nil
+    nil
 
 # 断言条件为假。
 # ====================
@@ -88,9 +88,9 @@ is_true(cond: Bool, msg: Str = "") -> Nil =
 is_false(cond: Bool, msg: Str = "") -> Nil =
   if cond then
     assert(false, say(msg, "expected false, got true"))
-    Nil
+    nil
   else
-    Nil
+    nil
 
 # 直接让当前测试断言失败。
 # ====================

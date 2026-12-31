@@ -325,7 +325,7 @@ find(this: Iterator, f: Any) -> (Iterator, Any) =
 # this: Iterator -- 接收者，保持不变；需遍历至耗尽。
 # return: (Iterator, Any) -- 原接收者与 Ok(最后一个元素)；空序列为 Err("iter: empty")。
 last(this: Iterator) -> (Iterator, Any) =
-  st = for x in this, acc = (false, Nil) => (true, x)
+  st = for x in this, acc = (false, nil) => (true, x)
   if st[0] then (this, Ok(st[1]))
   else (this, Err("iter: empty"))
 

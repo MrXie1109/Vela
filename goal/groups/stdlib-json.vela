@@ -58,9 +58,9 @@ case_roundtrip() =
 # JSON 只有七种形状: null / true / false / 数字 / 字符串 / 数组 / 对象。
 # 落到 Vela 上是 Nil / Bool / Int|Float / Str / List / Map。
 #
-# Nil 这里用值比较: TypeVal 和值不是一回事, type(Nil) == Nil 是 false。
+# Nil 这里用值比较: TypeVal 和值不是一回事, type(Nil) == nil 是 false。
 case_types() =
-  assert(j("null") == Nil, "null -> Nil")
+  assert(j("null") == nil, "null -> Nil")
   assert(j("true") == true, "true -> Bool true")
   assert(j("false") == false, "false -> Bool false")
   assert(j("[true,false]") == [true, false], "booleans in a list")
@@ -83,7 +83,7 @@ case_types() =
   assert(type(j("{\"a\":1}")) == Map, "non-empty object -> Map")
 
   # 反过来: 类型 -> 文本
-  assert(json.stringify(Nil) == "null", "Nil prints null")
+  assert(json.stringify(nil) == "null", "Nil prints null")
   assert(json.stringify(true) == "true", "Bool prints true")
   assert(json.stringify(false) == "false", "Bool prints false")
   assert(json.stringify(7) == "7", "Int prints 7")
@@ -97,7 +97,7 @@ case_nesting() =
   doc = "{\"users\":[{\"name\":\"a\",\"tags\":[\"x\",\"y\"]},{\"name\":\"b\",\"tags\":[]}]}"
   v = j(doc)
 
-  assert(length(json.get_path(v, "users", Nil)) == 2, "two users")
+  assert(length(json.get_path(v, "users", nil)) == 2, "two users")
   assert(json.get_path(v, "users.0.name", "") == "a", "first user name")
   assert(json.get_path(v, "users.1.name", "") == "b", "second user name")
   assert(json.get_path(v, "users.0.tags.1", "") == "y", "second tag")
@@ -108,7 +108,7 @@ case_nesting() =
 
   # 深一点: 数组里的对象里的数组
   deep = j("[[{\"k\":[1,[2,[3]]]}]]")
-  assert(json.get_path(deep, "0.0.k.1.1.0", Nil) == 3, "three levels deep")
+  assert(json.get_path(deep, "0.0.k.1.1.0", nil) == 3, "three levels deep")
   assert(json.stringify(deep) == "[[{\"k\":[1,[2,[3]]]}]]", "deep prints back")
 
   print("  nesting")
@@ -179,9 +179,9 @@ case_path() =
   m = j("{\"a\":[{\"b\":7},{\"b\":8}],\"c\":null,\"d\":{\"e\":[1,2]}}")
 
   # 走到头
-  assert(json.get_path(m, "a.0.b", Nil) == 7, "first element")
-  assert(json.get_path(m, "a.1.b", Nil) == 8, "second element")
-  assert(json.get_path(m, "d.e.1", Nil) == 2, "inside nested list")
+  assert(json.get_path(m, "a.0.b", nil) == 7, "first element")
+  assert(json.get_path(m, "a.1.b", nil) == 8, "second element")
+  assert(json.get_path(m, "d.e.1", nil) == 2, "inside nested list")
 
   # 缺键、越界、数字段落在非列表上 —— 都是默认值, 不报错
   assert(json.get_path(m, "zzz", "dflt") == "dflt", "missing key")
@@ -193,8 +193,8 @@ case_path() =
   assert(json.get_path(m, "d.e.99999999999999999999", "dflt") == "dflt", "huge index")
 
   # 存在的 null 算"找到", 给的是 Nil 而不是默认值
-  assert(json.get_path(m, "c", "dflt") == Nil, "present null beats default")
-  assert(json.get_path(m, "c", 0) == Nil, "present null, Int default")
+  assert(json.get_path(m, "c", "dflt") == nil, "present null beats default")
+  assert(json.get_path(m, "c", 0) == nil, "present null, Int default")
 
   # 空路径是原值本身 (没有段要走)
   assert(json.get_path(m, "", "dflt") == m, "empty path is the value")
@@ -229,7 +229,7 @@ case_pretty() =
   # 标量没有容器可摊, 两种模式输出一样
   assert(json.pretty(1, 2) == "1", "scalar Int")
   assert(json.pretty("x", 2) == "\"x\"", "scalar Str")
-  assert(json.pretty(Nil, 2) == "null", "scalar Nil")
+  assert(json.pretty(nil, 2) == "null", "scalar Nil")
 
   # 缩进过的文本还能解析回来, 值不变
   pretty_text = json.pretty(doc, 4)
@@ -247,8 +247,8 @@ case_merge() =
 
   # 同名键 b 说话; 嵌套对象递归合并, 不是整个换掉
   assert(json.stringify(merged) == "{\"n\":{\"p\":1,\"q\":3},\"x\":2,\"y\":9}", "deep merge")
-  assert(json.get_path(merged, "n.p", Nil) == 1, "a keeps its own key")
-  assert(json.get_path(merged, "n.q", Nil) == 3, "b wins on conflict")
+  assert(json.get_path(merged, "n.p", nil) == 1, "a keeps its own key")
+  assert(json.get_path(merged, "n.q", nil) == 3, "b wins on conflict")
 
   # 原值不动
   assert(json.stringify(a) == "{\"n\":{\"p\":1,\"q\":2},\"x\":1}", "a untouched")
@@ -262,10 +262,10 @@ case_merge() =
   assert(json.stringify(json.merge(a, {})) == json.stringify(a), "empty b keeps a")
 
   # 值本身是 null 的键, 覆盖也得生效
-  assert(json.get_path(json.merge(a, j("{\"x\":null}")), "x", "dflt") == Nil, "null wins")
+  assert(json.get_path(json.merge(a, j("{\"x\":null}")), "x", "dflt") == nil, "null wins")
   # 类型变了就是覆盖: 对象换成标量
   changed = json.merge(a, j("{\"n\":7}"))
-  assert(json.get_path(changed, "n", Nil) == 7, "type change is an overwrite")
+  assert(json.get_path(changed, "n", nil) == 7, "type change is an overwrite")
 
   print("  merge")
 

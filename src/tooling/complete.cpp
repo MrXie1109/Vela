@@ -34,7 +34,7 @@ namespace {
 // 关键字只在特定位置有意义, 这里列出来只是为了补全和着色。
 const char* const kKeywords[] = {
     "type",   "fn",     "if",     "match",   "for",    "while",   "break",
-    "continue", "yield", "true",  "false",   "Nil",    "then",    "else",
+    "continue", "yield", "syncwall", "true", "false", "nil", "then", "else",
     "in",     "with",   "as",     "from",    "requires", "ensures", "extern",
     "import", "export", "retval", "this",    "slow",   "main",    nullptr};
 
@@ -337,7 +337,7 @@ std::vector<int> highlight_line(const std::vector<std::string>& cells, const Env
         color = 5;
       } else if (is_keyword(w)) {
         // true / false / Nil 走内建那档绿色，别的关键字洋红
-        color = (w == "true" || w == "false" || w == "Nil") ? 6 : 1;
+        color = (w == "true" || w == "false" || w == "nil") ? 6 : 1;
       } else if (all_digits(w)) {
         color = 3;
       } else if (looks_type(w)) {

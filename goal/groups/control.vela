@@ -24,7 +24,7 @@ case_while() =
 
   # 一轮都不跑: 值是 Nil
   z = while false => 1
-  assert(z == Nil, "zero iterations gives Nil")
+  assert(z == nil, "zero iterations gives Nil")
 
   # 单行体: 绑定的值同时是这一轮的结果
   j = 0

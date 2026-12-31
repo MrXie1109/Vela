@@ -45,7 +45,7 @@ MUST NOT affect ASCII identifiers.
 
 ## 5.3 Keywords
 
-5.3.1 The following 26 words are **reserved** and MUST NOT be used as identifiers.
+5.3.1 The following 27 words are **reserved** and MUST NOT be used as identifiers.
 They can start an expression, or are literals / control flow / built-in type
 names; without reserving them they would be indistinguishable from ordinary
 names and calls:
@@ -54,12 +54,13 @@ names and calls:
 |---|---|
 | Declarations and types | `type` |
 | Functions | `fn` |
-| Control flow | `if` `match` `for` `while` `break` `continue` `yield` |
-| Literals | `true` `false` `Nil` |
+| Control flow | `if` `match` `for` `while` `break` `continue` `yield` `syncwall` |
+| Literals | `true` `false` `nil` |
 | Built-in types | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
 
 5.3.2 Reserved words are mostly ASCII lower case; `Nil` and the built-in type
-names above start with an upper-case letter. `Nil` is both a literal and a type.
+names above start with an upper-case letter. `nil` is the literal; `Nil` is a
+type name/type value (`type(nil) == Nil`, `type(Nil) == Type`).
 Built-in type names are predefined type values: they cannot be redefined as
 user types, variables or functions, but as Type values they remain callable
 (7.x, 16.2). Full-width look-alikes are **not** reserved words and are diagnosed
@@ -259,7 +260,7 @@ message = "first" + "second"   # parsed as one string literal
 
 5.6.4.1 `true` and `false` are `Bool` literals.
 
-5.6.4.2 `Nil` is the only value of type `Nil`.
+5.6.4.2 `nil` is the only value of type `Nil`; `Nil` is a type value (`TypeVal("Nil")`, whose type is `Type`).
 
 ### 5.6.5 Bytes literals
 

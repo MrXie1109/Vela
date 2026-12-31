@@ -678,6 +678,7 @@ struct Compiler {
       }
 
       case NK::Yield:    emit(Op::Yield); break;
+      case NK::SyncWall: emit(Op::SyncWall); break;
       case NK::Break:    emit(Op::Break); break;
       case NK::Continue: emit(Op::Continue); break;
 
@@ -956,6 +957,7 @@ const char* op_name(Op op) {
     case Op::Try: return "TRY";
     case Op::LoadExtern:   return "LOADEXTERN";
     case Op::Yield:        return "YIELD";
+    case Op::SyncWall:     return "SYNCWALL";
     case Op::MkRangeObj: return "MKRANGEOBJ";
     case Op::Break: return "BREAK";
     case Op::Continue: return "CONTINUE";

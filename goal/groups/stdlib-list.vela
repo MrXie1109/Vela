@@ -315,9 +315,9 @@ case_map() =
   assert(core.len(up) == 2, "update keeps len")
 
   # each 只借路走副作用, 值是 Nil; 这里让每次回调去核对它拿到的那一对
-  assert(core.each(m, fn(k, v) = assert(core.get(m, k, 0) == v, "each pair")) == Nil,
+  assert(core.each(m, fn(k, v) = assert(core.get(m, k, 0) == v, "each pair")) == nil,
     "each returns Nil")
-  assert(core.each({}, fn(k, v) = Nil) == Nil, "each on empty")
+  assert(core.each({}, fn(k, v) = nil) == nil, "each on empty")
 
   print("  map")
 

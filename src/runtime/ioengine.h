@@ -19,6 +19,8 @@ std::shared_future<VP> io_parallel(std::function<VP()> fn);
 
 /// 进程退出前把有序队列里剩下的活干完。
 void io_drain();
+/// 等所有已提交 IO 完成: 有序队列 + 并行外部任务/网络任务。
+void io_wait_all();
 
 /// 通道计数, --explain 用它证明"提交即返回"确实发生过。
 struct IoStats {

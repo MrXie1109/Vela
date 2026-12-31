@@ -191,7 +191,7 @@ case_methods() =
   # 模块函数入口拿到整个 (新对象, 返回值) 二元组
   pair = url.with_query(u, "z=9")
   assert(pair[0].query == "z=9", "module with_query new object")
-  assert(pair[1] == Nil, "module with_query Nil")
+  assert(pair[1] == nil, "module with_query Nil")
   assert(url.build(u) == "https://example.org:8080/new?k=v&k=w#top", "old u unchanged")
   print("  methods")
 

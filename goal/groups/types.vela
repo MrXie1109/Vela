@@ -247,7 +247,7 @@ record_ty(r: ( px: Int, py: Int )) -> Int = r.px
 # ---- 联合里放容器 ----
 list_or_nil(xs: List(Int) | Nil) -> Int =
   match xs
-    Nil => 0
+    nil => 0
     ys => length(ys)
 
 # ---- ADT 与泛型 ----
@@ -276,18 +276,18 @@ case_types_syntax() =
   *print(base_str("s"))
   *print(Str(base_bool(true)))
   *print(Str(base_float(1.5)))
-  *print(takes_nil(Nil))
-  *print(u1(Nil))
+  *print(takes_nil(nil))
+  *print(u1(nil))
   *print(u2(1))
   *print(u3("s"))
-  *print(u4(Nil))
+  *print(u4(nil))
   *print(Str(list_of_int([1, 2, 3])))
   *print(Str(list_of_list([[1], [2, 3]])))
   *print(Str(map_ty({"a": 1})))
   *print(Str(tuple_ty((7, "x"))))
   *print(Str(record_ty(( px: 5, py: 6 ))))
   *print(Str(list_or_nil([1, 2])))
-  *print(Str(list_or_nil(Nil)))
+  *print(Str(list_or_nil(nil)))
   *print(Str(pick(Some(9), 0)))
   *print(Str(pick(None, 4)))
   *print(Str(tree_sum(Node(Leaf, 1, Node(Leaf, 2, Leaf)))))
@@ -340,7 +340,7 @@ case_num_eq() =
 
   # ---- 不该相等的仍然不等 ----
   assert(1 != "1", "int vs str")
-  assert(Nil != 0, "nil vs int")
+  assert(nil != 0, "nil vs int")
   assert([1] != [1, 2], "length")
 
   print("  num-eq-56")

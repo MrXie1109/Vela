@@ -43,10 +43,10 @@ and is named `<module>`; an anonymous function is named `<lambda>`.
 A one-frame run looks like this, verbatim:
 
 ```console
-vela> 1 + Nil
+vela> 1 + nil
 Traceback (most recent call last):
   File "<repl>", line 1, in <module>
-    1 + Nil
+    1 + nil
 RuntimeError: operator + expected a number, got Int and Nil
 ```
 

@@ -95,11 +95,11 @@ primary     = literal
             | "[" "for" for-clauses "=>" expr "]"
             | "{" "for" for-clauses "=>" expr "}"
             | "{" "for" for-clauses "=>" expr ":" expr "}"
-            | typeof-expr | break-expr | continue-expr | block ;
+            | typeof-expr | break-expr | continue-expr | yield-expr | syncwall-expr | block ;
 
 field-init  = ident ":" expr ;
 
-literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "Nil" ;
+literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "nil" ;
 ```
 
 17.4.1 `= expr` in `param` is a default; `*ident` collects extra positional
@@ -177,6 +177,8 @@ loop-body   = body | ident ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^="
 
 break-expr  = "break" ;
 continue-expr = "continue" ;
+yield-expr  = "yield" ;
+syncwall-expr = "syncwall" ;
 ```
 
 17.6.1 A lambda is written `fn(x) = body`, `fn() = body`, or `fn x = body`; the
@@ -189,14 +191,15 @@ same shape — the only difference is the leading `fn`.
 (`i = i + 1`, `acc += i`). The step binds the name for the next round and its
 value is the round's value.
 
-17.6.4 `break` and `continue` are **expressions**. They never produce a value;
-they may appear wherever an expression may, for example
-`if x == 3 then break else x`.
+17.6.4 `break` and `continue` are **expressions** of type `Nil`. They may appear
+wherever an expression may, for example `if x == 3 then break else x`;
+evaluation immediately transfers control, so later parts of the same enclosing
+expression are not evaluated. `yield` and `syncwall` are also `nil` expressions.
 
 17.6.5 `type(expr)` in expression position is the type query. It cannot be
 confused with a type definition, which starts with `type TypeName`.
 
-17.6.6 `else` may be omitted: `if c then a` is `if c then a else Nil`.
+17.6.6 `else` may be omitted: `if c then a` is `if c then a else nil`.
 
 ## 17.7 Blocks and bindings
 

@@ -1480,12 +1480,9 @@ struct Checker {
   // 分支, 但不能被"用掉" —— 绑定右值、实参、容器元素、运算符操作数都不行。
   // 把这些位置堵上, `x = break` 这种就不会悄悄编过去。
   void reject_control(const ExprPtr& e, const char* what, int line) {
-    if (!e) return;
-    if (e->kind != NK::Break && e->kind != NK::Continue) return;
-    report(line, std::string("`") +
-                      (e->kind == NK::Break ? "break" : "continue") +
-                      "` is control flow, not a value (cannot be used as " + what +
-                      ")");
+    (void)e; (void)what; (void)line;
+    // break / continue 现在也是表达式, 类型为 Nil; 控制流语义仍然会在运行期
+    // 跳转, 静态检查不再把它们当作"不能出现在值位置"的特殊节点。
   }
 
   void check_args(const std::string& name, const std::vector<TP>& want, size_t arity,
@@ -2478,9 +2475,10 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     // (`if c then break else x` 得到 x 的类型), 作为语句时也不用收。
     // 交出时间片是语句, 值位置上是 Nil —— 和 `if` 的两支合并不打架。
     case NK::Yield:
-      return t_base("Nil");
+    case NK::SyncWall:
     case NK::Break:
     case NK::Continue:
+      return t_base("Nil");
     case NK::While:
     case NK::TypeOf:
     case NK::Assign:

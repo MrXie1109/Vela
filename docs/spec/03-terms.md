@@ -16,7 +16,9 @@ looks like a modification (for example `with`) really produces a new value.
 3.2.1 An **expression** is a syntactic construct that evaluates to a value.
 
 3.2.2 **Every** executable construct in this language is an expression, including
-`if`, `match`, `for` and blocks. There is no "statement" category.
+`if`, `match`, `for` and blocks. There is no "statement" category. `yield`,
+`break`, `continue` and `syncwall` are expressions evaluating to `nil` (their
+control-flow/scheduling semantics still apply).
 
 ## 3.3 Binding
 

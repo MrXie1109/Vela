@@ -16,7 +16,7 @@ parse_line(line) =
   m = match regex.captures("[A-Z]+ (\\S+) (\\d{3}) (\\d+)ms", line)
     Ok(c) => c
     Err(_) => []
-  if length(m) < 4 then Nil
+  if length(m) < 4 then nil
   else (path: m[1], code: m[2], ms: m[3])
 
 to_int(s) =
@@ -35,7 +35,7 @@ main() =
   recs = for ln in lines =>
     p = parse_line(ln)
     p
-  parsed = filter(recs, fn(r) = r != Nil)
+  parsed = filter(recs, fn(r) = r != nil)
 
   # 按状态码分组
   by_code = for r in parsed, acc = {} =>

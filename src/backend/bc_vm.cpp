@@ -2402,6 +2402,7 @@ std::atomic<Navis*>     g_q_head{nullptr};
 std::atomic<unsigned>   g_q_epoch{0};
 
 std::atomic<long>       g_pending{0};         // 还没跑完的 navis 数
+std::atomic<long>       g_syncwall_waiting{0}; // 正停在 syncwall 屏障上的 navis 数
 std::atomic<bool>       g_navis_stop{false};
 std::atomic<int>        g_idle{0};            // 正停在队列上空等的 nauta 数
 std::atomic<unsigned>   g_done_seq{0};        // 兑现一次 promise 就 +1 (见 navis_finish)
@@ -2940,6 +2941,35 @@ void navis_wait_all() {
   }
 }
 
+// syncwall 屏障: 等所有其它 navis 要么跑完、要么也停在 syncwall 屏障上。
+// 等待期间当前 nauta 必须顺手跑队列里的 navis, 否则单 nauta 会把要等的
+// 任务永远压在队列里。越过屏障后再把所有已提交 IO/并行外部任务等完。
+void navis_syncwall_wait() {
+  if (!g_on_nauta_) {
+    io_wait_all();
+    return;
+  }
+  g_syncwall_waiting.fetch_add(1, std::memory_order_release);
+  navis_publish();
+  for (;;) {
+    const long pending = g_pending.load(std::memory_order_acquire);
+    const long waiting = g_syncwall_waiting.load(std::memory_order_acquire);
+    if (pending - waiting <= 0) break;
+    if (Navis* chain = navis_pop_batch()) {
+      nauta_run_chain(chain);
+      continue;
+    }
+    const unsigned seq = g_done_seq.load(std::memory_order_acquire);
+    if (g_pending.load(std::memory_order_acquire) -
+            g_syncwall_waiting.load(std::memory_order_acquire) <= 0)
+      break;
+    wait_on(&g_done_seq, seq, vela::kValueWaitMs);
+  }
+  g_syncwall_waiting.fetch_sub(1, std::memory_order_release);
+  navis_publish();
+  io_wait_all();
+}
+
 // 造一个 navis 交给队列。--explain 的 created 在这里加。
 void navis_spawn(Navis* n, const char* kind) {
   n->kind = kind;
@@ -3463,6 +3493,11 @@ void VM::step() {
        * 不压 Nil 的话, 恢复后 Ret 从空栈上弹, 直接段错误。 */
       stack.push_back(mk_nil());
       yield_now = true;
+      break;
+
+    case Op::SyncWall:
+      stack.push_back(mk_nil());
+      navis_syncwall_wait();
       break;
 
     case Op::MkRangeObj: {

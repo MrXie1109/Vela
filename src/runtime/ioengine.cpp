@@ -5,6 +5,7 @@
 #include "ioengine.h"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -117,6 +118,16 @@ std::shared_future<VP> io_parallel(std::function<VP()> fn) {
 }
 
 void io_drain() { ordered().drain(); }
+
+void io_wait_all() {
+  ordered().drain();
+  for (;;) {
+    const long sub = g_io_submitted.load(std::memory_order_acquire);
+    const long comp = g_io_completed.load(std::memory_order_acquire);
+    if (sub == comp) break;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
 
 IoStats io_stats() {
   IoStats s;

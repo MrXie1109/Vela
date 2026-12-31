@@ -62,7 +62,7 @@ Recent changes worth knowing about (for returning readers):
   (12.5.2).
 - The **tree-walking engine** is gone; bytecode is the only engine, and the REPL
   uses it too.
-- **`if`** without `else` is equivalent to `else Nil` (6.8.5).
+- **`if`** without `else` is equivalent to `else nil` (6.8.5).
 - **Union types** such as `Int | Str` really take part in checking (7.9).
 - **Diagnostics** are Python tracebacks now: a
   `Traceback (most recent call last):` header, one

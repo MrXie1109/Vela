@@ -292,7 +292,7 @@ to_str(this: Url) -> (Url, Str) = (this, build(this))
 # this: Url -- 接收者，保持不变。
 # q: Str -- 新的原始查询串，不加前导 "?"，不校验或解码。
 # return: (Url, Nil) -- 第一项为更新 query 的新 Url，第二项为 Nil。
-with_query(this: Url, q: Str) -> (Url, Nil) = ((this with query: q), Nil)
+with_query(this: Url, q: Str) -> (Url, Nil) = ((this with query: q), nil)
 
 # 返回替换 fragment 字段后的新 Url。
 # ====================
@@ -300,21 +300,21 @@ with_query(this: Url, q: Str) -> (Url, Nil) = ((this with query: q), Nil)
 # f: Str -- 新的原始片段，不加前导 "#"，不校验或解码。
 # return: (Url, Nil) -- 第一项为更新 fragment 的新 Url，第二项为 Nil。
 with_fragment(this: Url, f: Str) -> (Url, Nil) =
-  ((this with fragment: f), Nil)
+  ((this with fragment: f), nil)
 
 # 返回替换 path 字段后的新 Url。
 # ====================
 # this: Url -- 接收者，保持不变。
 # p: Str -- 新的原始路径，不校验、归一化或编码。
 # return: (Url, Nil) -- 第一项为更新 path 的新 Url，第二项为 Nil。
-with_path(this: Url, p: Str) -> (Url, Nil) = ((this with path: p), Nil)
+with_path(this: Url, p: Str) -> (Url, Nil) = ((this with path: p), nil)
 
 # 返回替换 port 字段后的新 Url。
 # ====================
 # this: Url -- 接收者，保持不变。
 # port: Int -- 要写入的端口值；不校验 1..65535，仅正值会在 build 中输出。
 # return: (Url, Nil) -- 第一项为更新 port 的新 Url，第二项为 Nil。
-with_port(this: Url, port: Int) -> (Url, Nil) = ((this with port: port), Nil)
+with_port(this: Url, port: Int) -> (Url, Nil) = ((this with port: port), nil)
 
 # 返回将 scheme 按 ASCII 转小写后替换的新 Url。
 # ====================
@@ -322,7 +322,7 @@ with_port(this: Url, port: Int) -> (Url, Nil) = ((this with port: port), Nil)
 # scheme: Str -- 新的协议名文本，不校验字符合法性。
 # return: (Url, Nil) -- 第一项为更新 scheme 的新 Url，第二项为 Nil。
 with_scheme(this: Url, scheme: Str) -> (Url, Nil) =
-  ((this with scheme: string.lower(scheme)), Nil)
+  ((this with scheme: string.lower(scheme)), nil)
 
 # 返回将 host 按 ASCII 转小写后替换的新 Url。
 # ====================
@@ -330,7 +330,7 @@ with_scheme(this: Url, scheme: Str) -> (Url, Nil) =
 # host: Str -- 新的主机文本，不校验、解括号或编码。
 # return: (Url, Nil) -- 第一项为更新 host 的新 Url，第二项为 Nil。
 with_host(this: Url, host: Str) -> (Url, Nil) =
-  ((this with host: string.lower(host)), Nil)
+  ((this with host: string.lower(host)), nil)
 
 # 查询当前 Url 的原始查询串并返回原对象。
 # ====================

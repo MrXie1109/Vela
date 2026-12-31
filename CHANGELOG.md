@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 — 2026-01-01
+
+### Language
+
+- Lowercase `nil` is now the literal. `Nil` is the type name / type value, so
+  `type(nil) == Nil` and `type(Nil) == Type`; `Nil()` still produces the zero
+  value `nil`.
+- New keyword `syncwall`: an expression evaluating to `nil` that acts as a
+  global barrier. All previously launched navis, effects and submitted IO must
+  complete before code after it continues; waiting threads help drain queued
+  work to avoid single-thread deadlock.
+- `break` and `continue` are now typed as `Nil` expressions (control-flow
+  transfer semantics unchanged); static "control flow, not a value" rejection
+  is removed.
+
+### Docs
+
+- Spec, language manuals, grammar summary, diagnostics examples and doctests
+  updated for `nil`/`Nil`, `syncwall`, `yield`, and `break`/`continue`.
+
 ## 0.4.0 — 2026-12-24
 
 ### Language

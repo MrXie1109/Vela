@@ -167,7 +167,7 @@ vela> type(zero(Int))
 = Int
 vela> make(t: Type) -> List(t) = []
 make = fn(Type) -> List(t)
-vela> maybe(t: Type) -> t | Nil = Nil
+vela> maybe(t: Type) -> t | Nil = nil
 maybe = fn(Type) -> t | Nil
 vela> box(t: Type) -> ( v: t ) = ( v: 1 )
 box = fn(Type) -> (v: t)
@@ -181,7 +181,7 @@ atom inside it:
 ```console
 vela> make(t: Type) -> List(t) = []
 make = fn(Type) -> List(t)
-vela> maybe(t: Type) -> t | Nil = Nil
+vela> maybe(t: Type) -> t | Nil = nil
 maybe = fn(Type) -> t | Nil
 vela> box(t: Type) -> ( v: t ) = ( v: 1 )
 box = fn(Type) -> (v: t)
@@ -323,8 +323,8 @@ hypot = fn(Any, Any) -> Any
 A multi-step body is an indented block; the last expression is the result.
 
 If a function declares `-> Nil`, its last expression is still evaluated for side
-effects, but its value is discarded and the function returns `Nil`; there is no
-need to append an extra `Nil`. A function without a return annotation still
+effects, but its value is discarded and the function returns `nil`; there is no
+need to append an extra `nil`. A function without a return annotation still
 returns its tail expression's value.
 
 [//]: # (language/nil_return.vela)
@@ -456,7 +456,7 @@ whole tuple.
 type Point = ( x: Float, y: Float )
 
 shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) =
-  ((this with x: this.x + dx, y: this.y + dy), Nil)
+  ((this with x: this.x + dx, y: this.y + dy), nil)
 
 get_x(this: Point) -> (Point, Float) = (this, this.x)
 
@@ -473,7 +473,7 @@ field shape and converts to it (zero or several matches are diagnostics).
 [//]: # (language/40.vela)
 ```console
 vela> type Point = ( x: Float, y: Float )
-vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), nil)
 shift = fn(Point, Float, Float) -> (Point, Nil)
 vela> get_x(this: Point) -> (Point, Float) = (this, this.x)
 get_x = fn(Point) -> (Point, Float)
@@ -679,7 +679,7 @@ vela> if c > 0 then 1 else "s"
 = 1
 ```
 
-A missing `else` means `else Nil`, so the type is `Int | Nil`. Branches of
+A missing `else` means `else nil`, so the type is `Int | Nil`. Branches of
 different types are legal — the result is a **union**.
 
 Inside an `if` condition, `type(x) == T` (or `type(x) == "T"`, `type(x) != T`,
@@ -717,7 +717,7 @@ vela> describe(11)
 ```
 
 Arms use `=>` (`->` is only for return annotations). Unlike `if`, **all arms must
-return the same type** — `Ok(x) => [1]` next to `Err(e) => Nil` is a
+return the same type** — `Ok(x) => [1]` next to `Err(e) => nil` is a
 `TypeError`, even though `if` would happily union them. Or-patterns work:
 `Circle(_) | Square(_) => …`. **Exhaustiveness is not checked** — a missing case
 is a runtime error. `_` must go last, or the arms after it never run.
@@ -786,9 +786,10 @@ vela> for x in [1..6] => if x % 2 == 0 then continue else x
 = [1, 3, 5]
 ```
 
-They apply to the nearest enclosing loop and **produce no value** — the type of
-`if c then break else x` is the type of the `x` branch. Using one where a value is
-required (binding, argument, element, operand) is an error.
+They apply to the nearest enclosing loop. `break` / `continue` are expressions of
+type `Nil` and may appear in any expression position (binding, argument, element,
+operand); evaluation immediately transfers control, so later parts of the same
+enclosing expression are not evaluated.
 
 ### while
 
@@ -984,7 +985,7 @@ locks are needed.
 ### Handing back a slice
 
 A slice is a **budget**, and the code occasionally has better information about
-the amount of work than the clock does. `yield` is a statement that hands back
+the amount of work than the clock does. `yield` is an expression evaluating to `nil` that hands back
 the unused remainder of the current slice:
 
 ```vela
@@ -996,8 +997,9 @@ busy(n: Int) -> Int =
 
 It does not affect the result of a program: values and their order are unchanged,
 and code following it runs as usual. It is not a coroutine — it takes no input,
-produces no output, and cannot be waited on. Its only meaning is that the current
-5 ms no longer counts against the body from that statement onward.
+produces no output, and cannot be waited on. It evaluates to `nil`; its only
+meaning is that the current 5 ms no longer counts against the body from that
+statement onward.
 
 [//]: # (language/36.vela)
 ```console
@@ -1012,6 +1014,13 @@ and a loop that is in substance a wait (repeatedly testing a flag until it
 changes). In both, the slice is otherwise spent on work that is not computation.
 There is no reason to use it in ordinary code: the 5 ms rule already bounds every
 body.
+
+### Global barrier `syncwall`
+
+`syncwall` is an expression evaluating to `nil`. When executed, every previously
+launched navis must finish or also reach `syncwall`, and all submitted IO/parallel
+external tasks must complete before later code runs. While waiting, the current
+thread helps run queued work to avoid single-thread deadlock.
 
 `--explain` reports what actually happened:
 
@@ -1260,7 +1269,7 @@ double = fn(x) = x * 2
 
 # control
 if c then a else b
-if c then a                     # same as else Nil
+if c then a                     # same as else nil
 match x
   0 => "zero"
   n if n > 10 => "big"
@@ -1336,7 +1345,7 @@ text = fs.read_file(p)?     # Err returns from the current function
 # parameters, Bytes, methods
 b"bytes"   b"\x00\xff"
 greet(name, greeting = "hi", *tags, ...kw) = greeting + " " + name
-shift(this: Point) -> (Point, Nil) = (this, Nil)
+shift(this: Point) -> (Point, Nil) = (this, nil)
 p.shift()                                   # variable receiver rebinds; the expression is the second item
 __add__(this: T, o: T) -> (T, T) = (this, ...)
 __iter__(this: T) -> (T, I) = (this, it)
@@ -1345,18 +1354,18 @@ __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 
 ### Keywords
 
-The 26 reserved words cannot be used as identifiers:
+The 27 reserved words cannot be used as identifiers:
 
 | Category | Reserved words |
 |---|---|
 | Declarations and types | `type` |
 | Functions | `fn` |
-| Control flow | `if` `match` `for` `while` `break` `continue` `yield` |
-| Literals | `true` `false` `Nil` |
+| Control flow | `if` `match` `for` `while` `break` `continue` `yield` `syncwall` |
+| Literals | `true` `false` `nil` |
 | Built-in types | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
 
-`Nil` is both a literal and a type; built-in type names are Type values, not
-builtin functions.
+`nil` is the literal; `Nil` is the type/type value (`type(nil) == Nil`, `type(Nil) == Type`). Built-in type names are Type values, not
+builtin functions. `syncwall` is a global-barrier expression returning `nil` that waits for all prior navis/IO to finish.
 
 The 15 contextual keywords have a special meaning only in the listed context
 and remain ordinary names elsewhere:
@@ -1393,4 +1402,3 @@ spec 5.3.
 | `division by zero` | integer division by zero |
 | `indentation does not match any outer level` | indentation does not align with any enclosing block |
 | `full-width '>' (U+FF1E)` | a full-width character used as code |
-| `` `break` is control flow, not a value `` | `break`/`continue` where a value is required |

@@ -52,7 +52,7 @@ console 示例会对 `build/vela.exe` 实际运行验证。
 - **静态代价分析**整套删除；5 毫秒是「一次最多占多久」的上限，不是并行判据；
   计算型和阻塞型走两条不同的并行路径（12.5.2）
 - **树遍历引擎**已删除，字节码是唯一引擎；REPL 也走它
-- **`if`** 缺 `else` 时等价于 `else Nil`（6.8.5）
+- **`if`** 缺 `else` 时等价于 `else nil`（6.8.5）
 - **联合类型** `Int | Str` 真参与检查（7.9）
 - **诊断**改成 Python traceback 的形状：`Traceback (most recent call last):`
   头、每帧一行 `File "x", line N, in fn` 加源码行、最后 `RuntimeError: msg`。

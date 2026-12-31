@@ -38,4 +38,4 @@ main() =
   hits = flatten(for f in files => scan_file(f, pattern))
   for h in hits =>
     print(h[0] + ":" + Str(h[1]) + ": " + h[2])
-  if length(hits) == 0 then print("(no matches)") else Nil
+  if length(hits) == 0 then print("(no matches)") else nil

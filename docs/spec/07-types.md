@@ -24,7 +24,7 @@ diagnostic.
 | Bool | `Bool` | |
 | Str | `Str` | UTF-8 text |
 | Bytes | `Bytes` | immutable byte sequence |
-| Nil | `Nil` | the one empty value |
+| Nil | `Nil` | the one empty value (literal `nil`) |
 | List | `List(T)` | ordered, variable length |
 | Tuple | `(T1, T2, …)` | fixed length, positional access |
 | Record | `( x: T, … )` | named fields |
@@ -49,7 +49,7 @@ any arithmetic involving `NaN` produces `NaN`.
 7.2.4 The content of a `Str` is a byte sequence. `length` on a `Str` returns the
 number of **characters** (UTF-8 code points), not the number of bytes.
 
-7.2.5 `Nil` is a value, not "missing". There are no uninitialized bindings.
+7.2.5 `nil` is the unique value of type `Nil`, not "missing"; `Nil` is a type value (`type(Nil) == Type`). There are no uninitialized bindings.
 
 7.2.6 `List`, `Tuple`, `Record`, `Map` and `Set` are immutable (see 3.1.1).
 

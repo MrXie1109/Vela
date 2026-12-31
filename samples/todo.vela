@@ -27,7 +27,7 @@ load() =
 
 save(items) =
   match fs.write_file(FILE, json.stringify(items))
-    Ok(_) => Nil
+    Ok(_) => nil
     Err(e) => panic("write failed: " + e)
 
 text_of(item) = Str(item["text"])

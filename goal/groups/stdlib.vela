@@ -177,7 +177,7 @@ case_json() =
   assert(json.stringify(ok_of(json.parse("1.5"))) == "1.5", "shortest float")
   assert(ok_of(json.parse("true")) == true, "true")
   assert(ok_of(json.parse("false")) == false, "false")
-  assert(ok_of(json.parse("null")) == Nil, "null")
+  assert(ok_of(json.parse("null")) == nil, "null")
   assert(json.stringify(ok_of(json.parse("null"))) == "null", "nil prints null")
   assert(ok_of(json.parse("\"s\"")) == "s", "string")
   assert(json.stringify(ok_of(json.parse("\"s\""))) == "\"s\"", "string quoted")

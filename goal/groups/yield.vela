@@ -45,8 +45,8 @@ case_syntax() =
 # 02: yield 的值是 Nil —— 语句块是表达式块, 它得交一个东西回去。
 case_value() =
   ys = for i in [0..2] => yield
-  assert(ys[0] == Nil, "yield 的值是 Nil")
-  assert(ys[2] == Nil, "每一项都是 Nil")
+  assert(ys[0] == nil, "yield 的值是 Nil")
+  assert(ys[2] == nil, "每一项都是 Nil")
 
   # 块里 yield 之后又写了表达式: 交回去的是后面那个
   assert(*tail_after_yield() == "tail", "yield 之后的值才是块的值")

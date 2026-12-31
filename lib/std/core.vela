@@ -367,9 +367,9 @@ update(m: Map('K, 'V), k: 'K, f: Fn('V) -> 'V) -> Result(Map('K, 'V)) =
 # f: Fn('K, 'V) -> Nil -- 按键值对调用的函数，返回值被忽略。
 # return: Nil -- 遍历结束后返回 Nil。
 each(m: Map('K, 'V), f: Fn('K, 'V) -> Nil) -> Nil =
-  for (k, v) in m, acc = Nil =>
+  for (k, v) in m, acc = nil =>
     f(k, v)
-    Nil
+    nil
 
 # ======================== List ========================
 #

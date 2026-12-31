@@ -128,3 +128,10 @@ to be printed (12.6.2a).
 same input, the **counting** fields of `--explain` (`binds`, `for`, `navis`,
 `code`) are stable. Measured values such as the `slice` duration, `live` and
 `cache` **MAY** differ from run to run.
+
+## 13.8 Global Barrier `syncwall`
+
+13.8.1 `syncwall` is an expression evaluating to `nil`. It waits until every
+previously launched body finishes or reaches a barrier, and until all submitted
+IO/external tasks complete, before later code continues. Waiting implementations
+MUST help advance the queue to avoid single-nauta deadlock. See 12.5.7.

@@ -89,14 +89,14 @@ primary     = literal
             | "[" "]" | "[" expr { "," expr } "]"
             | "[" expr ".." expr "]"
             | map-lit
-            | lambda | match-expr | for-expr | while-expr | if-expr | block ;
+            | lambda | match-expr | for-expr | while-expr | if-expr | "yield" | "break" | "continue" | "syncwall" | block ;
 
 record-lit  = "(" field-init { "," field-init } ")" ;
 record-upd  = "(" expr "with" field-init { "," field-init } ")" ;
 map-lit     = "{" [ expr ":" expr { "," expr ":" expr } ] "}" ;
 field-init  = ident ":" expr ;
 
-literal     = int-lit | float-lit | str-lit | "true" | "false" | "Nil" ;
+literal     = int-lit | float-lit | str-lit | "true" | "false" | "nil" ;
 ```
 
 6.7.1 `(` 后只有一个表达式且无逗号时是分组，不是元组。
@@ -115,7 +115,7 @@ vela> f(x: Int, x: Int) -> Int = x
 TypeError: duplicate parameter `x` in f (parameter 1 and 2)
 ```
 
-6.8.5 缺少 `else` 时**等价于** `else Nil`：
+6.8.5 缺少 `else` 时**等价于** `else nil`：
 
 ```console
 vela> print("a")

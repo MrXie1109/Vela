@@ -1,5 +1,5 @@
 type Point = ( x: Float, y: Float )
-shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), nil)
 get_x(this: Point) -> (Point, Float) = (this, this.x)
 demo(p) =
   r = p.get_x()

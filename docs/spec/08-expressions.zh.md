@@ -400,23 +400,10 @@ for x in [1..6] => if x % 2 == 0 then continue else x    # [1, 3, 5]
 for x in [1..10], acc = 0 => if x > 4 then break else acc + x   # 10
 ```
 
-8.9b.2 它们是**控制流，不是值**。可以出现在这些位置：
-
-- 块里独立成行（语句位置）；
-- `if` 的两个分支；
-- `match` 的分支体；
-- `for` 的体。
-
-**不得**出现在需要值的地方：绑定右值、调用实参、容器元素、运算符操作数。
-那里出现是类型诊断：
-
-```
-TypeError: `break` is control flow, not a value (cannot be used as an argument)
-TypeError: `continue` is control flow, not a value (cannot be used as a binding value)
-```
-
-静态类型上它们给不确定，所以 `if c then break else x` 的类型就是另一支的
-类型 —— `break` 那一支被吸收掉。不需要 never 类型。
+8.9b.2 它们是**表达式，类型为 `Nil`**，同时具有跳到最近一层 `for` 的控制流语义：
+可以出现在任何表达式位置（包括绑定右值、调用实参、容器元素、运算符操作数）。
+求值到它们时立即执行 `break`/`continue` 跳转，因此其后的同层表达式不会继续求值；
+不要在依赖跳转后仍正常产出值的上下文里使用它们。
 
 8.9b.3 跳出时会丢掉当前这一轮已经算出的中间值（块里之前的绑定）。循环的
 结果只收**正常跑完**的轮次。
@@ -426,6 +413,15 @@ TypeError: `continue` is control flow, not a value (cannot be used as a binding 
 ```
 RuntimeError: `break` outside a for
 ```
+
+## 8.9c 全局屏障 `syncwall`
+
+8.9c.1 `syncwall` 是表达式，求值为 `nil`。执行到它时，当前执行体进入全局屏障：
+此前启动的所有其它执行体（navis）必须全部跑完，或也进入 `syncwall` 屏障；
+所有已提交的同步/并行 IO 与阻塞外部任务也必须完成，之后屏障后的代码才能继续。
+
+8.9c.2 等待期间当前 nauta 可以顺手执行排队中的执行体（不得因单线程队列等待而
+死锁）。多个执行体同时到达 `syncwall` 时按等待计数共同放行。
 
 ## 8.10 管道
 

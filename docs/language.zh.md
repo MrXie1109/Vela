@@ -163,7 +163,7 @@ vela> type(zero(Int))
 = Int
 vela> make(t: Type) -> List(t) = []
 make = fn(Type) -> List(t)
-vela> maybe(t: Type) -> t | Nil = Nil
+vela> maybe(t: Type) -> t | Nil = nil
 maybe = fn(Type) -> t | Nil
 vela> box(t: Type) -> ( v: t ) = ( v: 1 )
 box = fn(Type) -> (v: t)
@@ -176,7 +176,7 @@ box = fn(Type) -> (v: t)
 ```console
 vela> make(t: Type) -> List(t) = []
 make = fn(Type) -> List(t)
-vela> maybe(t: Type) -> t | Nil = Nil
+vela> maybe(t: Type) -> t | Nil = nil
 maybe = fn(Type) -> t | Nil
 vela> box(t: Type) -> ( v: t ) = ( v: 1 )
 box = fn(Type) -> (v: t)
@@ -310,7 +310,7 @@ hypot = fn(Any, Any) -> Any
 多步骤的体是缩进块，最后一个表达式是结果。
 
 如果函数声明了 `-> Nil`，最后一个表达式仍然求值（副作用保留），但它的值被
-丢弃，函数返回 `Nil`；不必在末尾补一个 `Nil`。没有返回标注的函数仍返回尾
+丢弃，函数返回 `nil`；不必在末尾补一个 `nil`。没有返回标注的函数仍返回尾
 表达式的值。
 
 [//]: # (language/nil_return.vela)
@@ -428,7 +428,7 @@ vela> ( ( x: 0.0, y: 0.0 ) with x: 1.0 )
 type Point = ( x: Float, y: Float )
 
 shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) =
-  ((this with x: this.x + dx, y: this.y + dy), Nil)
+  ((this with x: this.x + dx, y: this.y + dy), nil)
 
 get_x(this: Point) -> (Point, Float) = (this, this.x)
 
@@ -444,7 +444,7 @@ demo(p) =
 [//]: # (language/40.vela)
 ```console
 vela> type Point = ( x: Float, y: Float )
-vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), Nil)
+vela> shift(this: Point, dx: Float, dy: Float) -> (Point, Nil) = ((this with x: this.x + dx, y: this.y + dy), nil)
 shift = fn(Point, Float, Float) -> (Point, Nil)
 vela> get_x(this: Point) -> (Point, Float) = (this, this.x)
 get_x = fn(Point) -> (Point, Float)
@@ -639,7 +639,7 @@ vela> if c > 0 then 1 else "s"
 = 1
 ```
 
-缺 `else` 等价于 `else Nil`，所以类型是 `Int | Nil`。两支类型不同也合法，
+缺 `else` 等价于 `else nil`，所以类型是 `Int | Nil`。两支类型不同也合法，
 结果是**联合类型**。
 
 `if` 条件里的 `type(x) == T`（或 `type(x) == "T"`、`type(x) != T`、反向比较）
@@ -674,7 +674,7 @@ vela> describe(11)
 ```
 
 分支用 `=>`（`->` 只给返回标注用）。和 `if` 不同，**所有分支必须返回同一个
-类型** —— `Ok(x) => [1]` 配 `Err(e) => Nil` 是 `TypeError`，而同样的两支写成
+类型** —— `Ok(x) => [1]` 配 `Err(e) => nil` 是 `TypeError`，而同样的两支写成
 `if` 却会合成联合类型。可以写 or-pattern：
 `Circle(_) | Square(_) => …`。**不检查穷尽性** —— 漏了分支是运行时错误。
 `_` 必须放最后，否则它后面的分支永远跑不到。
@@ -738,9 +738,9 @@ vela> for x in [1..6] => if x % 2 == 0 then continue else x
 = [1, 3, 5]
 ```
 
-作用在最近的一层循环上，而且**不产生值** —— `if c then break else x` 的类型
-就是 `x` 那一支的类型。把它们用在需要值的地方（绑定、实参、元素、操作数）
-是错误。
+作用在最近的一层循环上；`break` / `continue` 是值为 `nil` 的表达式，
+可以出现在任何表达式位置（绑定、实参、元素、操作数）；求值到它们时立即跳转，
+所以同层后面的表达式不会继续求值。
 
 ### while
 
@@ -917,7 +917,7 @@ vela> *print(Str(a + b))
 
 ### 交还时间片
 
-时间片是一份**预算**，而代码有时比时钟更清楚实际的工作量。`yield` 是一条语句，
+时间片是一份**预算**，而代码有时比时钟更清楚实际的工作量。`yield` 是值为 `nil` 的表达式，
 用于交还当前时间片尚未使用的部分：
 
 ```vela
@@ -928,8 +928,8 @@ busy(n: Int) -> Int =
 ```
 
 它不改变程序的计算结果：结果与顺序一致，其后的代码照常执行。它不是协程，
-没有输入也没有输出，无法被等待。它唯一的语义是：当前 5 毫秒自该语句起不再
-计入。
+没有输入也没有输出，无法被等待。它求值为 `nil`，唯一的语义是：当前 5 毫秒
+自该语句起不再计入。
 
 [//]: # (language/36.vela)
 ```console
@@ -942,6 +942,12 @@ vela> length(xs)
 适用场合有两类：一段计算量明确偏大的逻辑，以及本质上是等待的循环（反复检查
 某个标志位直到其状态改变）。两者的共同点是，时间片会被消耗在并非计算的工作
 上。对普通代码无需使用：5 毫秒规则已经为每个执行体设定了上界。
+
+### 全局屏障 syncwall
+
+`syncwall` 是值为 `nil` 的表达式。执行到它时，此前启动的所有 navis 必须全部
+完成或也到达 `syncwall`，所有已提交 IO/并行外部任务也必须完成，之后的代码才
+继续。等待期间当前线程会顺手执行队列中的任务以避免单线程死锁。
 
 `--explain` 报告实际发生了什么：
 
@@ -1175,7 +1181,7 @@ double = fn(x) = x * 2
 
 # 控制
 if c then a else b
-if c then a                     # 等价于 else Nil
+if c then a                     # 等价于 else nil
 match x
   0 => "zero"
   n if n > 10 => "big"
@@ -1251,7 +1257,7 @@ text = fs.read_file(p)?     # Err 从当前函数返回
 # 参数、Bytes 与方法
 b"bytes"   b"\x00\xff"
 greet(name, greeting = "hi", *tags, ...kw) = greeting + " " + name
-shift(this: Point) -> (Point, Nil) = (this, Nil)
+shift(this: Point) -> (Point, Nil) = (this, nil)
 p.shift()                                   # 变量接收者重绑定, 表达式取第二项
 __add__(this: T, o: T) -> (T, T) = (this, ...)
 __iter__(this: T) -> (T, I) = (this, it)
@@ -1260,17 +1266,17 @@ __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 
 ### 关键字
 
-26 个保留字，不能用作标识符：
+27 个保留字，不能用作标识符：
 
 | 类别 | 保留字 |
 |---|---|
 | 声明与类型 | `type` |
 | 函数 | `fn` |
-| 控制流 | `if` `match` `for` `while` `break` `continue` `yield` |
-| 字面量 | `true` `false` `Nil` |
+| 控制流 | `if` `match` `for` `while` `break` `continue` `yield` `syncwall` |
+| 字面量 | `true` `false` `nil` |
 | 内建类型 | `Int` `Float` `Str` `Bool` `Bytes` `List` `Tuple` `Record` `Range` `Map` `Set` `Fn` `Type` `Any` |
 
-`Nil` 同时是字面量和类型；内建类型名是 Type 值，不是内建函数。
+`nil` 是字面量，`Nil` 是类型名/类型值（`type(nil) == Nil`，`type(Nil) == Type`）；内建类型名是 Type 值，不是内建函数。`syncwall` 是全局屏障表达式（返回 `nil`），等待此前所有 navis/IO 完成。
 
 15 个上下文关键字只在特定位置有特殊含义，其他位置仍可作普通名字：
 
@@ -1305,4 +1311,3 @@ __next__(this: I) -> (I, Ok(v) | Err(Str)) = ...
 | `division by zero` | 整数除以零 |
 | `indentation does not match any outer level` | 缩进没有和任何外层对齐 |
 | `full-width '>' (U+FF1E)` | 把全角字符当代码了 |
-| `` `break` is control flow, not a value `` | `break`/`continue` 用在了需要值的地方 |

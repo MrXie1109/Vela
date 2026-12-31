@@ -92,11 +92,11 @@ primary     = literal
             | "[" "for" for-clauses "=>" expr "]"
             | "{" "for" for-clauses "=>" expr "}"
             | "{" "for" for-clauses "=>" expr ":" expr "}"
-            | typeof-expr | break-expr | continue-expr | block ;
+            | typeof-expr | break-expr | continue-expr | yield-expr | syncwall-expr | block ;
 
 field-init  = ident ":" expr ;
 
-literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "Nil" ;
+literal     = int-lit | float-lit | str-lit | bytes-lit | "true" | "false" | "nil" ;
 ```
 
 17.4.1 `param` 的 `= expr` 是默认值；`*ident` 收集多余位置实参成 `List`，
@@ -163,6 +163,8 @@ loop-body   = body | ident ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^="
 
 break-expr  = "break" ;
 continue-expr = "continue" ;
+yield-expr  = "yield" ;
+syncwall-expr = "syncwall" ;
 ```
 
 17.6.1 lambda 写成 `fn(x) = body`、`fn() = body` 或 `fn x = body`；体是表达式
@@ -173,13 +175,14 @@ continue-expr = "continue" ;
 17.6.3 循环体要么是块，要么是单条绑定的步进（`i = i + 1`、`acc += i`）。
 步进把名字绑给下一轮，它的值就是这一轮的值。
 
-17.6.4 `break` 和 `continue` 是**表达式**。它们永远不产生值；可以出现在任何
-表达式位置，例如 `if x == 3 then break else x`。
+17.6.4 `break` 和 `continue` 是**表达式**，类型为 `Nil`。可以出现在任何
+表达式位置，例如 `if x == 3 then break else x`；求值到它们时立即跳转，
+同层后续表达式不再求值。`yield` 与 `syncwall` 也是值为 `nil` 的表达式。
 
 17.6.5 表达式位置的 `type(expr)` 是类型查询。它不会和类型定义混淆——类型定义
 以 `type TypeName` 开头。
 
-17.6.6 `else` 可以省略：`if c then a` 就是 `if c then a else Nil`。
+17.6.6 `else` 可以省略：`if c then a` 就是 `if c then a else nil`。
 
 ## 17.7 块与绑定
 

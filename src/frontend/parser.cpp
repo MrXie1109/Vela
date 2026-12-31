@@ -796,7 +796,7 @@ struct Parser {
           e->b = (x.text == "true");
           return e;
         }
-        if (x.text == "Nil") {
+        if (x.text == "nil") {
           adv();
           return mk(NK::Nil, x.line);
         }
@@ -830,6 +830,10 @@ struct Parser {
         if (x.text == "yield") {
           adv();
           return mk(NK::Yield, x.line);
+        }
+        if (x.text == "syncwall") {
+          adv();
+          return mk(NK::SyncWall, x.line);
         }
         err("unexpected keyword " + x.text);
         break;
@@ -1690,7 +1694,7 @@ struct Parser {
   bool looks_like_binding() {
     const Token& head = tok();
     if (head.kind == Token::K::Kw && head.text != "true" &&
-        head.text != "false" && head.text != "Nil") {
+        head.text != "false" && head.text != "nil") {
       return false;
     }
     int depth = 0;
@@ -1776,7 +1780,7 @@ struct Parser {
         adv();
         return lit_pat(mk_bool(x.text == "true"));
       }
-      if (x.text == "Nil") {
+      if (x.text == "nil") {
         adv();
         return lit_pat(mk_nil());
       }
@@ -2056,14 +2060,8 @@ struct Parser {
     // 是 Map, 类型的 `{ x: Float }` 就不该是别的意思。见 parse_brace。
     if (is_op("{")) err("record types are written ( x: T ), not { x: T }");
     const Token& x = tok();
-    // `Nil` 是关键字, 但它是一个合法的类型名 —— `Int | Nil` 是最常见的联合
-    // 类型(if 缺 else 就产生它)。这里放行, 交给检查器去认。
-    if (x.kind == Token::K::Kw && x.text == "Nil") {
-      adv();
-      TypeRefP t = mk_type(TypeRef::K::Named);
-      t->name = "Nil";
-      return t;
-    }
+    // `Nil` 现在按普通 TypeName 走下面的通用分支; 这里保留空位只是提醒:
+    // nil 是小写字面量, Nil 是类型值/类型名。
     if (x.kind == Token::K::TypeVar) {
       // 'T —— 标注里的类型参数。和类型参数声明没有关系, 也不需要声明。
       adv();

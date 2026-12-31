@@ -63,7 +63,7 @@ back to the baseline of the **original** function.
 
 12.3.6 A function annotated `-> Nil` does **not** take the value of its last
 expression: that expression is still evaluated (its side effects are kept), but
-the value is discarded and the function returns `Nil`; appending an extra `Nil`
+the value is discarded and the function returns `nil`; appending an extra `nil`
 is unnecessary. The last expression is therefore not a tail position, and a
 call in it MUST NOT reuse the current frame as a tail call.
 
@@ -197,16 +197,16 @@ sharded either.
 
 ### 12.5.6 Giving up the slice early: `yield`
 
-12.5.6.1 `yield` is a **statement**. It relinquishes whatever remains of the
-current 5 millisecond slice (12.5.2.1) and nothing else.
+12.5.6.1 `yield` is an **expression** evaluating to `nil`. It relinquishes whatever
+remains of the current 5 millisecond slice (12.5.2.1) and nothing else.
 
 12.5.6.2 It **MUST NOT** change what the program computes. Code following it runs
 as usual; a `for` whose body yields still produces exactly one result per element;
 bindings, order and errors are unaffected.
 
-12.5.6.3 It is **not** an expression and carries no value. A block whose last
-statement is `yield` produces `Nil` (an expression block always produces
-something), but `yield` itself cannot be used as an operand.
+12.5.6.3 It is an expression with value `nil` and may appear in any expression
+position; evaluating it first gives up the remaining slice, then continues with
+`nil`. A block whose last expression is `yield` produces `nil`.
 
 12.5.6.4 It is **not** a coroutine primitive: no value is passed in or out, no
 state machine is generated, and it does not create a suspension point that user
@@ -237,6 +237,17 @@ that holds no body (12.5.2.6 b) **MUST** be a safe no-op.
 > or a loop that is really a wait in disguise ("spin until the flag flips"). It
 > is not a performance hint to sprinkle over code: 12.5.2 already bounds every
 > body, so correctness never depends on it.
+
+### 12.5.7 Global Barrier: `syncwall`
+
+12.5.7.1 `syncwall` is an expression evaluating to `nil`. When evaluated, the
+current body enters a global barrier: every other body (navis) launched before it
+must finish or also reach `syncwall`, and all submitted ordered/parallel IO and
+blocking external tasks must complete before code after the barrier continues.
+
+12.5.7.2 While waiting, the current nauta may execute queued bodies so a single
+thread cannot deadlock on its own queue; bodies reaching `syncwall` together are
+released by the waiting count.
 
 ## 12.6 Observability
 

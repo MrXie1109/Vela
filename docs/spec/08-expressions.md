@@ -475,24 +475,11 @@ for x in [1..6] => if x % 2 == 0 then continue else x    # [1, 3, 5]
 for x in [1..10], acc = 0 => if x > 4 then break else acc + x   # 10
 ```
 
-8.9b.2 They are **control flow, not values**. They may appear in:
-
-- a block, on a line of its own (statement position);
-- the two branches of an `if`;
-- the body of a `match` arm;
-- the body of a `for`.
-
-They MUST NOT appear where a value is required: the right-hand side of a binding,
-a call argument, a container element, an operator operand. Appearing there is a
-type diagnostic:
-
-```
-TypeError: `break` is control flow, not a value (cannot be used as an argument)
-TypeError: `continue` is control flow, not a value (cannot be used as a binding value)
-```
-
-Statically they have undetermined type, so `if c then break else x` has the type of
-the other branch — the `break` branch is absorbed. No never type is needed.
+8.9b.2 They are **expressions of type `Nil`** with control-flow semantics to the
+nearest `for`: they may appear in any expression position (binding right-hand
+side, call argument, container element, operator operand). Evaluation immediately
+performs the `break`/`continue` transfer, so later parts of the same enclosing
+expression are not evaluated.
 
 8.9b.3 A jump discards the intermediate values computed so far in the current round
 (the bindings earlier in the block). The result of the loop collects only rounds
@@ -503,6 +490,17 @@ that ran to completion.
 ```
 RuntimeError: `break` outside a for
 ```
+
+## 8.9c Global Barrier `syncwall`
+
+8.9c.1 `syncwall` is an expression evaluating to `nil`. When evaluated, the
+current execution body enters a global barrier: every other body (navis) launched
+before it must finish or also reach a `syncwall`; all submitted ordered/parallel
+IO and blocking external tasks must complete before code after the barrier runs.
+
+8.9c.2 While waiting, the current nauta may execute queued bodies (so a single
+thread cannot deadlock on its own queue). Bodies reaching `syncwall` together
+are released by the waiting count.
 
 ## 8.10 Pipes
 

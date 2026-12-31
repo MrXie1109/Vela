@@ -50,7 +50,8 @@ enum class NK {
   Break, Continue,  // 只对 for 有意义; 不产生值
   Bytes,            // b"..." 字节串字面量; s 里是原始字节
   PipeBind,    // lhs ?> rhsCall: lhs 为 Ok 时解包传给 rhs；Err 短路；普通值原样传
-  PipeHole     // rhsCall 的第一个实参占位; 由 PipeBind 填入解包后的值
+  PipeHole,    // rhsCall 的第一个实参占位; 由 PipeBind 填入解包后的值
+  SyncWall     // syncwall 全局屏障语句, 返回 nil
 };
 
 struct ForClause {

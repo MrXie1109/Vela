@@ -52,11 +52,11 @@ const char* const kKeywords[] = {
     "type", "Int", "Float", "Str", "Bool", "Bytes", "List", "Tuple",
     "Record", "Range", "Map", "Set", "Fn", "Type", "Any",
     // 控制流
-    "if", "match", "for", "while", "break", "continue", "yield",
+    "if", "match", "for", "while", "break", "continue", "yield", "syncwall",
     // 函数
     "fn",
     // 字面量
-    "true", "false", "Nil",
+    "true", "false", "nil",
 };
 
 // 两条错误消息的临时缓冲区。纯实现细节, 不是策略: 一行错误消息加上编码

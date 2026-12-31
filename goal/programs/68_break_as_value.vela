@@ -1,5 +1,5 @@
 # 68 break_as_value
-# break 出现在绑定的右值上 —— 那是"取值"的位置, 控制流进不去。
+# break 现在是 Nil 表达式, 编译能过; 但不在 for 里执行, 运行期报 break outside a for。
 
 main() =
   x = break
