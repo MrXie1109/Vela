@@ -147,7 +147,8 @@ enum class Op : uint8_t {
   MkSet,          // [v1..vn] -> [Set]       a=n
   Contract,       // [cond] -> []            a=失败消息 (names); 假则抛 ContractError
   PipeBranch,     // [v] -> []              a=Ok 载荷绑定名 b=Err 目标 c=普通值目标
-  SyncWall        // [] -> [nil]            全局屏障: 等此前 navis/IO 全部完成
+  SyncWall,       // [] -> [nil]            全局屏障: 等此前 navis/IO 全部完成
+  TypeLit         // [] -> [TypeVal]        a=names 下标; 函数类型值
 };
 
 /// 单条指令。int32 操作数都在池里, int64 留给内联整数常量。
@@ -333,7 +334,7 @@ void bc_reset();
 /// 一条结构化诊断。位置从诊断文字里的 "<file>:<line>:" 拆出来; 没有位置时
 /// file 为空、line 为 0 (第 0 行, 不是第 1 行)。只有行号, 没有列 —— 检查器
 /// 和词法/语法分析器目前都不带列。
-/// kind: "syntax" / "type" / "load" (导入找不到、越界、循环) / "io" (读不了文件)。
+/// kind: "syntax" / "type" / "name" / "load" (导入找不到、越界、循环) / "io" (读不了文件)。
 struct BcDiag {
   std::string file;
   int         line = 0;
@@ -349,7 +350,7 @@ struct BcDiag {
 int bc_check_file(const std::string& path, std::vector<BcDiag>& diags);
 
 /// "<file>:<line>: <msg>" -> BcDiag。拆不出位置时整体当消息 (file 空, line 0)。
-/// "type error: " 前缀会提成 kind=type 并从消息里去掉。
+/// "type error: " / "name error: " 前缀会提成 kind=type/name 并从消息里去掉。
 BcDiag bc_split_diag(const std::string& what, const std::string& kind);
 
 // ---------------- 测试 (vela test) ----------------

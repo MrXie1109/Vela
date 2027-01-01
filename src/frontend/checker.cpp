@@ -604,10 +604,17 @@ struct Checker {
   std::map<std::string, ImportedModule> imported;
 
   // --- 基础 ---
-  void report(int line, const std::string& msg) {
+  void report_kind(int line, const std::string& msg, const char* tag) {
     std::ostringstream os;
-    os << file << ":" << line << ": type error: " << msg;
+    os << file << ":" << line << ": " << tag << msg;
     errs.push_back(os.str());
+  }
+  void report(int line, const std::string& msg) {
+    report_kind(line, msg, "type error: ");
+  }
+  // 名字解析失败（未定义名字）不是类型不匹配，单独归到 NameError。
+  void report_name(int line, const std::string& msg) {
+    report_kind(line, msg, "name error: ");
   }
 
   const std::vector<std::pair<std::string, TP>>* rec_fields(const TP& t) {
@@ -1735,9 +1742,9 @@ TP Checker::infer_var(const ExprPtr& e) {
     for (auto& kv : decl.variants) pool.push_back(kv.first);
     std::string hint = closest_name(n, pool);
     if (!hint.empty())
-      report(e->line, "undefined name: " + n + " (did you mean `" + hint + "`?)");
+      report_name(e->line, "undefined name: " + n + " (did you mean `" + hint + "`?)");
     else
-      report(e->line, "undefined name: " + n);
+      report_name(e->line, "undefined name: " + n);
   }
   return t_any();
 }
@@ -2474,6 +2481,8 @@ TP Checker::infer(const ExprPtr& e, const TP& want) {
     // break / continue 不产生值。给 Any: 它和另一支 join 时被吸收
     // (`if c then break else x` 得到 x 的类型), 作为语句时也不用收。
     // 交出时间片是语句, 值位置上是 Nil —— 和 `if` 的两支合并不打架。
+    case NK::TypeLit:
+      return t_base("Type");
     case NK::Yield:
     case NK::SyncWall:
     case NK::Break:
@@ -2784,7 +2793,7 @@ void Checker::run(const Program& prog) {
     for (size_t k = 0; k < prog.exports.size(); ++k) {
       if (allow.count(prog.exports[k])) continue;
       const int line = k < prog.export_lines.size() ? prog.export_lines[k] : 1;
-      report(line, "export of undefined name: " + prog.exports[k]);
+      report_name(line, "export of undefined name: " + prog.exports[k]);
     }
   }
 }

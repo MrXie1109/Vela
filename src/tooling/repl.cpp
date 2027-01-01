@@ -80,11 +80,8 @@ void print_val(const VP& v, int depth, std::string& out) {
       return;
     case Tag::Fn:
     case Tag::Builtin:
-      // 同上: 签名由 type_value_of 一处决定。
-      {
-        VP t = type_value_of(v);
-        out += C(kDim) + (t ? t->s : std::string("Fn")) + C(kReset);
-      }
+      // 值本身显示为小写 fn(...)（这是一个函数值）；类型才用大写 Fn(...)。
+      out += C(kDim) + fn_value_sig(v) + C(kReset);
       return;
     default:
       break;
@@ -280,12 +277,7 @@ void run_defs(const std::string& src, EnvP& env) {
     VP v = force(env_lookup(r.env, name));
     std::string out = paint(kName, name) + C(kDim) + " = ";
     if (v && v->tag == Tag::Fn) {
-      // 走 type_value_of, 和 `type(foo)` **同一个函数** —— 两处各写一套的话
-      // 迟早不一致(这里原来写死 "fn", 而 type(foo) 给 "fn() -> Int")。
-      {
-        VP t = type_value_of(v);
-        out += C(kDim) + (t ? t->s : std::string("Fn")) + C(kReset);
-      }
+      out += C(kDim) + fn_value_sig(v) + C(kReset);
     } else {
       print_val(v, 1, out);
     }
@@ -390,7 +382,7 @@ const char* const kHelp =
 void cmd_env(const EnvP& env) {
   std::vector<std::string> names;
   for (EnvP e = env; e; e = e->parent)
-    if (!e->name.empty()) names.push_back(e->name);
+    if (!e->name.empty() && e->name != "__builtins") names.push_back(e->name);
   std::sort(names.begin(), names.end());
   names.erase(std::unique(names.begin(), names.end()), names.end());
 

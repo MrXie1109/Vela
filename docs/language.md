@@ -1184,6 +1184,7 @@ TypeError: call to add: argument 1 expects Int, got Str
 |---|---|
 | `SyntaxError` | the line could not be parsed |
 | `TypeError` | a type mismatch (call, return, field) |
+| `NameError` | an undefined name |
 | `RuntimeError` | something failed while running (divide by zero, out of range, no `match` arm) |
 | `ContractError` | a `requires` / `ensures` contract failed (with call stack and failing clause) |
 

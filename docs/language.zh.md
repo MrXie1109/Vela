@@ -1098,6 +1098,7 @@ TypeError: call to add: argument 1 expects Int, got Str
 |---|---|
 | `SyntaxError` | 这一行读不懂 |
 | `TypeError` | 类型对不上（调用、返回、字段） |
+| `NameError` | 名字未定义 |
 | `RuntimeError` | 跑的时候出事（除零、越界、没有匹配的 `match` 分支） |
 | `ContractError` | `requires` / `ensures` 契约不成立（附调用栈和失败子句） |
 

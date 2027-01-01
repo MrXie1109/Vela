@@ -89,7 +89,7 @@ match *fs.read_file("a.txt")
 9.5.4 找不到时是诊断：
 
 ```
-TypeError: undefined name: nope (did you mean `type`?)
+NameError: undefined name: nope (did you mean `type`?)
 ```
 
 「did you mean」提示是可选的，只在存在拼写相近的名字时出现。

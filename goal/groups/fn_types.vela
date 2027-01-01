@@ -5,6 +5,7 @@ take_fn_no_ret(f: Fn(Int), x: Int) -> Any = f(x)
 call_open_ret(f: Fn -> Int) -> Int = f(1, y = 2)
 id_int(x: Int) -> Int = x
 kw_add(x, y = 0) = x + y
+typed(x: Int) -> Str = ""
 g: Fn = fn(x) = x
 
 main() =
@@ -14,6 +15,12 @@ main() =
   assert(take_fn_no_ret(fn(x) = x + 10, 7) == 17, "Fn(Int) omitted ret")
   assert(call_open_ret(kw_add) == 3, "Fn -> Int open args+kwargs")
   assert(g(3) == 3, "top-level Fn value")
+  # Fn / Fn(...) / Fn -> ... / Fn(...) -> ... 各自是一个完整的 Type 值
+  assert(type(Fn) == Type, "Fn is a type value")
+  assert(type(Fn(Int)) == Type, "Fn(Int) is a type value")
+  assert(type(Fn -> Int) == Type, "Fn -> Int is a type value")
+  assert(type(Fn(Int) -> Str) == Type, "Fn(Int) -> Str is a type value")
+  assert(Fn(Int) -> Str == type(typed), "function type value equals type(fn)")
   print("fn types ok")
 
 # --- 期望输出 ---

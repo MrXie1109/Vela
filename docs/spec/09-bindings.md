@@ -103,7 +103,7 @@ environment → built-ins.
 9.5.4 A name that cannot be found is a diagnostic:
 
 ```
-TypeError: undefined name: nope (did you mean `type`?)
+NameError: undefined name: nope (did you mean `type`?)
 ```
 
 The "did you mean" hint is optional and appears only when a similarly spelled name

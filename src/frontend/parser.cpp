@@ -800,7 +800,17 @@ struct Parser {
           adv();
           return mk(NK::Nil, x.line);
         }
-        // 内建类型名出现在值位置时是类型值 (Int / List / Fn ...)。它们不是
+        // Fn 开头的完整类型形态是一个整体 Type 值:
+        //   Fn / Fn(...) / Fn -> ... / Fn(...) -> ...
+        // 不能把 Fn 单独当值、再把 (...) 当调用、把 -> 留给表达式层。
+        if (x.text == "Fn") {
+          int ln = x.line;
+          parse_type();
+          ExprPtr e = mk(NK::TypeLit, ln);
+          e->s = last_type;
+          return e;
+        }
+        // 内建类型名出现在值位置时是类型值 (Int / List / ...)。它们不是
         // 普通函数; `Int(3.7)` 的调用由运行时 TypeVal 分支处理。
         if (builtin_type_name(x.text)) {
           adv();

@@ -54,7 +54,7 @@ void collect_vela(const std::string& dir, std::vector<std::string>& out) {
   out.insert(out.end(), found.begin(), found.end());
 }
 
-// 人读: syntax -> SyntaxError, type -> TypeError, load / io -> Error (没有调用栈
+// 人读: syntax -> SyntaxError, type -> TypeError, name -> NameError, load / io -> Error (没有调用栈
 // 头, 它们本来就不发生在某次执行里)。
 void print_diag(const BcDiag& d) {
   diag_emit(d.kind, d.file, d.line, d.message);

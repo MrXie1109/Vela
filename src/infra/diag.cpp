@@ -94,6 +94,7 @@ std::string ltrim_copy(const std::string& s) {
 const char* exc_name(const std::string& kind) {
   if (kind == "syntax") return "SyntaxError";
   if (kind == "type") return "TypeError";
+  if (kind == "name") return "NameError";
   if (kind == "runtime") return "RuntimeError";
   if (kind == "contract") return "ContractError";
   return "Error";
@@ -204,7 +205,7 @@ bool diag_from_message(const std::string& what, const std::string& kind_in) {
   }
   if (colon == std::string::npos || colon == 0) {
     diag_plain(what, kind_in);   // 拆不出位置也要打出来, 不能吞
-    return false;
+    return true;                 // 已经输出过; 调用方不要再兜底打印一次
   }
 
   std::string file = what.substr(0, colon);
@@ -212,12 +213,16 @@ bool diag_from_message(const std::string& what, const std::string& kind_in) {
   std::string msg  = what.substr(num_end + 1);
   if (!msg.empty() && msg[0] == ' ') msg.erase(0, 1);
 
-  // 消息自己带的 "type error: " 前缀提到异常名里, 不重复输出。
+  // 消息自己带的 "type error: " / "name error: " 前缀提到异常名里, 不重复输出。
   std::string kind = kind_in;
-  const std::string tag = "type error: ";
-  if (msg.rfind(tag, 0) == 0) {
+  const std::string ttag = "type error: ";
+  const std::string ntag = "name error: ";
+  if (msg.rfind(ttag, 0) == 0) {
     kind = "type";
-    msg  = msg.substr(tag.size());
+    msg  = msg.substr(ttag.size());
+  } else if (msg.rfind(ntag, 0) == 0) {
+    kind = "name";
+    msg  = msg.substr(ntag.size());
   }
 
   diag_emit(kind, file, line, msg);

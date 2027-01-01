@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.5.1 — 2027-01-01
+
+### Language
+
+- Function type forms `Fn`, `Fn(...)`, `Fn -> ...` and `Fn(...) -> ...`
+  are now single first-class Type value expressions. `type(Fn(Str, Int) -> Str)`
+  evaluates to `Type`, and `Fn(Int) -> Str == type(f)` holds for a matching
+  function value. Function values still display as `fn(...) -> ...`; their
+  types and type values use `Fn(...) -> ...`.
+- Whole-module standard imports `import std.time` now bind only the module
+  name `time`; exports stay out of the current scope and are reached as
+  `time.now_ns()`. Named imports `import std.time (now_ns)` still bind the
+  listed bare names. Path flat imports are unchanged.
+- Undefined names are now reported as `NameError` instead of `TypeError`;
+  `TypeError` is reserved for type mismatches. `export of undefined name`
+  follows `NameError`. The diagnostics spec now defines five classes.
+
+### REPL
+
+- Fixed REPL deadlock when evaluating long AsyncBind loops (for example
+  `timer(fn() = (for i in 1..1000000, ...))`) by starting the navis scheduler
+  and wait hook in `bc_eval_chunk`, then draining with `navis_wait_all()`.
+- Whole-import exports no longer appear in bare-word completion or syntax
+  highlighting; `time.` completes and highlights module members, while bare
+  `now_ns` is neither suggested nor highlighted.
+- Completion follows chained record paths, does not force pending futures,
+  and hides internal bindings such as `__builtins` (also hidden from `:env`).
+- Highlighter fixes: contextual keywords only colour as keywords in context;
+  string/comment colons no longer trigger function-signature state; `=>` is
+  not mistaken for `=`; member names after `.` are resolved against the
+  receiver record instead of falling back to unrelated outer bindings;
+  record literal/type field names no longer colour as outer variables; type
+  colour changed from dark blue ANSI 34 to bright blue ANSI 94.
+- Non-interactive REPL echo uses the highlighter when colour is enabled
+  (`VELA_FORCE_COLOR=1`), so piped transcripts can be inspected with `cat -A`.
+- Duplicate diagnostics for positionless errors (for example failed imports)
+  are fixed: `diag_from_message` no longer lets callers print a second copy.
+
+### Tests / Docs
+
+- Goal suite, doctests, language manuals, module/type/diagnostics specs and
+  REPL checks updated; added first-class Fn type value assertions.
+
 ## 0.5.0 — 2026-01-01
 
 ### Language

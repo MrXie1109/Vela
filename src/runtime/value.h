@@ -238,6 +238,10 @@ bool  equal(const VP& a, const VP& b);
 /// 不是"还没算出来"这件事本身。内建函数和用户闭包一律给 Fn。
 VP type_value_of(const VP& v);
 
+/// 函数值本身的显示形式：小写 `fn(...) -> ...`（表示“这是一个函数值”）；
+/// 与 `type_value_of(f)` 的 Type 值大写 `Fn(...) -> ...` 区分开。
+std::string fn_value_sig(const VP& v);
+
 // ---- 类型名 ----
 
 /// Tag -> 类型名。错误信息("实际是 List")和标注解析共用同一份映射。

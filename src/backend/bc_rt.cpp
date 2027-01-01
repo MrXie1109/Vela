@@ -238,10 +238,14 @@ BcDiag bc_split_diag(const std::string& what, const std::string& kind) {
   d.line = std::atoi(what.substr(num_beg, num_end - num_beg).c_str());
   std::string msg = what.substr(num_end + 1);
   if (!msg.empty() && msg[0] == ' ') msg.erase(0, 1);
-  const std::string tag = "type error: ";
-  if (msg.rfind(tag, 0) == 0) {
+  const std::string ttag = "type error: ";
+  const std::string ntag = "name error: ";
+  if (msg.rfind(ttag, 0) == 0) {
     d.kind = "type";
-    msg = msg.substr(tag.size());
+    msg = msg.substr(ttag.size());
+  } else if (msg.rfind(ntag, 0) == 0) {
+    d.kind = "name";
+    msg = msg.substr(ntag.size());
   }
   d.message = msg;
   return d;

@@ -122,7 +122,9 @@ module.
 
 7.4.7 A function type is written `Fn(T1, T2, …) -> R`; omitting the return type
 means `R = Any`, and `Fn(...)` alone also returns `Any`. `Fn(Int)` is a
-one-parameter function; `Fn(Int) -> Int` takes `Int` and returns `Int`.
+one-parameter function; `Fn(Int) -> Int` takes `Int` and returns `Int`. The four forms `Fn`, `Fn(...)`, `Fn -> ...`, and `Fn(...) -> ...` are each
+a single type-value expression; in value position they evaluate to a Type value
+(`type(Fn(Int) -> Str) == Type`) and `Fn(...)` is not parsed as a call first.
 
 7.4.8 Omitting the parameter list (`Fn` or `Fn -> R`) means any number of
 positional and keyword arguments, all of type `Any`; an omitted return type is

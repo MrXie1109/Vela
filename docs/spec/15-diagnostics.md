@@ -1,25 +1,26 @@
 # 15 Diagnostics
 
-## 15.1 Four kinds of diagnostic
+## 15.1 Five kinds of diagnostic
 
-15.1.1 An implementation **MUST** sort diagnostics into four kinds, each with
+15.1.1 An implementation **MUST** sort diagnostics into five kinds, each with
 its own exception name:
 
 | Name | Produced by | Meaning |
 |---|---|---|
 | `SyntaxError` | lexer, parser | a token or a structure is not valid |
 | `TypeError` | static checks | types do not agree |
+| `NameError` | static checks | an undefined name |
 | `RuntimeError` | evaluation | evaluation cannot continue |
 | `ContractError` | evaluation (contracts) | a `requires` / `ensures` condition is false |
 
-The first three names are the same as Python's, and so is the meaning — they
+The first four names are the same as Python's, and so is the meaning — they
 separate "wrong before it started" from "wrong while running", and that is where
 users' intuition for them comes from. `ContractError` is Vela's own contract
 abort: like `RuntimeError` it is raised during evaluation with a call stack, but
 it classifies contract violations separately so readers can tell a failed
 precondition from a failed postcondition (8.14).
 
-15.1.2 The **common requirement** for all four: when a position is known the
+15.1.2 The **common requirement** for all five: when a position is known the
 line number **MUST** be given; when the source is readable the offending line
 **SHOULD** be shown.
 
@@ -50,13 +51,13 @@ Traceback (most recent call last):
 RuntimeError: operator + expected a number, got Int and Nil
 ```
 
-15.2.2 Syntax errors and type errors happen before evaluation and have no call
-stack:
+15.2.2 Syntax errors, name errors and type errors happen before evaluation and
+have no call stack:
 
 ```
   File "<file>", line <N>
     <source line>
-TypeError: <message>
+TypeError / NameError: <message>
 ```
 
 For example:
@@ -65,7 +66,7 @@ For example:
 vela> a = zzz + 1
   File "<repl>", line 1
     a = zzz + 1
-TypeError: undefined name: zzz
+NameError: undefined name: zzz
 ```
 
 15.2.3 A diagnostic without a position (a file that cannot be opened, for

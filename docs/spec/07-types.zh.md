@@ -107,7 +107,9 @@ TypeError: call to g: argument 1 expects Int, got Float
 
 7.4.7 函数类型写作 `Fn(T1, T2, …) -> R`，省略返回类型视为 `R = Any`；
 只写 `Fn(...)` 时返回类型为 `Any`。`Fn(Int)` 表示一个参数的函数，
-`Fn(Int) -> Int` 表示参数为 `Int`、返回 `Int` 的函数。
+`Fn(Int) -> Int` 表示参数为 `Int`、返回 `Int` 的函数。四种形态 `Fn`、`Fn(...)`、`Fn -> ...`、`Fn(...) -> ...` 各自都是一个完整的
+类型值表达式；写在值位置时求值为 Type 值（`type(Fn(Int) -> Str) == Type`），
+`Fn(...)` 不会先被当成对 `Fn` 的函数调用再处理 `->`。
 
 7.4.8 省略参数表写 `Fn` 或 `Fn -> R`：形参视为任意数量的位置实参和关键字实参，
 每个形参类型都是 `Any`，返回类型省略时为 `Any`。`Fn()` 是零个位置

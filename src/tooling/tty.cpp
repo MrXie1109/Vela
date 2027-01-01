@@ -44,7 +44,7 @@ const char* palette(int c) {
     case 2:  return "\033[33m";   // 字符串     黄
     case 3:  return "\033[36m";   // 数字       青
     case 4:  return "\033[90m";   // 注释       亮黑
-    case 5:  return "\033[34m";   // 类型名     蓝
+    case 5:  return "\033[94m";   // 类型名     亮蓝（深蓝在深色终端上看不清）
     case 6:  return "\033[32m";   // 内建/布尔  绿
     case 7:  return "\033[31m";   // 出错       红
     default: return "\033[0m";    // 默认
@@ -683,7 +683,24 @@ LineEditor::Read LineEditor::read(const std::string& prompt, const Completer& co
     if (!std::getline(std::cin, line)) { Read r; r.eof = true; return r; }
     if (!line.empty() && line.back() == '\r') line.pop_back();
     std::fputs(prompt.c_str(), stdout);
-    std::fputs(line.c_str(), stdout);
+    // 脚本回显也走同一套高亮器（仅在颜色开启时；管道默认关，FORCE_COLOR 可开）。
+    if (tty_color_on() && highlighter && !line.empty()) {
+      const std::vector<std::string> cs = split_cells(line);
+      std::vector<int> cols = highlighter(cs);
+      if (cols.size() != cs.size()) cols.assign(cs.size(), 0);
+      int cur = 0;
+      std::fputs(palette(0), stdout);
+      for (size_t k = 0; k < cs.size(); ++k) {
+        if (cols[k] != cur) {
+          std::fputs(palette(cols[k]), stdout);
+          cur = cols[k];
+        }
+        std::fputs(cs[k].c_str(), stdout);
+      }
+      if (cur != 0) std::fputs(palette(0), stdout);
+    } else {
+      std::fputs(line.c_str(), stdout);
+    }
     std::fputc('\n', stdout);
     std::fflush(stdout);
     Read r;

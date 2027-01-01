@@ -3500,6 +3500,10 @@ void VM::step() {
       navis_syncwall_wait();
       break;
 
+    case Op::TypeLit:
+      stack.push_back(mk_typeval(b->names[(size_t)in.a]));
+      break;
+
     case Op::MkRangeObj: {
       int64_t hi = as_int(stack.back());
       stack.pop_back();
@@ -4290,7 +4294,7 @@ std::string resolve_path(const std::string& base_dir, const std::string& spec) {
 
 EnvP load_module_ex(const std::string& base_dir, const std::string& spec,
                     const std::string& alias, const std::vector<std::string>& only,
-                    EnvP env);
+                    EnvP env, bool std_module = false);
 
 ModExports load_module_file(const std::string& abs, const std::string& label) {
   LoaderState& st = loader_state();
@@ -4375,7 +4379,7 @@ ModExports load_module_file(const std::string& abs, const std::string& label) {
 
 EnvP load_module_ex(const std::string& base_dir, const std::string& spec,
                     const std::string& alias, const std::vector<std::string>& only,
-                    EnvP env) {
+                    EnvP env, bool std_module) {
   if (trim_ws(spec).empty()) fail("cannot load module '': empty module name");
   // std.X: 先当普通模块在标准库目录里找文件, 找不到才回落到内建原语。
   // 和 loader.cpp 的那份逻辑必须一致 —— 两个引擎对同一个程序得给出同一结果。
@@ -4388,7 +4392,7 @@ EnvP load_module_ex(const std::string& base_dir, const std::string& spec,
       rel += (spec[k] == '.') ? '/' : spec[k];
     if (resolve_path(lib, rel).empty())
       fail("cannot load module '" + spec + "': not found in standard library (" + lib + ")");
-    return load_module_ex(lib, rel, alias, only, env);
+    return load_module_ex(lib, rel, alias, only, env, true);
   }
 
   std::string abs = resolve_path(base_dir, spec);
@@ -4423,39 +4427,44 @@ EnvP load_module_ex(const std::string& base_dir, const std::string& spec,
 
   if (!alias.empty()) return env_extend(env, alias, mk_record(std::move(picked)));
 
-  // 整包导入: 除了绑模块名, 还把每个导出绑成裸名(`import std.string` 之后就
-  // 能直接写 `split(...)`)。
-  //
-  // **但不覆盖已经存在的名字**。原来是无条件覆盖, 于是
-  //     import std.map       # map -> 模块 record
-  //     import std.list      # map -> list 的 map 函数, record 被顶掉
-  //     map.get(m, k, d)     # error: cannot read member .get from Fn
-  // 两个模块都叫 map 是巧合, 但"后导入的悄悄改掉先导入的"本身就不该发生:
-  // 名字是人写出来的, 被谁顶掉应该一眼看得出来。
-  //
-  // 要 list 的 map 就写 `list.map(...)`(模块名总是绑着的), 或者点名导入
-  // `import std.list (map)`, 那条路是有意的, 覆盖也合理。
+  // 点名导入: 只把点到的名字绑成裸名(覆盖已有绑定是有意的)。
+  if (!only.empty()) {
+    EnvP out = env;
+    for (size_t k = 0; k < picked.size(); ++k)
+      out = env_extend(out, picked[k].first, picked[k].second);
+    return out;
+  }
+
+  auto module_name = [&]() -> std::string {
+    std::string n = spec;
+    size_t cut = n.find_last_of("./\\");
+    if (cut != std::string::npos) n = n.substr(cut + 1);
+    size_t dot = n.find_last_of('.');
+    if (dot != std::string::npos && dot > 0) n = n.substr(0, dot);
+    return n;
+  };
+
+  // std 模块的整模块导入只绑模块名: `import std.time` 之后只能写
+  // `time.now_ns()`；导出名不在当前作用域，不进入补全/高亮，也不该被
+  // 下一段的检查器当成裸名。要裸名就点名导入 `import std.time (now_ns)`。
+  if (std_module) {
+    std::string mod_name = module_name();
+    if (mod_name.empty()) return env;
+    return env_extend(env, mod_name, mk_record(std::move(picked)));
+  }
+
+  // 路径的平铺导入(11.2.4): 导出名直接进当前作用域，同时绑模块名。
+  // 不覆盖已有名字（包括全局名），模块名本身照绑。
   EnvP out = env;
   for (size_t k = 0; k < picked.size(); ++k) {
-    // 整包导入不覆盖 (见上面的注释); **点名导入覆盖** —— 那是写的人明确
-    // 说要这个名字, 比如两个模块都有 contains 时 `import std.list (contains)`
-    // 就是在说"我要 list 那个"。
-    // 整包导入不覆盖已有名字, **包括全局的**。以前只查了 env 链, 于是
-    // `import std.time` 带来的 `format(ms, fmt)` 会盖掉全局 `format(tpl, args)`,
-    // 之后调用就炸在标准库内部, 报错里一个字都不提名字冲突。
-    if (only.empty() && (env_lookup(out, picked[k].first) ||
-                         g_globals.find(picked[k].first) != g_globals.end()))
+    if (env_lookup(out, picked[k].first) ||
+        g_globals.find(picked[k].first) != g_globals.end())
       continue;
     out = env_extend(out, picked[k].first, picked[k].second);
   }
-  if (only.empty()) {
-    std::string mod_name = spec;
-    size_t cut = mod_name.find_last_of("./\\");
-    if (cut != std::string::npos) mod_name = mod_name.substr(cut + 1);
-    size_t dot = mod_name.find_last_of('.');
-    if (dot != std::string::npos && dot > 0) mod_name = mod_name.substr(0, dot);
-    if (!mod_name.empty()) out = env_extend(out, mod_name, mk_record(picked));
-  }
+  std::string mod_name = module_name();
+  if (!mod_name.empty())
+    out = env_extend(out, mod_name, mk_record(std::move(picked)));
   return out;
 }
 
@@ -4842,6 +4851,13 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
   BcEvalResult out;
   out.env = env;
 
+  // REPL 表达式/定义也可能触发 AsyncBind 把超过 5ms 的活摘成 navis。
+  // 没有启动调度器/等待钩子的话, 后面的 force() 会直接卡在主线程等一个
+  // 永远没人执行的 future (尤其是 timer(fn() = 大循环) 这种写法)。
+  if (!g_on_nauta_) nautas_start();
+  t_on_nauta = true;
+  t_wait_hook = &navis_wait;
+
   std::vector<Token> toks = lex(src, file);
 
   if (is_def) {
@@ -4867,10 +4883,26 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
     // 导入过的模块名也要记住: 下一段写 `json.parse(...)` 时, 检查器得知道
     // `json` 是个模块, 而不是"未定义的名字"。
     for (const ImportDecl& imp : prog.imports) {
-      std::string name = imp.alias.empty() ? strip_std_prefix(imp.module) : imp.alias;
-      OuterSig sg;
-      sg.is_module = true;
-      out.sigs[name] = std::move(sg);
+      // 整包导入 / 别名导入绑定模块名; 点名导入不绑定模块名。
+      if (!imp.alias.empty() || imp.names.empty()) {
+        std::string name;
+        if (!imp.alias.empty()) {
+          name = imp.alias;
+        } else if (imp.module.rfind("std.", 0) == 0) {
+          name = strip_std_prefix(imp.module);
+        } else {
+          name = imp.module;
+          size_t cut = name.find_last_of("./\\");
+          if (cut != std::string::npos) name = name.substr(cut + 1);
+          size_t dot = name.find_last_of('.');
+          if (dot != std::string::npos && dot > 0) name = name.substr(0, dot);
+        }
+        if (!name.empty()) {
+          OuterSig sg;
+          sg.is_module = true;
+          out.sigs[name] = std::move(sg);
+        }
+      }
       // 点名导入的名字也要记: 下一段写 `trim(...)` 时它得是已知的。
       for (const std::string& picked : imp.names) {
         OuterSig v;
@@ -4893,9 +4925,33 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
 
     // 导入先于定义, 顺序和 bc_exec_module 一致。导入扩展出来的别名不算
     // "本段定义", 所以记下这里的环境当分界点。
+    EnvP before_imports = env;
     for (size_t k = 0; k < m->imports.size(); ++k) {
       const ImportDecl& imp = m->imports[k];
       env = load_module_ex(module_dir_of(file), imp.module, imp.alias, imp.names, env);
+    }
+    // 整包导入会把导出名直接绑进环境; 这些名字必须同步进下一段的检查器快照,
+    // 否则补全能列出 `now_ns`，下一句 `now_ns` 却被检查器报未定义。
+    {
+      size_t imp_added = env_depth(env) - env_depth(before_imports);
+      EnvP at_imp = env;
+      for (size_t k = 0; k < imp_added && at_imp; ++k, at_imp = at_imp->parent) {
+        const std::string& nm = at_imp->name;
+        if (nm.empty()) continue;
+        auto prev = out.sigs.find(nm);
+        if (prev != out.sigs.end() && prev->second.is_module) continue;
+        OuterSig sg;
+        if (!at_imp->fut) {
+          VP v = at_imp->val;
+          if (v && v->tag == Tag::Fn && v->fn) {
+            sg.is_fn = true;
+            sg.params = v->fn->param_types;
+            sg.ret = v->fn->ret_type;
+            sg.param_names = v->fn->params;
+          }
+        }
+        out.sigs[nm] = std::move(sg);
+      }
     }
     EnvP after_imports = env;
 
@@ -4910,6 +4966,7 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
     std::reverse(out.bound.begin(), out.bound.end());
 
     out.env = env;
+    navis_wait_all();
     return out;
   }
 
@@ -4940,5 +4997,6 @@ BcEvalResult bc_eval_chunk(const std::string& src, const std::string& file,
   VM vm;
   vm.b = m->base.get();
   out.value = vm.exec(m->defs[0].func, env);
+  navis_wait_all();
   return out;
 }

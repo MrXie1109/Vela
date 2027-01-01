@@ -56,7 +56,7 @@ console 示例会对 `build/vela.exe` 实际运行验证。
 - **联合类型** `Int | Str` 真参与检查（7.9）
 - **诊断**改成 Python traceback 的形状：`Traceback (most recent call last):`
   头、每帧一行 `File "x", line N, in fn` 加源码行、最后 `RuntimeError: msg`。
-  静态错误没有头，只有位置、源码行和 `TypeError: msg`。旧的 `error[kind]:`
+  静态错误没有头，只有位置、源码行和 `TypeError: msg` / `NameError: msg`。旧的 `error[kind]:`
   前缀作废（15.2）
 - **`Map`** 是持久化哈希 trie；`core.set` 只复制一条路径，遍历顺序是 trie 的
   顺序而不是插入顺序（16.5.6）

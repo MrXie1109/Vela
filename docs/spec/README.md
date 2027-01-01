@@ -68,7 +68,7 @@ Recent changes worth knowing about (for returning readers):
   `Traceback (most recent call last):` header, one
   `File "x", line N, in fn` line plus the source line per frame, and
   `RuntimeError: msg` last. Static errors have no header — just the position,
-  the source line and `TypeError: msg`. The old `error[kind]:` prefix is gone
+  the source line and `TypeError: msg` / `NameError: msg`. The old `error[kind]:` prefix is gone
   (15.2).
 - **`Map`** is a persistent hash trie; `core.set` copies one path, and iteration
   order is the trie's order, not insertion order (16.5.6).

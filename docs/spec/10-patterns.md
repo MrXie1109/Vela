@@ -69,7 +69,7 @@ leak into the following code.
 ## 10.4 Constructor patterns
 
 10.4.1 The name in a constructor pattern **MUST** be defined where it is used
-(same module, or imported). An undefined name is a type diagnostic.
+(same module, or imported). An undefined name is a name diagnostic (`NameError`).
 
 10.4.2 When the arity of a constructor pattern does not match the variant
 definition, **that arm does not match** and the next arm is tried. It is **not**
@@ -135,7 +135,7 @@ one body (6.8.4).
 10.7.3 The names bound by the alternatives **SHOULD** be the same set. The
 current implementation does not enforce equal sets, but referencing a name bound
 only by some alternatives is normally reported by the static checker as
-`TypeError: undefined name`; only names missed by static analysis reach the
+`NameError: undefined name`; only names missed by static analysis reach the
 runtime diagnostic.
 
 ## 10.8 Patterns on the left of a binding

@@ -97,9 +97,9 @@ main() =
   assert(deep.b.c.d == 42, "four levels")
 
   # ---- 函数类型给签名, 不是笼统的 "Fn" ----
-  assert(Str(type(one_arg)) == "fn(Int) -> Str", "fn signature")
-  assert(Str(type(no_arg)) == "fn() -> Int", "fn signature zero args")
-  assert(Str(type(any_arg)) == "fn(Any) -> Any", "fn signature unannotated")
+  assert(Str(type(one_arg)) == "Fn(Int) -> Str", "fn signature")
+  assert(Str(type(no_arg)) == "Fn() -> Int", "fn signature zero args")
+  assert(Str(type(any_arg)) == "Fn(Any) -> Any", "fn signature unannotated")
 
   # ---- 重载 ----
   assert(describe(1) == "int", "overload int")

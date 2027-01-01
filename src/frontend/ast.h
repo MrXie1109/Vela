@@ -51,7 +51,8 @@ enum class NK {
   Bytes,            // b"..." 字节串字面量; s 里是原始字节
   PipeBind,    // lhs ?> rhsCall: lhs 为 Ok 时解包传给 rhs；Err 短路；普通值原样传
   PipeHole,    // rhsCall 的第一个实参占位; 由 PipeBind 填入解包后的值
-  SyncWall     // syncwall 全局屏障语句, 返回 nil
+  SyncWall,    // syncwall 全局屏障语句, 返回 nil
+  TypeLit      // 一等函数类型表达式 Fn / Fn(...) / Fn -> ... / Fn(...) -> ...
 };
 
 struct ForClause {

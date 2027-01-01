@@ -372,6 +372,28 @@ bool equal(const VP& a, const VP& b) {
   }
 }
 
+static std::string fn_sig_text(const VP& v, const char* head) {
+  std::string sig = head;
+  sig += "(";
+  if (v && v->fn) {
+    for (size_t k = 0; k < v->fn->params.size(); ++k) {
+      if (k) sig += ", ";
+      sig += (k < v->fn->param_types.size() && !v->fn->param_types[k].empty())
+                 ? v->fn->param_types[k] : std::string("Any");
+    }
+    sig += ") -> ";
+    sig += v->fn->ret_type.empty() ? std::string("Any") : v->fn->ret_type;
+  } else {
+    sig += ") -> Any";
+  }
+  return sig;
+}
+
+std::string fn_value_sig(const VP& v) {
+  if (!v || !v->fn) return "fn";
+  return fn_sig_text(v, "fn");
+}
+
 VP type_value_of(const VP& v) {
   if (!v) return mk_typeval("Nil");
   switch (v->tag) {
@@ -407,15 +429,7 @@ VP type_value_of(const VP& v) {
     // Any: 那是事实, 不是缺省。
     case Tag::Fn: {
       if (!v->fn) return mk_typeval("Fn");
-      std::string sig = "fn(";
-      for (size_t k = 0; k < v->fn->params.size(); ++k) {
-        if (k) sig += ", ";
-        sig += (k < v->fn->param_types.size() && !v->fn->param_types[k].empty())
-                   ? v->fn->param_types[k] : std::string("Any");
-      }
-      sig += ") -> ";
-      sig += v->fn->ret_type.empty() ? std::string("Any") : v->fn->ret_type;
-      return mk_typeval(sig);
+      return mk_typeval(fn_sig_text(v, "Fn"));
     }
     // 内建的签名没存(表里只有名字和 arity), 所以只能给 Fn。
     case Tag::Builtin: return mk_typeval("Fn");

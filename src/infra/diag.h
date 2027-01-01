@@ -38,7 +38,7 @@ void diag_clear_stack();
 void diag_set_source(const std::string& file, std::vector<std::string> lines);
 
 
-/// kind: "syntax" / "type" / "runtime" / "" (不显示方括号里的标签)
+/// kind: "syntax" / "type" / "name" / "runtime" / "contract" / ""
 void diag_emit(const std::string& kind,
                const std::string& file,
                int                line,
@@ -48,7 +48,7 @@ void diag_emit(const std::string& kind,
 void diag_plain(const std::string& msg, const std::string& kind = "runtime");
 
 /// 从 "file:line: rest" 形状的消息里拆出位置, 拆不出来就整条当 plain 打。
-/// 返回 true 表示拆出来了。
+/// 无论如何都会输出一条诊断（返回 true 表示已输出，调用方不必再兜底打印）。
 bool diag_from_message(const std::string& what, const std::string& kind = "runtime");
 
 /// 关掉颜色 (测试/日志用)。

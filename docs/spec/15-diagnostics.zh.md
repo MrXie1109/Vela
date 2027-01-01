@@ -1,22 +1,23 @@
 # 15 诊断信息
 
-## 15.1 四类诊断
+## 15.1 五类诊断
 
-15.1.1 实现**必须**把诊断分为四类，每一类对应一个异常名：
+15.1.1 实现**必须**把诊断分为五类，每一类对应一个异常名：
 
 | 异常名 | 产生阶段 | 含义 |
 |---|---|---|
 | `SyntaxError` | 词法、语法 | 记号或结构不合法 |
 | `TypeError` | 静态检查 | 类型不一致 |
+| `NameError` | 静态检查 | 名字未定义（`undefined name`） |
 | `RuntimeError` | 求值 | 运行中无法继续 |
 | `ContractError` | 求值（契约） | `requires` / `ensures` 不成立 |
 
-前三个异常名和 Python 同名同义 —— 它们分得清"还没开始跑就错了"和"跑着
+前四个异常名和 Python 同名同义 —— 它们分得清"还没开始跑就错了"和"跑着
 跑着错了"，用户对它们的直觉也是从那儿来的。`ContractError` 是 Vela 自己
 的契约中止: 它和 `RuntimeError` 一样在运行中抛出并给出调用栈, 但把契约
 违反单独分类, 便于定位是前置条件还是后置条件不成立 (8.14)。
 
-15.1.2 四类诊断的**共同要求**：有位置信息时**必须**给出行号；有源码可读时
+15.1.2 五类诊断的**共同要求**：有位置信息时**必须**给出行号；有源码可读时
 **应当**给出所在行。
 
 ## 15.2 输出格式
@@ -46,12 +47,12 @@ Traceback (most recent call last):
 RuntimeError: operator + expected a number, got Int and Nil
 ```
 
-15.2.2 语法错误和类型错误发生在求值之前，没有调用栈：
+15.2.2 语法错误、名字错误和类型错误发生在求值之前，没有调用栈：
 
 ```
   File "<文件>", line <行号>
     <源码行>
-TypeError: <消息>
+TypeError / NameError: <消息>
 ```
 
 例如：
@@ -60,7 +61,7 @@ TypeError: <消息>
 vela> a = zzz + 1
   File "<repl>", line 1
     a = zzz + 1
-TypeError: undefined name: zzz
+NameError: undefined name: zzz
 ```
 
 15.2.3 没有位置信息的诊断（例如无法打开文件）只给异常名和消息：
