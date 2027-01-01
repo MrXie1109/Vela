@@ -117,6 +117,19 @@ std::shared_future<VP> io_parallel(std::function<VP()> fn) {
   return parallel_run(std::move(fn));
 }
 
+std::shared_future<VP> io_sleep_ms(long long ms) {
+  g_io_submitted.fetch_add(1, std::memory_order_relaxed);
+  auto prom = std::make_shared<std::promise<VP>>();
+  std::shared_future<VP> fut = prom->get_future().share();
+  std::thread([ms, prom]() {
+    if (ms > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    prom->set_value(mk_nil());
+    g_io_completed.fetch_add(1, std::memory_order_relaxed);
+  }).detach();
+  return fut;
+}
+
 void io_drain() { ordered().drain(); }
 
 void io_wait_all() {

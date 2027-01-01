@@ -115,7 +115,7 @@ library claims them in `lib/std`, and users normally call the module export
 | `set` | `set.from_list` | 1 | `List(T) -> Set(T)` | `Linear` | No |
 | `set` | `set.has` | 2 | `Set(T), T -> Bool` | `Fast` | No |
 | `set` | `set.remove` | 2 | `Set(T), T -> Set(T)` | `Linear` | No |
-| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Slow` | No |
+| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Fast` | No |
 
 `Int`, `Float`, `Str`, `Bool`, `List`, `Map`, `Set`, `Tuple`, `Record`, `Range`,
 `Bytes`, `Fn`, `Type` and `Any` are built-in **type names** (reserved words),

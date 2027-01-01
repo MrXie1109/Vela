@@ -19,6 +19,7 @@
  */
 
 #include "bc_internal.h"
+#include "builtins.h"
 #include <cstdio>
 
 #include <algorithm>
@@ -27,6 +28,7 @@
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <queue>
 
 // ---------------- 编译器 ----------------
 
@@ -46,6 +48,11 @@ struct Compiler {
   // `?>` 生成的临时环境名与占位实参的绑定名栈。
   int    pipe_gen = 0;
   std::vector<std::string> pipe_holes;
+
+  // ---- 染色法纯度 / 死代码 ----
+  std::set<std::string> tainted_;          // 被染成“有副作用/IO”的名字
+  std::set<std::string> locals_;           // 当前函数的局部名（保守超集）
+  std::set<std::string> tainted_locals_;   // 当前函数里被染脏的局部名
 
   // --- 池 ---
   std::unordered_map<std::string, int> name_ix;
@@ -172,14 +179,379 @@ struct Compiler {
   }
 
   // 一个表达式包成 0 元代码对象 (绑定的右值、guard 都要能单独跑)。
-  int subexpr(const ExprPtr& e, int line) {
+  int subexpr(const ExprPtr& e, int line, bool discard = false) {
     int sub = new_func("", {}, nullptr, line);
     int save = cur;
     cur = sub;
-    compile_expr(e, true);
+    compile_expr(e, true, discard);
     emit(Op::Ret);
     cur = save;
     return sub;
+  }
+
+  // ---------------- 染色法纯度分析 ----------------
+  static void pat_names(const Pattern& p, std::set<std::string>& out) {
+    if (p.k == Pattern::K::Var) out.insert(p.name);
+    for (const auto& sub : p.subs) pat_names(sub, out);
+    for (const auto& f : p.fields) pat_names(f.second, out);
+    if (p.tail) pat_names(*p.tail, out);
+  }
+
+  static void collect_vars(const ExprPtr& e, std::set<std::string>& out) {
+    if (!e) return;
+    if (e->kind == NK::Var) out.insert(e->s);
+    collect_vars(e->lhs, out);
+    collect_vars(e->rhs, out);
+    collect_vars(e->third, out);
+    collect_vars(e->star_arg, out);
+    collect_vars(e->dstar_arg, out);
+    for (const auto& a : e->args) collect_vars(a, out);
+    for (const auto& p : e->param_defaults) collect_vars(p, out);
+    for (const auto& kw : e->kw_args) collect_vars(kw.second, out);
+    for (const auto& f : e->fields) collect_vars(f.second, out);
+    for (const auto& a : e->arms) {
+      collect_vars(a.guard, out);
+      collect_vars(a.body, out);
+    }
+    for (const auto& c : e->clauses) {
+      collect_vars(c.src, out);
+      collect_vars(c.guard, out);
+    }
+    if (e->body) {
+      for (const auto& b : e->body->binds) collect_vars(b.ex, out);
+      collect_vars(e->body->tail, out);
+    }
+  }
+
+  static void collect_locals(const ExprPtr& e, std::set<std::string>& out) {
+    if (!e) return;
+    if (e->kind == NK::Lambda) {
+      for (const auto& p : e->params) out.insert(p);
+      if (!e->vararg.empty()) out.insert(e->vararg);
+      if (!e->kwarg.empty()) out.insert(e->kwarg);
+    }
+    if (e->kind == NK::BlockLit && e->body)
+      for (const auto& b : e->body->binds) pat_names(b.pat, out);
+    for (const auto& c : e->clauses) pat_names(c.pat, out);
+    for (const auto& a : e->arms) pat_names(a.pat, out);
+    collect_locals(e->lhs, out);
+    collect_locals(e->rhs, out);
+    collect_locals(e->third, out);
+    for (const auto& a : e->args) collect_locals(a, out);
+    for (const auto& f : e->fields) collect_locals(f.second, out);
+    if (e->body) {
+      for (const auto& b : e->body->binds) collect_locals(b.ex, out);
+      collect_locals(e->body->tail, out);
+    }
+  }
+
+  static bool builtin_pure_lookup(const std::string& name) {
+    auto& tab = builtin_table();
+    for (const auto& e : tab)
+      if (name == e.name) return e.pure;
+    return false;
+  }
+
+  static bool builtin_known(const std::string& name) {
+    auto& tab = builtin_table();
+    for (const auto& e : tab)
+      if (name == e.name) return true;
+    return false;
+  }
+
+  static bool builtin_path(const ExprPtr& e, std::string& out) {
+    if (!e) return false;
+    if (e->kind == NK::Var && e->s == "__builtins") { out.clear(); return true; }
+    if (e->kind == NK::Field && e->lhs && builtin_path(e->lhs, out)) {
+      out = out.empty() ? e->s : out + "." + e->s;
+      return true;
+    }
+    return false;
+  }
+
+  // 表达式是否碰到被染色（非纯）的东西。染色从少量种子出发传播：
+  // print/assert/panic、IO 模块、extern、syncwall、yield、显式 *、未知模块。
+  bool expr_tainted(const ExprPtr& e) const {
+    if (!e) return false;
+    switch (e->kind) {
+      case NK::Extern: case NK::Yield: case NK::SyncWall:
+        return true;
+      case NK::Var:
+        return tainted_.count(e->s) > 0 || tainted_locals_.count(e->s) > 0;
+      case NK::Un:
+        // 显式汇合、取负、逻辑非都可能等待/因类型不对而抛错。
+        return true;
+      case NK::Lambda:
+      case NK::BlockLit: {
+        if (!e->body) return false;
+        for (const auto& b : e->body->binds)
+          if (expr_tainted(b.ex)) return true;
+        return expr_tainted(e->body->tail);
+      }
+      case NK::Call: {
+        const ExprPtr& f = e->lhs;
+        if (f && f->kind == NK::Var) {
+          const std::string& n = f->s;
+          if (tainted_.count(n) || tainted_locals_.count(n) || locals_.count(n))
+            return true;
+          if (builtin_known(n) && !builtin_pure_lookup(n)) return true;
+        } else if (f && f->kind == NK::Field) {
+          std::string path;
+          if (builtin_path(f, path)) {
+            if (!builtin_pure_lookup(path)) return true;
+          } else {
+            // 模块/record 方法调用：没有跨模块染色信息时保守算非纯。
+            return true;
+          }
+        } else {
+          return true;   // 动态被调者未知
+        }
+        for (const auto& a : e->args)
+          if (expr_tainted(a)) return true;
+        for (const auto& kw : e->kw_args)
+          if (expr_tainted(kw.second)) return true;
+        if (expr_tainted(e->star_arg) || expr_tainted(e->dstar_arg)) return true;
+        return false;
+      }
+      case NK::Field: {
+        std::string path;
+        if (builtin_path(e, path)) return !builtin_pure_lookup(path);
+        return true;   // 字段访问可能因缺字段/类型错失败
+      }
+      case NK::Bin:
+        // 除法/取模/幂/移位/算术/比较都可能抛运行时错误；只有 == / != 不会。
+        if (e->s == "==" || e->s == "!=")
+          return expr_tainted(e->lhs) || expr_tainted(e->rhs);
+        return true;
+      case NK::Index:
+        return true;   // 越界 / 类型错都会抛
+      case NK::Update:
+        return true;   // 基值不是 record 会抛
+      case NK::List: case NK::Tuple: case NK::SetLit: case NK::MapLit:
+        for (const auto& a : e->args)
+          if (expr_tainted(a)) return true;
+        return false;
+      case NK::Record:
+        for (const auto& f : e->fields)
+          if (expr_tainted(f.second)) return true;
+        return false;
+      case NK::If:
+        return expr_tainted(e->lhs) || expr_tainted(e->rhs) ||
+               expr_tainted(e->third);
+      case NK::Match:
+        return true;   // 没有匹配分支 / 守卫类型错会抛
+      case NK::While:
+        // 循环可能不终止（尤其 while true）；终止性是观察得到的行为，
+        // 不能把含 while 的函数当纯函数删掉。
+        return true;
+      case NK::For:
+        // for 的源可能来自自定义 __iter__/__next__（nats() 这种可以 forever），
+        // 静态分不清是否有限，按可能不终止处理，不能当纯表达式删掉。
+        return true;
+      case NK::Try:
+        return expr_tainted(e->lhs);
+      case NK::PipeBind:
+        return expr_tainted(e->lhs) || expr_tainted(e->rhs);
+      default:
+        break;
+    }
+    // 字面量 / 变量 / TypeLit / Break / Continue / Assign 等：检查子表达式。
+    if (expr_tainted(e->lhs) || expr_tainted(e->rhs) || expr_tainted(e->third))
+      return true;
+    for (const auto& a : e->args)
+      if (expr_tainted(a)) return true;
+    for (const auto& p : e->param_defaults)
+      if (expr_tainted(p)) return true;
+    for (const auto& f : e->fields)
+      if (expr_tainted(f.second)) return true;
+    return false;
+  }
+
+  void color_purity(const Program& prog) {
+    tainted_.clear();
+    // 种子 1：内建表里明确标成非纯的项。
+    for (const auto& e : builtin_table())
+      if (!e.pure) tainted_.insert(e.name);
+    // 种子 2：导入进来的模块函数/别名先按未知处理（跨模块不展开源码）。
+    // inner module 自己编译时会用同一套标记+FFI=非纯重新染色。
+    for (const auto& imp : prog.imports) {
+      if (!imp.alias.empty()) tainted_.insert(imp.alias);
+      if (!imp.names.empty()) {
+        for (const auto& n : imp.names) tainted_.insert(n);
+      } else {
+        std::string label = imp.module;
+        if (label.rfind("std.", 0) == 0) label = label.substr(4);
+        else {
+          size_t cut = label.find_last_of("./\\");
+          if (cut != std::string::npos) label = label.substr(cut + 1);
+          size_t dot = label.find_last_of('.');
+          if (dot != std::string::npos && dot > 0) label = label.substr(0, dot);
+        }
+        if (!label.empty()) tainted_.insert(label);
+      }
+    }
+    // 递归/互递归函数可能不终止，同样不能当纯函数删掉：先把调用图里的
+    // 环上节点染色，再让染色沿调用者传播。
+    {
+      std::map<std::string, std::set<std::string>> refs;
+      std::set<std::string> all_fn;
+      for (const auto& d : prog.defs) {
+        if (d.name.empty()) continue;
+        all_fn.insert(d.name);
+        std::set<std::string> r;
+        collect_vars(d.body, r);
+        for (const auto& q : d.requires_exprs) collect_vars(q, r);
+        collect_vars(d.ensures_expr, r);
+        for (const auto& de : d.param_defaults) collect_vars(de, r);
+        refs[d.name] = std::move(r);
+      }
+      for (const auto& start : all_fn) {
+        std::set<std::string> seen;
+        std::vector<std::string> stack;
+        for (const auto& r : refs[start])
+          if (all_fn.count(r)) stack.push_back(r);
+        bool cyc = false;
+        while (!stack.empty() && !cyc) {
+          std::string n = stack.back();
+          stack.pop_back();
+          if (n == start) { cyc = true; break; }
+          if (!seen.insert(n).second) continue;
+          for (const auto& r : refs[n])
+            if (all_fn.count(r)) stack.push_back(r);
+        }
+        if (cyc) tainted_.insert(start);
+      }
+    }
+    // 染色传播：函数体碰到已染色的名字/语法 -> 把函数名也染色，直到不动点。
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (const auto& d : prog.defs) {
+        if (d.name.empty() || tainted_.count(d.name)) continue;
+        std::set<std::string> save_locals = locals_;
+        std::set<std::string> save_tloc = tainted_locals_;
+        locals_.clear();
+        tainted_locals_.clear();
+        for (const auto& p : d.params) locals_.insert(p);
+        if (!d.vararg.empty()) locals_.insert(d.vararg);
+        if (!d.kwarg.empty()) locals_.insert(d.kwarg);
+        collect_locals(d.body, locals_);
+        bool bad = !d.requires_exprs.empty() || d.ensures_expr != nullptr;
+        for (const auto& de : d.param_defaults)
+          if (expr_tainted(de)) { bad = true; break; }
+        if (!bad)
+          for (const auto& r : d.requires_exprs)
+            if (expr_tainted(r)) { bad = true; break; }
+        if (!bad && expr_tainted(d.ensures_expr)) bad = true;
+        if (!bad && expr_tainted(d.body)) bad = true;
+        locals_ = std::move(save_locals);
+        tainted_locals_ = std::move(save_tloc);
+        if (bad) { tainted_.insert(d.name); changed = true; }
+      }
+    }
+  }
+
+  // 纯表达式里若藏着控制转移 / 显式等待 / 循环，删除它会改变控制流或终止性，
+  // 不能参与“结果没用到就删”。Lambda 体不在这里展开：创建闭包本身不执行体。
+  bool has_dce_barrier(const ExprPtr& e) const {
+    if (!e) return false;
+    switch (e->kind) {
+      case NK::Break: case NK::Continue: case NK::Assign:
+      case NK::Try: case NK::PipeBind:
+      case NK::Yield: case NK::SyncWall:
+      case NK::For: case NK::While:
+        return true;
+      case NK::Un:
+        if (e->s == "*") return true;
+        return has_dce_barrier(e->lhs);
+      case NK::Lambda:
+        return false;
+      case NK::BlockLit:
+        if (!e->body) return false;
+        for (const auto& b : e->body->binds)
+          if (has_dce_barrier(b.ex)) return true;
+        return has_dce_barrier(e->body->tail);
+      default:
+        break;
+    }
+    if (has_dce_barrier(e->lhs) || has_dce_barrier(e->rhs) ||
+        has_dce_barrier(e->third) || has_dce_barrier(e->star_arg) ||
+        has_dce_barrier(e->dstar_arg))
+      return true;
+    for (const auto& a : e->args)
+      if (has_dce_barrier(a)) return true;
+    for (const auto& p : e->param_defaults)
+      if (has_dce_barrier(p)) return true;
+    for (const auto& kw : e->kw_args)
+      if (has_dce_barrier(kw.second)) return true;
+    for (const auto& f : e->fields)
+      if (has_dce_barrier(f.second)) return true;
+    for (const auto& a : e->arms)
+      if (has_dce_barrier(a.guard) || has_dce_barrier(a.body)) return true;
+    for (const auto& c : e->clauses)
+      if (has_dce_barrier(c.src) || has_dce_barrier(c.guard)) return true;
+    return false;
+  }
+
+  bool dce_pure(const ExprPtr& e) const {
+    if (!e) return true;
+    if (expr_tainted(e)) return false;
+    return !has_dce_barrier(e);
+  }
+
+  // ---------------- 死代码判定（保守） ----------------
+  //
+  // const_bool: 1=true / 0=false / -1=不是编译期布尔常量。
+  int const_bool(const ExprPtr& e) const {
+    if (!e) return -1;
+    if (e->kind == NK::Bool) return e->b ? 1 : 0;
+    if (e->kind == NK::Un && e->s == "!") {
+      int v = const_bool(e->lhs);
+      return v < 0 ? -1 : (v ? 0 : 1);
+    }
+    if (e->kind == NK::Bin && (e->s == "&&" || e->s == "||")) {
+      int l = const_bool(e->lhs);
+      int r = const_bool(e->rhs);
+      if (e->s == "&&") {
+        if (l == 0 || r == 0) return 0;
+        if (l == 1 && r == 1) return 1;
+      } else {
+        if (l == 1 || r == 1) return 1;
+        if (l == 0 && r == 0) return 0;
+      }
+    }
+    return -1;
+  }
+
+  // 这个表达式一旦被求值，是否必然离开当前顺序流（break/continue 等）？
+  // 只做肯定判断；拿不准一律 false，避免删掉可能执行的代码/副作用。
+  bool definitely_transfers(const ExprPtr& e) const {
+    if (!e) return false;
+    switch (e->kind) {
+      case NK::Break:
+      case NK::Continue:
+        return true;
+      case NK::BlockLit: {
+        if (!e->body) return false;
+        for (const auto& b : e->body->binds)
+          if (definitely_transfers(b.ex)) return true;
+        return definitely_transfers(e->body->tail);
+      }
+      case NK::If: {
+        int c = const_bool(e->lhs);
+        if (c == 1) return definitely_transfers(e->rhs);
+        if (c == 0) return definitely_transfers(e->third);
+        return definitely_transfers(e->rhs) && definitely_transfers(e->third);
+      }
+      case NK::Match: {
+        if (e->arms.empty()) return false;
+        for (const auto& a : e->arms)
+          if (!definitely_transfers(a.body)) return false;
+        return true;
+      }
+      default:
+        return false;
+    }
   }
 
   // ---------------- 块 ----------------
@@ -195,9 +567,33 @@ struct Compiler {
     const bool nil_ret = contract && contract->return_type == "Nil";
     auto discard_tail = [&]() {
       if (!blk.tail) return;
-      int tsub = subexpr(blk.tail, blk.tail->line);
+      if (dce_pure(blk.tail)) return;   // 结果丢弃且无副作用：整段删掉
+      int tsub = subexpr(blk.tail, blk.tail->line, true);
       emit(Op::Discard, tsub);
     };
+    // 块内所有局部名先登记（保守超集），供纯度判断识别被遮蔽的名字。
+    for (const auto& b0 : blk.binds) {
+      if (b0.pat.k == Pattern::K::Var) locals_.insert(b0.pat.name);
+      else { std::set<std::string> ns; pat_names(b0.pat, ns); locals_.insert(ns.begin(), ns.end()); }
+    }
+    for (const auto& b0 : blk.binds) {
+      if (!b0.ex || !expr_tainted(b0.ex)) continue;
+      if (b0.pat.k == Pattern::K::Var) tainted_locals_.insert(b0.pat.name);
+      else { std::set<std::string> ns; pat_names(b0.pat, ns); tainted_locals_.insert(ns.begin(), ns.end()); }
+    }
+    std::vector<bool> drop_bind(blk.binds.size(), false);
+    {
+      std::set<std::string> used;
+      if (blk.tail) collect_vars(blk.tail, used);
+      if (contract && contract->ensures_expr) collect_vars(contract->ensures_expr, used);
+      for (size_t kk = blk.binds.size(); kk-- > 0;) {
+        const BindItem& it = blk.binds[kk];
+        if (it.pat.k == Pattern::K::Var && !used.count(it.pat.name) &&
+            it.ex && dce_pure(it.ex))
+          drop_bind[kk] = true;
+        collect_vars(it.ex, used);
+      }
+    }
     if (contract) {
       for (size_t k = 0; k < contract->requires_exprs.size(); ++k) {
         const ExprPtr& cond = contract->requires_exprs[k];
@@ -207,8 +603,21 @@ struct Compiler {
              add_name("precondition of " + contract->name + " failed"));
       }
     }
+    bool dead = false;
     for (size_t k = 0; k < blk.binds.size(); ++k) {
+      if (dead) break;
       const BindItem& item = blk.binds[k];
+      if (drop_bind[k]) continue;   // 未使用且纯的绑定：删掉
+      if (item.pat.k == Pattern::K::Wild && !item.is_join && item.ex &&
+          (item.ex->kind == NK::For || item.ex->kind == NK::While)) {
+        // 裸表达式语句 / `_ = e`: 若整体是 for/while，走无结果循环版本，
+        // 纯副作用循环不构造结果 List。
+        emit(Op::Discard, subexpr(item.ex, item.ex->line, true));
+        continue;
+      }
+      if (item.pat.k == Pattern::K::Wild && !item.is_join && item.ex &&
+          dce_pure(item.ex))
+        continue;   // 纯表达式语句 / `_ = pure`：整体删除
       int sub = subexpr(item.ex, item.ex ? item.ex->line : 0);
       if (item.pat.k == Pattern::K::Var) {
         int n = add_name(item.pat.name);
@@ -225,6 +634,14 @@ struct Compiler {
         int p = add_pat(item.pat);
         emit(Op::PatBind, p, sub);
       }
+      if (definitely_transfers(item.ex)) dead = true;
+    }
+    if (dead) {
+      // 无条件转移之后的绑定/尾表达式是死代码，不再生成。
+      emit(Op::Nil);
+      emit(Op::Ret);
+      cur = save;
+      return;
     }
     if (contract && contract->ensures_expr) {
       int sub;
@@ -272,22 +689,75 @@ struct Compiler {
   //
   // 绑定一律 SyncBind: 发射是异步的, 下一轮判断条件时新值可能还没落地。
   void compile_block_inline(const Block& blk) {
+    for (const auto& b0 : blk.binds) {
+      if (b0.pat.k == Pattern::K::Var) locals_.insert(b0.pat.name);
+      else { std::set<std::string> ns; pat_names(b0.pat, ns); locals_.insert(ns.begin(), ns.end()); }
+    }
+    for (const auto& b0 : blk.binds) {
+      if (!b0.ex || !expr_tainted(b0.ex)) continue;
+      if (b0.pat.k == Pattern::K::Var) tainted_locals_.insert(b0.pat.name);
+      else { std::set<std::string> ns; pat_names(b0.pat, ns); tainted_locals_.insert(ns.begin(), ns.end()); }
+    }
+    std::vector<bool> drop_bind(blk.binds.size(), false);
+    {
+      std::set<std::string> used;
+      if (blk.tail) collect_vars(blk.tail, used);
+      for (size_t kk = blk.binds.size(); kk-- > 0;) {
+        const BindItem& it = blk.binds[kk];
+        if (it.pat.k == Pattern::K::Var && !used.count(it.pat.name) &&
+            it.ex && dce_pure(it.ex))
+          drop_bind[kk] = true;
+        collect_vars(it.ex, used);
+      }
+    }
+    bool dead = false;
     for (size_t k = 0; k < blk.binds.size(); ++k) {
+      if (dead) break;
       const BindItem& item = blk.binds[k];
+      if (drop_bind[k]) continue;
+      if (item.pat.k == Pattern::K::Wild && !item.is_join && item.ex &&
+          dce_pure(item.ex))
+        continue;
       int sub = subexpr(item.ex, item.ex ? item.ex->line : 0);
       if (item.pat.k == Pattern::K::Var) {
         emit(Op::SyncBind, add_name(item.pat.name), sub);
       } else {
         emit(Op::PatBind, add_pat(item.pat), sub);
       }
+      if (definitely_transfers(item.ex)) dead = true;
     }
-    if (blk.tail) compile_expr(blk.tail, false);
+    if (dead) emit(Op::Nil);
+    else if (blk.tail) compile_expr(blk.tail, false);
     else emit(Op::Nil);
   }
 
   // ---------------- 表达式 ----------------
 
-  void compile_expr(const ExprPtr& e, bool tail) {
+  // 集合字面量的多个元素和函数实参一样是独立表达式: 各自 ArgFork 并发,
+  // 全部启动后再按栈序汇合（force），最后交给 MkTuple/MkList/... 构造。
+  // 这样 (sleep(a), sleep(b)) 的等待时间是 max(a,b) 而不是 a+b。
+  void compile_parallel_elems(const std::vector<ExprPtr>& xs) {
+    if (xs.empty()) return;
+    const bool fork = xs.size() >= 2;
+    if (!fork) {
+      compile_expr(xs[0], false);
+      return;
+    }
+    for (const ExprPtr& x : xs) {
+      int sub = subexpr(x, x ? x->line : 0);
+      emit(Op::ArgFork, sub);
+    }
+    // ArgFork 的结果可能是就地值或 Pending 占位。调用实参会在 start_call 里
+    // force；字面量构造没有这一步，所以这里就地 force 每个被 fork 的元素。
+    // 简单变量保持 Pending（14.2.2：未就绪值可以放进容器不解析），用户要等
+    // 就写 `*a`；直接写出的慢表达式则在这个字面量构造点汇合。
+    for (size_t k = 0; k < xs.size(); ++k) {
+      if (xs[k] && xs[k]->kind == NK::Var) continue;
+      emit(Op::ForceAt, (int)(xs.size() - 1 - k));
+    }
+  }
+
+  void compile_expr(const ExprPtr& e, bool tail, bool discard = false) {
     if (!e) {
       emit(Op::Nil);
       return;
@@ -389,6 +859,9 @@ struct Compiler {
 
       case NK::Bin: {
         if (e->s == "&&") {
+          int lc = const_bool(e->lhs);
+          if (lc == 0) { emit(Op::False); break; }
+          if (lc == 1) { compile_expr(e->rhs, false); emit(Op::ToTruth); break; }
           compile_expr(e->lhs, false);
           int jt = emit(Op::JmpT, 0);
           emit(Op::False);
@@ -400,6 +873,9 @@ struct Compiler {
           break;
         }
         if (e->s == "||") {
+          int lc = const_bool(e->lhs);
+          if (lc == 1) { emit(Op::True); break; }
+          if (lc == 0) { compile_expr(e->rhs, false); emit(Op::ToTruth); break; }
           compile_expr(e->lhs, false);
           int jf = emit(Op::JmpF, 0);
           emit(Op::True);
@@ -436,6 +912,39 @@ struct Compiler {
       }
 
       case NK::While: {
+        for (const auto& c : e->clauses) {
+          std::set<std::string> ns; pat_names(c.pat, ns);
+          locals_.insert(ns.begin(), ns.end());
+        }
+        if (e->clauses.empty() && const_bool(e->lhs) == 0) {
+          emit(Op::Nil, e->line);
+          break;
+        }
+        if (discard) {
+          // 结果被丢弃: 不保留最后一轮的 [r], 每轮体的值 rebind 完直接丢掉。
+          emit(Op::PushEnv);
+          for (size_t k = 0; k < e->clauses.size(); ++k) {
+            int sub = subexpr(e->clauses[k].src, e->clauses[k].src ? e->clauses[k].src->line : 0);
+            emit(Op::SyncBind, add_name(e->clauses[k].pat.name), sub);
+          }
+          int loop = here();
+          compile_expr(e->lhs, false);     // [c]
+          int jf = emit(Op::JmpF, 0);      // []
+          emit(Op::PushEnv);
+          if (e->rhs && e->rhs->kind == NK::BlockLit && e->rhs->body)
+            compile_block_inline(*e->rhs->body);   // [v]
+          else
+            compile_expr(e->rhs, false);           // [v]
+          emit(Op::PopEnv);
+          for (size_t k = e->clauses.size(); k-- > 0;)
+            emit(Op::Rebind, add_name(e->clauses[k].pat.name), e->line);
+          emit(Op::Drop, e->line);
+          emit(Op::Jmp, loop);
+          patch(jf, here());
+          emit(Op::PopEnv);
+          emit(Op::Nil, e->line);
+          break;
+        }
         // 栈上始终留着"当前值": 初值 Nil, 每轮被 body 的值换掉,
         // 条件假时它就是结果(最后一轮的值, 一轮没跑则是 Nil)。
         //
@@ -484,8 +993,17 @@ struct Compiler {
       case NK::Lambda: {
         int f = new_func("", e->params, e->body, e->line);
         set_params_meta(f, e->param_defaults, e->vararg, e->kwarg);
-        if (e->body) compile_block(*e->body, f);
-        else {
+        {
+          std::set<std::string> save_locals = locals_;
+          std::set<std::string> save_tloc = tainted_locals_;
+          for (const auto& p : e->params) locals_.insert(p);
+          if (!e->vararg.empty()) locals_.insert(e->vararg);
+          if (!e->kwarg.empty()) locals_.insert(e->kwarg);
+          if (e->body) compile_block(*e->body, f);
+          locals_ = std::move(save_locals);
+          tainted_locals_ = std::move(save_tloc);
+        }
+        if (!e->body) {
           int save = cur;
           cur = f;
           emit(Op::Nil);
@@ -502,6 +1020,10 @@ struct Compiler {
         std::vector<int> ends;
         for (size_t k = 0; k < e->arms.size(); ++k) {
           const MatchArm& arm = e->arms[k];
+          {
+            std::set<std::string> ns; pat_names(arm.pat, ns);
+            locals_.insert(ns.begin(), ns.end());
+          }
           int p = add_pat(arm.pat);
           int tf = emit(Op::TryMatch, p, 0);
           emit(Op::PushEnv);
@@ -511,7 +1033,7 @@ struct Compiler {
             compile_expr(arm.guard, false);
             jg = emit(Op::JmpF, 0);
           }
-          compile_expr(arm.body, tail);
+          compile_expr(arm.body, tail, discard);
           emit(Op::PopEnv);
           emit(Op::SwapDrop);
           ends.push_back(emit(Op::Jmp, 0));
@@ -532,12 +1054,17 @@ struct Compiler {
         for (size_t k = 1; k < e->clauses.size(); ++k)
           if (e->clauses[k].is_from) from = &e->clauses[k];
 
+        for (const auto& c : e->clauses) {
+          std::set<std::string> ns; pat_names(c.pat, ns);
+          locals_.insert(ns.begin(), ns.end());
+        }
         ForDesc d;
         d.pat = add_pat(head.pat);
         d.guard = head.guard ? subexpr(head.guard, head.guard->line) : -1;
         d.body = subexpr(e->third, e->third ? e->third->line : 0);
         d.has_from = from ? 1 : 0;
         if (from) d.from_name = from->pat.name;
+        d.effect = discard && !from;   // 结果丢弃的 map 形态不建结果 List
         // 多个 `in` 子句是并行迭代(zip): 每个源一个模式, 长度取最短。
         d.n_srcs = 0;
         for (size_t k = 0; k < e->clauses.size(); ++k) {
@@ -557,18 +1084,21 @@ struct Compiler {
       }
 
       case NK::If: {
+        int cb = const_bool(e->lhs);
+        if (cb == 1) { compile_expr(e->rhs, tail, discard); break; }
+        if (cb == 0) { compile_expr(e->third, tail, discard); break; }
         compile_expr(e->lhs, false);
         int jf = emit(Op::JmpF, 0);
-        compile_expr(e->rhs, tail);
+        compile_expr(e->rhs, tail, discard);
         int je = emit(Op::Jmp, 0);
         patch(jf, here());
-        compile_expr(e->third, tail);
+        compile_expr(e->third, tail, discard);
         patch(je, here());
         break;
       }
 
       case NK::List: {
-        for (size_t k = 0; k < e->args.size(); ++k) compile_expr(e->args[k], false);
+        compile_parallel_elems(e->args);
         emit(Op::MkList, (int)e->args.size());
         break;
       }
@@ -602,7 +1132,7 @@ struct Compiler {
       }
 
       case NK::Tuple: {
-        for (size_t k = 0; k < e->args.size(); ++k) compile_expr(e->args[k], false);
+        compile_parallel_elems(e->args);
         emit(Op::MkTuple, (int)e->args.size());
         break;
       }
@@ -611,14 +1141,14 @@ struct Compiler {
         // 键值交替压栈, MkMap 弹 2n 个建表
         const size_t pairs = e->args.size() / 2;
         if (pairs == 0) { emit(Op::MkMap0); break; }
-        for (auto& a : e->args) compile_expr(a, false);
+        compile_parallel_elems(e->args);
         emit(Op::MkMap, (int)pairs);
         break;
       }
 
       case NK::SetLit: {
         if (e->args.empty()) { emit(Op::MkSet0); break; }
-        for (auto& a : e->args) compile_expr(a, false);
+        compile_parallel_elems(e->args);
         emit(Op::MkSet, (int)e->args.size());
         break;
       }
@@ -636,8 +1166,12 @@ struct Compiler {
         int start = (int)b->fields.size();
         for (size_t k = 0; k < e->fields.size(); ++k)
           b->fields.push_back(e->fields[k].first);
-        for (size_t k = 0; k < e->fields.size(); ++k)
-          compile_expr(e->fields[k].second, false);
+        {
+          std::vector<ExprPtr> vals;
+          vals.reserve(e->fields.size());
+          for (const auto& f : e->fields) vals.push_back(f.second);
+          compile_parallel_elems(vals);
+        }
         emit(Op::MkRec, start, (int)e->fields.size());
         break;
       }
@@ -744,7 +1278,7 @@ struct Compiler {
           break;
         }
         if (e->body->binds.empty()) {
-          compile_expr(e->body->tail, tail);   // 没有绑定就不必单开一帧
+          compile_expr(e->body->tail, tail, discard);   // 没有绑定就不必单开一帧
           break;
         }
         int f = new_func("", {}, e->body, e->line);
@@ -757,7 +1291,75 @@ struct Compiler {
 
   void compile_program(const Program& prog) {
     src_file = prog.file;
+    locals_.clear();
+    color_purity(prog);
+
+    // 顶层死定义消除（REPL 不适用：跨段定义要靠 REPL 环境活着）。
+    std::vector<bool> keep(prog.defs.size(), true);
+    if (prog.file != "<repl>") {
+      std::set<std::string> exports(prog.exports.begin(), prog.exports.end());
+      std::map<std::string, std::vector<size_t>> byname;
+      for (size_t i = 0; i < prog.defs.size(); ++i) {
+        const Definition& d = prog.defs[i];
+        if (!d.name.empty()) byname[d.name].push_back(i);
+      }
+      auto collect_def_refs = [&](const Definition& d, std::set<std::string>& out) {
+        collect_vars(d.body, out);
+        for (const auto& r : d.requires_exprs) collect_vars(r, out);
+        collect_vars(d.ensures_expr, out);
+        for (const auto& de : d.param_defaults) collect_vars(de, out);
+      };
+      std::vector<bool> root(prog.defs.size(), false);
+      for (size_t i = 0; i < prog.defs.size(); ++i) {
+        const Definition& d = prog.defs[i];
+        if (d.is_expr_stmt) { root[i] = true; continue; }
+        if (d.name.empty()) { root[i] = true; continue; }
+        bool special = d.name == "main" || d.name == "iter" ||
+                       d.name.rfind("__", 0) == 0 ||
+                       d.name.rfind("test_", 0) == 0;
+        bool method = d.is_fn && !d.params.empty() && d.params[0] == "this";
+        if (exports.count(d.name) || special || method) {
+          root[i] = true;
+          continue;
+        }
+        if (!d.is_fn && d.body && !dce_pure(d.body)) root[i] = true;
+      }
+      std::queue<std::string> q;
+      std::set<std::string> seen;
+      auto need = [&](const std::string& n) {
+        if (!byname.count(n)) return;
+        if (seen.insert(n).second) q.push(n);
+      };
+      for (size_t i = 0; i < prog.defs.size(); ++i) {
+        if (!root[i]) continue;
+        const Definition& d = prog.defs[i];
+        if (!d.name.empty()) need(d.name);
+        std::set<std::string> refs;
+        collect_def_refs(d, refs);
+        for (const auto& r : refs) need(r);
+      }
+      while (!q.empty()) {
+        std::string n = q.front();
+        q.pop();
+        for (size_t idx : byname[n]) {
+          std::set<std::string> refs;
+          collect_def_refs(prog.defs[idx], refs);
+          for (const auto& r : refs) need(r);
+        }
+      }
+      for (size_t i = 0; i < prog.defs.size(); ++i) {
+        const Definition& d = prog.defs[i];
+        if (root[i] || d.is_expr_stmt || d.name.empty() || seen.count(d.name)) {
+          keep[i] = true;
+          continue;
+        }
+        if (d.is_fn) keep[i] = !tainted_.count(d.name);
+        else keep[i] = !(d.body && dce_pure(d.body));
+      }
+    }
+
     for (size_t k = 0; k < prog.defs.size(); ++k) {
+      if (!keep[k]) continue;
       const Definition& def = prog.defs[k];
       BcModule::TopDef td;
       td.name = def.name;
@@ -800,7 +1402,18 @@ struct Compiler {
                          def.return_type);
         set_params_meta(f, def.param_defaults, def.vararg, def.kwarg);
         cur_fn_name = def.name;
-        compile_block(*blk, f, &def);
+        {
+          std::set<std::string> save_locals = locals_;
+          std::set<std::string> save_tloc = tainted_locals_;
+          locals_.clear();
+          tainted_locals_.clear();
+          for (const auto& p : def.params) locals_.insert(p);
+          if (!def.vararg.empty()) locals_.insert(def.vararg);
+          if (!def.kwarg.empty()) locals_.insert(def.kwarg);
+          compile_block(*blk, f, &def);
+          locals_ = std::move(save_locals);
+          tainted_locals_ = std::move(save_tloc);
+        }
         cur_fn_name.clear();
         td.func = f;
       } else {
@@ -812,7 +1425,16 @@ struct Compiler {
         cur = f;
         // 值位置上的 extern 也要知道这条定义叫什么 —— 符号名默认就取它。
         cur_fn_name = def.name;
-        compile_expr(def.body, false);
+        {
+          std::set<std::string> save_locals = locals_;
+          std::set<std::string> save_tloc = tainted_locals_;
+          locals_.clear();
+          tainted_locals_.clear();
+          if (def.is_expr_stmt && def.body && dce_pure(def.body)) emit(Op::Nil);
+          else compile_expr(def.body, false, def.is_expr_stmt);
+          locals_ = std::move(save_locals);
+          tainted_locals_ = std::move(save_tloc);
+        }
         cur_fn_name.clear();
         emit(Op::Ret);
         cur = save;
@@ -960,6 +1582,8 @@ const char* op_name(Op op) {
     case Op::Yield:        return "YIELD";
     case Op::SyncWall:     return "SYNCWALL";
     case Op::TypeLit:      return "TYPELIT";
+    case Op::ForceAt:      return "FORCEAT";
+    case Op::Drop:         return "DROP";
     case Op::MkRangeObj: return "MKRANGEOBJ";
     case Op::Break: return "BREAK";
     case Op::Continue: return "CONTINUE";

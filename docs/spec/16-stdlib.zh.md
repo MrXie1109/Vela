@@ -98,7 +98,7 @@ TypeError: definition of `length` is shadowed by a builtin function;
 | `set` | `set.from_list` | 1 | `List(T) -> Set(T)` | `Linear` | 否 |
 | `set` | `set.has` | 2 | `Set(T), T -> Bool` | `Fast` | 否 |
 | `set` | `set.remove` | 2 | `Set(T), T -> Set(T)` | `Linear` | 否 |
-| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Slow` | 否 |
+| `time` | `time.sleep_ms` | 1 | `Int -> Nil` | `Fast` | 否 |
 
 `Int`、`Float`、`Str`、`Bool`、`List`、`Map`、`Set`、`Tuple`、`Record`、
 `Range`、`Bytes`、`Fn`、`Type`、`Any` 是内建**类型名**（保留字），不是内建
@@ -348,9 +348,10 @@ vela> string.split("a,b,c", ",")
 
 16.8.2 `time.sleep_ms(n)`
 
-休眠 `n` 毫秒。返回 `Nil`。
+发起一个异步睡眠，立即返回未就绪的 `Nil`；需要等待时写 `*time.sleep_ms(n)`。
+汇合后得到 `Nil`。
 
-类别：`Slow`。
+类别：`Fast`（本身不阻塞当前执行体，等待由 `*` 负责）。
 
 16.8.3 `sleep_ms` 的实际精度由宿主决定，**可以**大于 `n`。
 

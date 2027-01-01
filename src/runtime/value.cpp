@@ -478,6 +478,9 @@ std::string utf8_char_at(const std::string& s, int64_t i) {
 
 std::string repr(const VP& v) {
   if (!v) return "Nil";
+  // 展示/格式化需要读取值内容: 未就绪值（包括容器里的元素）必须先解析,
+  // 不能让用户看见实现细节 <pending>。
+  if (v->tag == Tag::Pending) return repr(force(v));
   switch (v->tag) {
     case Tag::Nil:   return "Nil";
     case Tag::Int:   return std::to_string(v->i);

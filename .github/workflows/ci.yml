@@ -29,6 +29,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake libssl-dev libpsl-dev zlib1g-dev python3 git
+      - name: Cache vendored libcurl
+        uses: actions/cache@v4
+        with:
+          path: third_party/curl-8.11.1/build/lib/libcurl.a
+          key: ${{ runner.os }}-${{ runner.arch }}-curl-8.11.1-${{ hashFiles('third_party/build_curl.sh', 'third_party/curl-8.11.1/CMakeLists.txt') }}
       - name: Build
         run: |
           sh third_party/build_curl.sh
@@ -71,6 +76,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: Cache vendored libcurl
+        uses: actions/cache@v4
+        with:
+          path: third_party/curl-8.11.1/build/lib/libcurl.a
+          key: ${{ runner.os }}-${{ runner.arch }}-curl-8.11.1-${{ hashFiles('third_party/build_curl.sh', 'third_party/curl-8.11.1/CMakeLists.txt') }}
       - name: Build
         run: |
           sh third_party/build_curl.sh
@@ -114,6 +124,7 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
+          release: false
           update: true
           install: >-
             make
@@ -121,6 +132,11 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-python
+      - name: Cache vendored libcurl
+        uses: actions/cache@v4
+        with:
+          path: third_party/curl-8.11.1/build/lib/libcurl.a
+          key: ${{ runner.os }}-${{ runner.arch }}-curl-8.11.1-${{ hashFiles('third_party/build_curl.sh', 'third_party/curl-8.11.1/CMakeLists.txt') }}
       - name: Build
         shell: "msys2 {0}"
         run: |

@@ -148,7 +148,9 @@ enum class Op : uint8_t {
   Contract,       // [cond] -> []            a=失败消息 (names); 假则抛 ContractError
   PipeBranch,     // [v] -> []              a=Ok 载荷绑定名 b=Err 目标 c=普通值目标
   SyncWall,       // [] -> [nil]            全局屏障: 等此前 navis/IO 全部完成
-  TypeLit         // [] -> [TypeVal]        a=names 下标; 函数类型值
+  TypeLit,        // [] -> [TypeVal]        a=names 下标; 函数类型值
+  ForceAt,        // [] -> []               a=从栈顶往下的深度; 就地 force
+  Drop            // [v] -> []              丢弃栈顶
 };
 
 /// 单条指令。int32 操作数都在池里, int64 留给内联整数常量。
@@ -200,6 +202,7 @@ struct ForDesc {
   int         body  = -1;      // 体
   int         has_from = 0;
   std::string from_name;       // from 形态的累积变量名
+  bool        effect = false;  // 结果被丢弃的 map 形态: 不构造结果 List
 };
 
 /// ---------------- 编译产物 ----------------

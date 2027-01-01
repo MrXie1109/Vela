@@ -736,6 +736,7 @@ struct ForCtx {
   EnvP            e2;           // 本轮匹配出来的环境, 守卫和体共用
   std::vector<VP> part;         // map 形态每轮的结果
   bool            map_form = false;
+  bool            effect = false;  // 纯副作用 for: 不收集 part / 不构造 List
 
   // ---- 惰性迭代器路径 (__iter__ 返回迭代器 + __next__ 推进) ----
   // 多源 zip 时有些源是内建 List(按下标取), 有些是自定义迭代器。
@@ -2045,8 +2046,11 @@ void VM::do_return(VP v) {
         for_advance();
         break;
       }
-      if (c.map_form) c.part.push_back(std::move(v));
-      else c.acc = std::move(v);
+      if (c.map_form) {
+        if (!c.effect) c.part.push_back(std::move(v));
+      } else {
+        c.acc = std::move(v);
+      }
       if (c.lazy) { c.lazy_have = false; c.k++; }
       else c.k++;
       for_advance();
@@ -2152,13 +2156,14 @@ void VM::start_for(int desc_idx, bool map_form, std::vector<VP> srcs, VP acc) {
   c->acc = std::move(acc);
   c->base_env = frames.back().env;
   c->map_form = map_form;
+  c->effect = d.effect;
   if (lazy) {
     c->lazy = true;
     c->src_lazy = std::move(src_lazy);
     c->lazy_iters = std::move(lazy_iters);
     c->lazy_vals.resize(c->srcs.size());
   }
-  if (map_form && !lazy) c->part.reserve(c->src->items.size());
+  if (map_form && !lazy && !c->effect) c->part.reserve(c->src->items.size());
   if (map_form && !lazy) {
     // 分片探针的均分方案。片 0 由当前 nauta 跑, 也是它负责掐表。
     const size_t n = c->src->items.size();
@@ -2332,7 +2337,9 @@ void VM::finish_for() {
   // 探针没走到的循环 (元素全被模式过滤掉、或者一个元素都没有) 也要记一笔,
   // 否则 --explain 的 loops 数和实际对不上。
   if (c->map_form && !c->decided) note_for(false, 0);
-  VP r = c->map_form ? mk_list(std::move(c->part)) : c->acc;
+  VP r;
+  if (c->map_form) r = c->effect ? mk_nil() : mk_list(std::move(c->part));
+  else r = c->acc;
   stack.push_back(std::move(r));
 }
 
@@ -3151,17 +3158,19 @@ void VM::for_shard_rest(ForCtx& c) {
     const size_t hi = hi_of(i);
     auto prom = std::make_shared<std::promise<VP>>();
     futs.push_back(prom->get_future().share());
-    auto job = [bb, items, base = c.base_env, dd = &d, lo, hi, out, i] {
+    const bool effect = c.effect;
+    auto job = [bb, items, base = c.base_env, dd = &d, lo, hi, out, i, effect] {
       VM local;
       local.b = bb;
       std::vector<VP> part;
-      part.reserve(hi - lo);
+      if (!effect) part.reserve(hi - lo);
       try {
         for (size_t k = lo; k < hi; ++k) {
           EnvP e2 = base;
           if (!match_pattern(bb->pats[(size_t)dd->pat], (*items)[k], e2)) continue;
           if (dd->guard >= 0 && !truthy(local.exec(dd->guard, e2))) continue;
-          part.push_back(local.exec(dd->body, e2));
+          VP rv = local.exec(dd->body, e2);
+          if (!effect) part.push_back(std::move(rv));
         }
       } catch (...) {
         std::lock_guard<std::mutex> lk(out->mu);
@@ -3377,6 +3386,19 @@ void VM::step() {
       break;
 
     case Op::Bin: {
+      if (stack.size() >= 2) {
+        VP rr = stack.back();
+        VP ll = stack[stack.size() - 2];
+        if ((ll && ll->tag == Tag::Pending) || (rr && rr->tag == Tag::Pending)) {
+          if (trial) {
+            frames[fi].ip--;
+            preempt_now = true;
+            return;
+          }
+          if (ll && ll->tag == Tag::Pending) stack[stack.size() - 2] = force(ll);
+          if (rr && rr->tag == Tag::Pending) stack[stack.size() - 1] = force(rr);
+        }
+      }
       VP r = stack.back();
       stack.pop_back();
       VP l = stack.back();
@@ -3393,6 +3415,14 @@ void VM::step() {
     }
 
     case Op::Un: {
+      if (!stack.empty() && stack.back() && stack.back()->tag == Tag::Pending) {
+        if (trial) {
+          frames[fi].ip--;
+          preempt_now = true;
+          return;
+        }
+        stack.back() = force(stack.back());
+      }
       VP v = stack.back();
       stack.pop_back();
       const std::string& op = b->names[(size_t)in.a];
@@ -3435,6 +3465,10 @@ void VM::step() {
       break;
 
     case Op::JmpF: {
+      if (stack.back() && stack.back()->tag == Tag::Pending) {
+        if (trial) { frames[fi].ip--; preempt_now = true; return; }
+        stack.back() = force(stack.back());
+      }
       VP v = stack.back();
       stack.pop_back();
       if (!truthy(v)) frames[fi].ip = (size_t)in.a;
@@ -3442,6 +3476,10 @@ void VM::step() {
     }
 
     case Op::JmpT: {
+      if (stack.back() && stack.back()->tag == Tag::Pending) {
+        if (trial) { frames[fi].ip--; preempt_now = true; return; }
+        stack.back() = force(stack.back());
+      }
       VP v = stack.back();
       stack.pop_back();
       if (truthy(v)) frames[fi].ip = (size_t)in.a;
@@ -3449,6 +3487,10 @@ void VM::step() {
     }
 
     case Op::ToTruth: {
+      if (stack.back() && stack.back()->tag == Tag::Pending) {
+        if (trial) { frames[fi].ip--; preempt_now = true; return; }
+        stack.back() = force(stack.back());
+      }
       VP v = stack.back();
       stack.pop_back();
       stack.push_back(mk_bool(truthy(v)));
@@ -3502,6 +3544,27 @@ void VM::step() {
 
     case Op::TypeLit:
       stack.push_back(mk_typeval(b->names[(size_t)in.a]));
+      break;
+
+    case Op::ForceAt: {
+      const size_t d = (size_t)in.a;
+      if (d < stack.size()) {
+        size_t idx = stack.size() - 1 - d;
+        if (stack[idx] && stack[idx]->tag == Tag::Pending) {
+          if (trial) {
+            // 试跑阶段不在这里阻塞：倒回这条指令，让外层发射绑定挂成 navis。
+            frames[fi].ip--;
+            preempt_now = true;
+            return;
+          }
+          stack[idx] = force(stack[idx]);
+        }
+      }
+      break;
+    }
+
+    case Op::Drop:
+      if (!stack.empty()) stack.pop_back();
       break;
 
     case Op::MkRangeObj: {
@@ -3603,6 +3666,14 @@ void VM::step() {
     }
 
     case Op::Field: {
+      if (!stack.empty() && stack.back() && stack.back()->tag == Tag::Pending) {
+        if (trial) {
+          frames[fi].ip--;
+          preempt_now = true;
+          return;
+        }
+        stack.back() = force(stack.back());
+      }
       VP obj = stack.back();
       stack.pop_back();
       const std::string& nm = b->names[(size_t)in.a];
@@ -3656,6 +3727,19 @@ void VM::step() {
     }
 
     case Op::Index: {
+      if (stack.size() >= 2) {
+        VP oo = stack[stack.size() - 2];
+        VP ii = stack.back();
+        if ((oo && oo->tag == Tag::Pending) || (ii && ii->tag == Tag::Pending)) {
+          if (trial) {
+            frames[fi].ip--;
+            preempt_now = true;
+            return;
+          }
+          if (oo && oo->tag == Tag::Pending) stack[stack.size() - 2] = force(oo);
+          if (ii && ii->tag == Tag::Pending) stack[stack.size() - 1] = force(ii);
+        }
+      }
       VP idx = stack.back();
       stack.pop_back();
       VP obj = stack.back();

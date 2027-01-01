@@ -91,7 +91,8 @@ const char kMagic[8] = {'V', 'E', 'L', 'A', 'B', 'C', 'R', 'C'};
 // 布局版本。字段顺序/含义一改就 +1, 老文件自然失效。
 //   2: 载荷里加了依赖清单 (路径 + 内容 sha256, 平铺递归), 命中前要核对。
 //   3: ForDesc 去掉 static_cost / callee (静态代价分析已删), 字段少了两个。
-constexpr uint32_t kFormat = 7;
+//   8: ForDesc 增加 effect (纯副作用 for 不构造结果 List)。
+constexpr uint32_t kFormat = 8;
 
 // 编译器指纹, 进缓存键。三条来源, 缺一不可:
 //
@@ -777,6 +778,7 @@ bool put_unit(Writer& w, const std::shared_ptr<BcModule::Base>& base, const BcPo
     w.u32((uint32_t)d.n_srcs);
     w.u32((uint32_t)d.extra_pats.size());
     for (int pid : d.extra_pats) w.i32(pid);
+    w.u8(d.effect ? 1 : 0);
   }
 
   w.u32((uint32_t)(base->funcs.size() - mark.funcs));
@@ -948,6 +950,7 @@ bool get_unit(Reader& r, Rec& rec) {
     if (!r.left((size_t)nxp)) return false;
     d.extra_pats.reserve(nxp);
     for (uint32_t e = 0; e < nxp; ++e) d.extra_pats.push_back(r.i32());
+    d.effect = r.u8() != 0;
     if (!r.ok) return false;
     rec.fordescs.push_back(std::move(d));
   }

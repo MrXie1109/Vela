@@ -36,10 +36,10 @@ now_ns() -> Int = extern "vela:libvela" "vela_now_ns"
 # return: Int -- 单调递增的毫秒数，起点任意，保证不倒退；只应作差值使用
 monotonic_ms() -> Int = extern "vela:libvela" "vela_monotonic_ms"
 
-# 让当前任务睡眠指定毫秒数，阻塞由调度器登记。
+# 发起一个异步睡眠并立即返回未就绪值；要等待用 `*time.sleep_ms(ms)`。
 # ====================
 # ms: Int -- 要睡眠的毫秒数
-# return: Nil -- 无返回值
+# return: Nil -- 汇合后得到无返回值
 sleep_ms: Fn(Int) -> Nil = __builtins.time.sleep_ms
 
 # unix_ms 是 now_ms 的别名。

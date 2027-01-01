@@ -21,6 +21,7 @@ struct BuiltinEntry {
   BuiltinFn   fn;
   Cost        cost;    // 会不会长时间阻塞 (Slow = 会), 见 cost_kind.h
   bool        effect;  // 会改外部状态, 顺序敏感, 不能乱序执行
+  bool        pure;    // 无 IO/无副作用: 结果没人用时可被死代码消除
   // 类型签名, 写法和标注一样: "List(T), (T) -> B -> List(B)"。
   // 类型变量 (T / K / V) 表示"同一个位置上的东西是同一个类型", 检查器不做
   // 深推, 遇到就放行 —— 这里的用处是让 f(xs: List(Int)) 收到 map(xs, ...)

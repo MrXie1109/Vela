@@ -8,6 +8,19 @@ slow(tag: Str, ms: Int) =
 
 main() =
   a = slow("async-done", 60)
+  t = (time.sleep_ms(5), 7)
+  assert(Str(t) == "(Nil, 7)", "nested pending is forced when formatted")
+  tj = time.now_ms()
+  jr = *time.sleep_ms(20)
+  assert(type(jr) == Nil, "join binding produces the value")
+  assert(time.now_ms() - tj >= 15, "join binding is synchronous")
+  tw = time.now_ms()
+  _ = *time.sleep_ms(20)
+  assert(time.now_ms() - tw >= 15, "join discard waits")
+  tp = time.now_ms()
+  tr = (time.sleep_ms(100), time.sleep_ms(100))
+  *tr
+  assert(time.now_ms() - tp < 180, "tuple literal elements run in parallel")
   syncwall
   assert(type(syncwall) == Nil, "syncwall evaluates to nil")
   print("after-wall")

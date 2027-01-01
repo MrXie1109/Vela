@@ -57,6 +57,11 @@ void put(const std::string& s) { std::fputs(s.c_str(), stdout); }
 
 void print_val(const VP& v, int depth, std::string& out) {
   if (!v) { out += C(kDim) + "Nil" + C(kReset); return; }
+  if (v->tag == Tag::Pending) {
+    // 嵌套在容器里的未就绪值也要先解析, 用户看不到 <pending>。
+    print_val(force(v), depth, out);
+    return;
+  }
   switch (v->tag) {
     case Tag::Nil:
       out += C(kDim) + "Nil" + C(kReset);
@@ -596,7 +601,7 @@ int cmd_repl() {
     submit();
   }
 
-  io_drain();
+  io_wait_all();
   pool_drain();
   if (ed.interactive()) put("\n");
   std::fflush(stdout);

@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.6.0 — 2027-01-02
+
+### Runtime / Scheduling
+
+- `time.sleep_ms(n)` is now non-blocking: it returns a pending value
+  immediately and runs the sleep on a detached timer future tracked by the IO
+  completion counter. Use `*time.sleep_ms(n)` to wait. The builtin is marked
+  `Fast` instead of `Slow`; `syncwall` and process/REPL shutdown wait for
+  outstanding timers via `io_wait_all`.
+- Pending values nested inside containers are forced when formatted/displayed
+  (`repr`, `print_val`), so user-visible output never exposes `<pending>`.
+- Discarded `for`/`while` loops compile to effect-only variants: map-form `for`
+  sets `ForDesc.effect` and avoids reserving/populating a result List (including
+  parallel shards); discarded `while` no longer keeps the last body value.
+  `ForDesc` layout is serialized in cache format 8.
+
+### Compiler / Dead Code Elimination
+
+- Constant dead-branch elimination for `if`, clause-free `while false`, and
+  constant left-hand sides of `&&` / `||`.
+- Unreachable code after unconditional `break`/`continue` transfers is no
+  longer emitted (including `if` branches that both transfer and `match` arms
+  that all transfer), in both normal and inline loop blocks.
+- Purity is tracked by taint coloring:
+  - `BuiltinEntry` has an explicit `pure` flag;
+  - FFI `extern` is always non-pure;
+  - imports are treated conservatively as unknown until resolved to pure
+    builtin paths;
+  - crash-capable operations (arithmetic/comparison other than `==`/`!=`,
+    indexing, field access, `match`, `Update`), contracts, `assert`/`panic`,
+    loops (`while`, `for` with potentially unbounded `__iter__`), explicit `*`
+    joins, and recursive cycles are tainted and never removed;
+  - tainted local bindings propagate taint to local names.
+- Unused pure expressions, pure local bindings, `-> Nil` pure tail expressions,
+  and unreferenced pure top-level functions/value initializers are omitted.
+  Exports, `main`, methods (`this`), special methods, `iter`, `test_*`, and all
+  tainted roots are preserved. REPL compilation skips top-level pruning.
+
+### CI
+
+- Vendored libcurl builds skip man-page/documentation generation.
+- CI caches `third_party/curl-8.11.1/build/lib/libcurl.a` on Linux, macOS, and
+  Windows keyed by OS/arch and curl build inputs.
+- Windows CI reuses the runner's preinstalled MSYS2 installation instead of
+  downloading a fresh base every run.
+
+### Tests / Docs
+
+- Updated `spec/16-stdlib` and `std/time` docs for non-blocking sleep.
+- Added syncwall/timer regressions for nested pending display, `*` waits, and
+  parallel tuple literal timing.
+
 ## 0.5.1 — 2027-01-01
 
 ### Language

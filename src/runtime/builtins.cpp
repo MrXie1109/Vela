@@ -896,15 +896,14 @@ void set_program_args(const std::vector<std::string>& args) { g_program_args = a
 // os.args() -> List(Str)
 // 不含程序名, 也不含脚本名 —— 和 python 的 sys.argv[1:] 对齐。
 // 没有参数时是 [], 不是 Nil。
-// sleep 留在内建: 它是调度器要看见的阻塞点。外部函数标了 slow 会走 worker
-// 线程, 但"这一支在等"要由 VM 记账 —— 交给库就记不上了, 隐式并行会退化成
-// "两段 sleep 串行"。
+// 睡眠不做阻塞内建: 调用立即返回一个 Pending future, 等多久由宿主线程完成,
+// 需要等就在语言里写 `*time.sleep_ms(n)`（或者 `*` 绑定后的值）。
 static VP fn_time_sleep_ms(const std::vector<VP>& a) {
   want_arity("time.sleep_ms", a, 1);
   want_int("time.sleep_ms", a[0], 1);
   int64_t n = as_int(a[0]);
-  if (n > 0) std::this_thread::sleep_for(std::chrono::milliseconds(n));
-  return mk_nil();
+  if (n <= 0) return mk_nil();
+  return mk_pending(io_sleep_ms(n));
 }
 
 // exit 留在内建: 它要做的是"排空输出队列 -> 让 VM 正常收摊 -> 退进程"。
@@ -980,39 +979,39 @@ static int64_t trunc_to_int(const char* f, double d) {
 const std::vector<BuiltinEntry>& builtin_table() {
   static const std::vector<BuiltinEntry> table = {
       // core
-      {"length", 1, fn_length, Cost::Fast, false, "Any -> Int"},
-      {"append", 2, fn_append, Cost::Linear, false, "Any, Any -> Any"},
+      {"length", 1, fn_length, Cost::Fast, false, true, "Any -> Int"},
+      {"append", 2, fn_append, Cost::Linear, false, true, "Any, Any -> Any"},
       // format 按参数个数线性走一遍模板
-      {"format", 2, fn_format, Cost::Linear, false, "Str, List(Any) -> Str"},
-      {"format_value", 2, fn_format_value, Cost::Linear, false, "Any, Str -> Str"},
-      {"type", 1, fn_type, Cost::Fast, false, "Any -> Type"},
+      {"format", 2, fn_format, Cost::Linear, false, true, "Str, List(Any) -> Str"},
+      {"format_value", 2, fn_format_value, Cost::Linear, false, true, "Any, Str -> Str"},
+      {"type", 1, fn_type, Cost::Fast, false, true, "Any -> Type"},
       // 写缓冲区本身是快的; 要的是顺序, 不是阻塞
-      {"print", 1, fn_print, Cost::Fast, true, "Any -> Nil"},
-      {"assert", 2, fn_assert, Cost::Fast, false, "Bool, Str -> Nil"},
-      {"panic", 1, fn_panic, Cost::Fast, false, "Str -> Nil"},
+      {"print", 1, fn_print, Cost::Fast, true, false, "Any -> Nil"},
+      {"assert", 2, fn_assert, Cost::Fast, false, false, "Bool, Str -> Nil"},
+      {"panic", 1, fn_panic, Cost::Fast, false, false, "Str -> Nil"},
       // list
 
 
       // O(n log n) 且比较器是回调
-      {"list.sort_by", 2, fn_list_sort_by, Cost::Slow, false, "List(T), fn(T) -> Any -> List(T)"},
+      {"list.sort_by", 2, fn_list_sort_by, Cost::Slow, false, true, "List(T), fn(T) -> Any -> List(T)"},
 
       // map
-      {"map.get", 3, fn_map_get, Cost::Fast, false, "Map(K, V), K, V -> V"},
+      {"map.get", 3, fn_map_get, Cost::Fast, false, true, "Map(K, V), K, V -> V"},
 
       // hash: 摘要本身是线性的; 读文件那一个会阻塞
 
 
 
 
-      {"char_code", 1, fn_char_code, Cost::Fast, false, "Str -> Int"},
-      {"char_from", 1, fn_char_from, Cost::Fast, false, "Int -> Str"},
-      {"map.set", 3, fn_map_set, Cost::Linear, false, "Map(K, V), K, V -> Map(K, V)"},
-      {"index.set", 3, fn_index_set, Cost::Linear, false, "List(T) | Tuple | Map(K, V), Int | K, T | V -> same"},
+      {"char_code", 1, fn_char_code, Cost::Fast, false, true, "Str -> Int"},
+      {"char_from", 1, fn_char_from, Cost::Fast, false, true, "Int -> Str"},
+      {"map.set", 3, fn_map_set, Cost::Linear, false, true, "Map(K, V), K, V -> Map(K, V)"},
+      {"index.set", 3, fn_index_set, Cost::Linear, false, true, "List(T) | Tuple | Map(K, V), Int | K, T | V -> same"},
 
-      {"set.has", 2, fn_set_has, Cost::Fast, false, "Set(T), T -> Bool"},
-      {"set.add", 2, fn_set_add, Cost::Linear, false, "Set(T), T -> Set(T)"},
-      {"set.remove", 2, fn_set_remove, Cost::Linear, false, "Set(T), T -> Set(T)"},
-      {"set.from_list", 1, fn_set_from_list, Cost::Linear, false, "List(T) -> Set(T)"},
+      {"set.has", 2, fn_set_has, Cost::Fast, false, true, "Set(T), T -> Bool"},
+      {"set.add", 2, fn_set_add, Cost::Linear, false, true, "Set(T), T -> Set(T)"},
+      {"set.remove", 2, fn_set_remove, Cost::Linear, false, true, "Set(T), T -> Set(T)"},
+      {"set.from_list", 1, fn_set_from_list, Cost::Linear, false, true, "List(T) -> Set(T)"},
       // string
 
       // fs
@@ -1025,9 +1024,9 @@ const std::vector<BuiltinEntry>& builtin_table() {
       // time
 
       // os: args 是内存快照, 其余都碰进程/机器的外部状态
-      {"os.exit", 1, fn_os_exit, Cost::Slow, true, "Int -> Nil"},
-      {"time.sleep_ms", 1, fn_time_sleep_ms, Cost::Slow, false, "Int -> Nil"},
-      {"os.args", 0, fn_os_args, Cost::Fast, false, "-> List(Str)"},
+      {"os.exit", 1, fn_os_exit, Cost::Slow, true, false, "Int -> Nil"},
+      {"time.sleep_ms", 1, fn_time_sleep_ms, Cost::Fast, false, false, "Int -> Nil"},
+      {"os.args", 0, fn_os_args, Cost::Fast, false, false, "-> List(Str)"},
 
   };
   return table;

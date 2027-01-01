@@ -70,6 +70,9 @@ cd "$BUILD"
   -DCURL_USE_LIBSSH2=OFF \
   -DCURL_USE_LIBPSL=OFF \
   -DHTTP_ONLY=ON \
+  -DBUILD_LIBCURL_DOCS=OFF \
+  -DBUILD_MISC_DOCS=OFF \
+  -DENABLE_CURL_MANUAL=OFF \
   "$CURL_SRC"
 
 make -j"$(nproc 2>/dev/null || echo 4)"

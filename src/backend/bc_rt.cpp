@@ -116,6 +116,7 @@ int bc_run_file(const std::string& path) {
   auto t_start = std::chrono::steady_clock::now();
   double load_ms = std::chrono::duration<double, std::milli>(t_start - t_load0).count();
   VP r = bc_run(mod);
+  io_wait_all();   // 14.2.4: 未解析的未就绪值在退出前必须完成
   // 模块这会儿才都加载完, 依赖清单才收得齐 —— 缓存条目在这里落盘。命中路径
   // 没有待写的条目, 这里是空操作。
   bc_cache_commit_main();
